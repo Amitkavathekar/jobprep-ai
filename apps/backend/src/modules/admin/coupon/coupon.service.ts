@@ -1,5 +1,7 @@
 import { CouponModel } from "./coupon.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
+import { dispatchCouponAnnouncementAlert } from "../notification-setting/notification-dispatcher.service";
+import { removeCouponWebsiteNotification } from "../../user/notifications/user-notification.service";
 
 export async function getCouponsService() {
   let coupons = await CouponModel.find().sort({ createdAt: -1 });
@@ -74,6 +76,12 @@ export async function createCouponService(data: {
     "Coupon"
   );
 
+  try {
+    await dispatchCouponAnnouncementAlert(newCoupon);
+  } catch (notifErr) {
+    console.error("[CouponService] Failed to dispatch coupon announcement:", notifErr);
+  }
+
   return { success: true, data: newCoupon };
 }
 
@@ -115,6 +123,12 @@ export async function updateCouponService(
     "Coupon"
   );
 
+  try {
+    await dispatchCouponAnnouncementAlert(coupon);
+  } catch (notifErr) {
+    console.error("[CouponService] Failed to dispatch coupon announcement:", notifErr);
+  }
+
   return coupon;
 }
 
@@ -125,6 +139,12 @@ export async function deleteCouponService(id: string) {
 
   if (!deleted) {
     return null;
+  }
+
+  try {
+    await removeCouponWebsiteNotification(deleted);
+  } catch (notifErr) {
+    console.error("[CouponService] Failed to remove coupon notification:", notifErr);
   }
 
   await logAdminActivity(

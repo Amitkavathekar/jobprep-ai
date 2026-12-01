@@ -18,7 +18,15 @@ export default function UserMockInterviewPage() {
         const u = JSON.parse(raw);
         userId = u?.id || u?._id || "";
         setHasSubscription(
-          Boolean(u?.hasActiveSubscription || u?.isSubscribed || u?.plan)
+          Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          )
         );
       }
 

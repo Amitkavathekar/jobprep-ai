@@ -93,7 +93,7 @@ export default function AdminRolesPermissionsPage() {
         <div
           style={{
             position: "fixed",
-            bottom: 24,
+            top: 24,
             right: 24,
             background: "rgba(16, 185, 129, 0.9)",
             color: "white",

@@ -6,6 +6,7 @@ import {
   fetchNotificationSettingsApi,
   updateNotificationSettingApi,
   createNotificationSettingApi,
+  broadcastNotificationApi,
   NotificationSettingItem,
 } from "@/services/notificationService";
 
@@ -25,6 +26,14 @@ export default function NotificationSettingsScreen() {
     "monetization" | "support" | "system" | "interview"
   >("system");
   const [newChannel, setNewChannel] = useState<"email" | "website">("email");
+
+  // Broadcast alert modal state (for System Maintenance Window Alert)
+  const [broadcastTarget, setBroadcastTarget] = useState<NotificationSettingItem | null>(null);
+  const [broadcastTitle, setBroadcastTitle] = useState("");
+  const [broadcastWindow, setBroadcastWindow] = useState("");
+  const [broadcastMessage, setBroadcastMessage] = useState("");
+  const [broadcastExpiresAt, setBroadcastExpiresAt] = useState("");
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -75,29 +84,6 @@ export default function NotificationSettingsScreen() {
     }
   };
 
-  const handleChannelChange = async (
-    item: NotificationSettingItem,
-    newChannel: "email" | "website"
-  ) => {
-    const targetId = item.id || item._id || item.notificationId || "";
-
-    setSettings((prev) =>
-      prev.map((s) =>
-        (s.id === targetId || s._id === targetId || s.notificationId === targetId)
-          ? { ...s, channel: newChannel }
-          : s
-      )
-    );
-
-    try {
-      await updateNotificationSettingApi(targetId, { channel: newChannel });
-      showToast(`Notification channel updated in database!`);
-    } catch (err) {
-      console.error("Failed to update notification channel in database:", err);
-      showToast("Error updating notification channel");
-    }
-  };
-
   const handleCreateSetting = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -117,6 +103,47 @@ export default function NotificationSettingsScreen() {
     } catch (err) {
       console.error("Failed to create notification setting:", err);
       showToast("Error saving notification rule");
+    }
+  };
+
+  const handleOpenBroadcast = (item: NotificationSettingItem) => {
+    setBroadcastTarget(item);
+    setBroadcastTitle(item.title);
+    setBroadcastWindow("");
+    setBroadcastMessage("");
+    setBroadcastExpiresAt("");
+  };
+
+  const handleSendBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!broadcastTarget || !broadcastMessage.trim()) return;
+
+    const targetId =
+      broadcastTarget.id || broadcastTarget._id || broadcastTarget.notificationId || "";
+
+    try {
+      setIsBroadcasting(true);
+      const res = await broadcastNotificationApi(targetId, {
+        title: broadcastTitle.trim() || broadcastTarget.title,
+        message: broadcastMessage.trim(),
+        windowText: broadcastWindow.trim() || undefined,
+        expiresAt: broadcastExpiresAt ? new Date(broadcastExpiresAt).toISOString() : null,
+      });
+      setBroadcastTarget(null);
+      showToast(res.message);
+    } catch (err: unknown) {
+      console.error("Failed to broadcast notification:", err);
+      const axiosMsg =
+        typeof err === "object" &&
+        err !== null &&
+        "response" in err &&
+        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
+          "string"
+          ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
+          : undefined;
+      showToast(axiosMsg || "Error sending notification");
+    } finally {
+      setIsBroadcasting(false);
     }
   };
 
@@ -333,30 +360,52 @@ export default function NotificationSettingsScreen() {
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 6,
+                      gap: 8,
                       flexShrink: 0,
                     }}
                   >
+                    {item.notificationId === "notif-sys-1" && (
+                      <button
+                        type="button"
+                        disabled={!item.enabled}
+                        onClick={() => handleOpenBroadcast(item)}
+                        title={
+                          item.enabled
+                            ? "Send System Maintenance Window Alert"
+                            : "Enable this rule first to send alert"
+                        }
+                        style={{
+                          background: "rgba(124, 58, 237, 0.18)",
+                          border: "1px solid rgba(124, 58, 237, 0.4)",
+                          color: "#c4b5fd",
+                          padding: "4px 10px",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: item.enabled ? "pointer" : "not-allowed",
+                          opacity: item.enabled ? 1 : 0.45,
+                        }}
+                      >
+                        Broadcast
+                      </button>
+                    )}
                     <span style={{ fontSize: 11, color: "#64748b" }}>Channel:</span>
-                    <select
-                      value={item.channel}
-                      onChange={(e) =>
-                        handleChannelChange(item, e.target.value as "email" | "website")
-                      }
+                    <span
                       style={{
                         background: "#0d0d2b",
                         border: "1px solid rgba(255,255,255,0.15)",
                         color: "white",
-                        padding: "4px 8px",
+                        padding: "4px 10px",
                         borderRadius: 6,
                         fontSize: 11,
                         fontWeight: 700,
-                        cursor: "pointer",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      <option value="email">📧 Email</option>
-                      <option value="website">🌐 Website Notification</option>
-                    </select>
+                      {item.channel === "email"
+                        ? "📧 Email"
+                        : "🌐 Website User Module Notification"}
+                    </span>
                   </div>
                 </div>
               );
@@ -445,7 +494,7 @@ export default function NotificationSettingsScreen() {
                 }}
               >
                 <option value="email">Email</option>
-                <option value="website">Website Notification</option>
+                <option value="website">Website User Module Notification</option>
               </select>
             </div>
           </div>
@@ -470,6 +519,108 @@ export default function NotificationSettingsScreen() {
               }}
             >
               Save to Database
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Broadcast Maintenance Alert Modal */}
+      <Modal
+        isOpen={Boolean(broadcastTarget)}
+        onClose={() => {
+          if (!isBroadcasting) setBroadcastTarget(null);
+        }}
+        title={broadcastTarget ? `Broadcast: ${broadcastTarget.title}` : "Broadcast Notification"}
+        subtitle={
+          broadcastTarget?.channel === "email"
+            ? "Delivery Channel: 📧 Email (Nodemailer)"
+            : "Delivery Channel: 🌐 Website User Module Notification"
+        }
+        maxWidth={480}
+      >
+        <form onSubmit={handleSendBroadcast} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+              Alert Title:
+            </label>
+            <input
+              type="text"
+              required
+              value={broadcastTitle}
+              onChange={(e) => setBroadcastTitle(e.target.value)}
+              placeholder="System Maintenance Window Alert"
+              className="glass-input"
+              style={{ width: "100%", marginTop: 4, padding: "8px 12px", fontSize: 13 }}
+            />
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+                Maintenance Window:
+              </label>
+              <input
+                type="text"
+                value={broadcastWindow}
+                onChange={(e) => setBroadcastWindow(e.target.value)}
+                placeholder="e.g. Sun 02:00 - 04:00 IST"
+                className="glass-input"
+                style={{ width: "100%", marginTop: 4, padding: "8px 12px", fontSize: 13 }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+                Visible Until (Optional):
+              </label>
+              <input
+                type="datetime-local"
+                value={broadcastExpiresAt}
+                onChange={(e) => setBroadcastExpiresAt(e.target.value)}
+                className="glass-input"
+                style={{ width: "100%", marginTop: 4, padding: "8px 12px", fontSize: 13 }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+              Message for Candidates:
+            </label>
+            <textarea
+              required
+              value={broadcastMessage}
+              onChange={(e) => setBroadcastMessage(e.target.value)}
+              placeholder="Enter details of the planned maintenance window..."
+              className="glass-input"
+              style={{ width: "100%", marginTop: 4, padding: "8px 12px", fontSize: 13, height: 84 }}
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>
+            <button
+              type="button"
+              disabled={isBroadcasting}
+              onClick={() => setBroadcastTarget(null)}
+              className="btn-ghost"
+              style={{ padding: "8px 16px", fontSize: 12, borderRadius: 8 }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isBroadcasting}
+              className="btn-primary"
+              style={{
+                padding: "8px 18px",
+                fontSize: 12,
+                borderRadius: 8,
+                background: "linear-gradient(135deg, #ec4899, #7c3aed)",
+                opacity: isBroadcasting ? 0.65 : 1,
+                cursor: isBroadcasting ? "not-allowed" : "pointer",
+              }}
+            >
+              {isBroadcasting ? "Sending..." : "Send Alert"}
             </button>
           </div>
         </form>

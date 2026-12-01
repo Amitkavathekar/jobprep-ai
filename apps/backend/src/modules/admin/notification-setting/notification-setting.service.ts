@@ -36,14 +36,43 @@ export const DEFAULT_NOTIFICATIONS = [
   },
 ];
 
-export async function getNotificationSettingsService() {
-  let settings = await NotificationSettingModel.find().sort({ createdAt: 1 });
+const DEFAULT_CHANNEL_BY_ID = new Map<string, "email" | "website">(
+  DEFAULT_NOTIFICATIONS.map((item) => [item.notificationId, item.channel as "email" | "website"])
+);
 
-  if (settings.length === 0) {
-    settings = (await NotificationSettingModel.insertMany(DEFAULT_NOTIFICATIONS)) as any;
+export async function ensureDefaultNotificationSettings() {
+  const existing = await NotificationSettingModel.find({
+    notificationId: { $in: DEFAULT_NOTIFICATIONS.map((item) => item.notificationId) },
+  })
+    .select("notificationId channel")
+    .lean();
+
+  const existingById = new Map(existing.map((item) => [item.notificationId, item]));
+  const missingDefaults = DEFAULT_NOTIFICATIONS.filter(
+    (item) => !existingById.has(item.notificationId)
+  );
+
+  if (missingDefaults.length > 0) {
+    await NotificationSettingModel.insertMany(missingDefaults, { ordered: false }).catch(
+      () => {}
+    );
   }
 
-  return settings;
+  // Ensure the 4 built-in default rules always use their assigned default channel
+  for (const def of DEFAULT_NOTIFICATIONS) {
+    const current = existingById.get(def.notificationId);
+    if (current && current.channel !== def.channel) {
+      await NotificationSettingModel.updateOne(
+        { notificationId: def.notificationId },
+        { $set: { channel: def.channel } }
+      );
+    }
+  }
+}
+
+export async function getNotificationSettingsService() {
+  await ensureDefaultNotificationSettings();
+  return NotificationSettingModel.find().sort({ createdAt: 1 });
 }
 
 export async function updateNotificationSettingService(
@@ -64,8 +93,13 @@ export async function updateNotificationSettingService(
     return null;
   }
 
+  const lockedDefaultChannel = DEFAULT_CHANNEL_BY_ID.get(setting.notificationId);
   if (data.enabled !== undefined) setting.enabled = Boolean(data.enabled);
-  if (data.channel !== undefined) setting.channel = data.channel;
+  if (lockedDefaultChannel) {
+    setting.channel = lockedDefaultChannel;
+  } else if (data.channel !== undefined) {
+    setting.channel = data.channel;
+  }
   if (data.title !== undefined) setting.title = data.title;
   if (data.description !== undefined) setting.description = data.description;
   if (data.category !== undefined) setting.category = data.category;

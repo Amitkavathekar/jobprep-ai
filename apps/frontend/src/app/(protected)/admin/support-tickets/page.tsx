@@ -3,12 +3,15 @@
 import React, { useState, useEffect } from "react";
 import { SupportTicket } from "@/types";
 import {
-  getStoredTickets,
-  updateTicketStatus,
+  fetchSupportTicketsApi,
+  updateTicketStatusApi,
 } from "@/services/supportTickets";
 
 export default function SupportTicketsScreen() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "In Progress" | "Resolved" | "Closed">("All");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
@@ -20,14 +23,43 @@ export default function SupportTicketsScreen() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
 
-  const reloadTickets = () => {
-    const list = getStoredTickets();
-    setTickets(list);
+  const reloadTickets = async (showLoader = false) => {
+    if (showLoader) setIsLoading(true);
+    try {
+      const list = await fetchSupportTicketsApi();
+      setTickets(list);
+    } catch (err) {
+      console.error("Error loading support tickets from database:", err);
+      showToast("Failed to load support tickets from server.");
+    } finally {
+      if (showLoader) setIsLoading(false);
+    }
   };
 
+  const replaceTicketInList = (
+    list: SupportTicket[],
+    updated: SupportTicket,
+    target?: SupportTicket
+  ) =>
+    list.map((t) =>
+      t.id === updated.id ||
+      (target && t.id === target.id) ||
+      (updated.supportTicketId && t.supportTicketId === updated.supportTicketId) ||
+      (target?.supportTicketId && t.supportTicketId === target.supportTicketId)
+        ? updated
+        : t
+    );
+
   useEffect(() => {
-    reloadTickets();
-    const handleUpdate = () => reloadTickets();
+    reloadTickets(true);
+    const handleUpdate = (event: Event) => {
+      const updatedTicket = (event as CustomEvent<SupportTicket | undefined>).detail;
+      if (updatedTicket && updatedTicket.id) {
+        setTickets((prev) => replaceTicketInList(prev, updatedTicket));
+        return;
+      }
+      reloadTickets(false);
+    };
     window.addEventListener("support_tickets_updated", handleUpdate);
     return () => window.removeEventListener("support_tickets_updated", handleUpdate);
   }, []);
@@ -37,10 +69,22 @@ export default function SupportTicketsScreen() {
     setTimeout(() => setToastMsg(""), 3000);
   };
 
-  const handleQuickResolve = (ticket: SupportTicket) => {
-    updateTicketStatus(ticket.id, "Resolved", ticket.adminResponse || "Marked as resolved by Admin.");
-    reloadTickets();
-    showToast(`Ticket ${ticket.id} marked as Resolved!`);
+  const handleQuickResolve = async (ticket: SupportTicket) => {
+    try {
+      setUpdatingId(ticket.id);
+      const updated = await updateTicketStatusApi(
+        ticket.id,
+        "Resolved",
+        ticket.adminResponse || "Marked as resolved by Admin."
+      );
+      setTickets((prev) => replaceTicketInList(prev, updated, ticket));
+      showToast(`Ticket ${ticket.id} marked as Resolved!`);
+    } catch (err) {
+      console.error("Failed to resolve support ticket:", err);
+      showToast("Failed to update ticket status. Please try again.");
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const handleOpenDetailModal = (ticket: SupportTicket) => {
@@ -49,12 +93,24 @@ export default function SupportTicketsScreen() {
     setModalStatus(ticket.status);
   };
 
-  const handleSaveModal = () => {
+  const handleSaveModal = async () => {
     if (!selectedTicket) return;
-    updateTicketStatus(selectedTicket.id, modalStatus, replyText.trim() || undefined);
-    reloadTickets();
-    showToast(`Ticket ${selectedTicket.id} updated successfully!`);
-    setSelectedTicket(null);
+    try {
+      setIsSaving(true);
+      const updated = await updateTicketStatusApi(
+        selectedTicket.id,
+        modalStatus,
+        replyText.trim() || undefined
+      );
+      setTickets((prev) => replaceTicketInList(prev, updated, selectedTicket));
+      showToast(`Ticket ${selectedTicket.id} updated successfully!`);
+      setSelectedTicket(null);
+    } catch (err) {
+      console.error("Failed to update support ticket:", err);
+      showToast("Failed to save response. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Filter calculations
@@ -117,7 +173,7 @@ export default function SupportTicketsScreen() {
         <div
           style={{
             position: "fixed",
-            bottom: 24,
+            top: 24,
             right: 24,
             zIndex: 10000,
             padding: "12px 20px",
@@ -240,7 +296,20 @@ export default function SupportTicketsScreen() {
 
       {/* Support Tickets Table / Grid */}
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {filteredTickets.length === 0 ? (
+        {isLoading ? (
+          <div
+            style={{
+              textAlign: "center",
+              padding: "50px 20px",
+              background: "rgba(255,255,255,0.02)",
+              borderRadius: 16,
+              border: "1px solid rgba(255,255,255,0.06)",
+              color: "#94a3b8",
+            }}
+          >
+            <p style={{ margin: 0, fontSize: 13 }}>Loading support tickets...</p>
+          </div>
+        ) : filteredTickets.length === 0 ? (
           <div
             style={{
               textAlign: "center",
@@ -337,6 +406,7 @@ export default function SupportTicketsScreen() {
                       {ticket.status !== "Resolved" && (
                         <button
                           onClick={() => handleQuickResolve(ticket)}
+                          disabled={updatingId === ticket.id}
                           title="Mark ticket status as Resolved"
                           style={{
                             padding: "7px 14px",
@@ -346,11 +416,12 @@ export default function SupportTicketsScreen() {
                             background: "rgba(16, 185, 129, 0.2)",
                             border: "1px solid rgba(16, 185, 129, 0.4)",
                             color: "#34d399",
-                            cursor: "pointer",
+                            cursor: updatingId === ticket.id ? "not-allowed" : "pointer",
+                            opacity: updatingId === ticket.id ? 0.6 : 1,
                             transition: "all 0.2s",
                           }}
                         >
-                          ✓ Mark Resolved
+                          {updatingId === ticket.id ? "Updating..." : "✓ Mark Resolved"}
                         </button>
                       )}
 
@@ -630,6 +701,7 @@ export default function SupportTicketsScreen() {
 
                 <button
                   onClick={handleSaveModal}
+                  disabled={isSaving}
                   style={{
                     padding: "10px 20px",
                     borderRadius: 10,
@@ -638,11 +710,12 @@ export default function SupportTicketsScreen() {
                     color: "white",
                     fontSize: 13,
                     fontWeight: 700,
-                    cursor: "pointer",
+                    cursor: isSaving ? "not-allowed" : "pointer",
+                    opacity: isSaving ? 0.6 : 1,
                     boxShadow: "0 4px 15px rgba(236, 72, 153, 0.4)",
                   }}
                 >
-                  💾 Save & Send Response
+                  {isSaving ? "Saving..." : "💾 Save & Send Response"}
                 </button>
               </div>
             </div>

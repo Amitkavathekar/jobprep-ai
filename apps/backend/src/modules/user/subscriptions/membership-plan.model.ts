@@ -1,8 +1,34 @@
 import { model, Schema, Types, Document } from "mongoose";
 
+export type UsageAccessMode = "limited" | "unlimited" | "disabled";
+
+export interface IResourceUsageLimit {
+  mode: UsageAccessMode;
+  quota: number;
+}
+
+export interface IPlanFeaturePermissions {
+  aiAnalysis: boolean;
+  resumeOptimization: boolean;
+  atsResumeAnalysis: boolean;
+  technicalQuestionBank: boolean;
+  aiMockInterviews: boolean;
+  detailedReports: boolean;
+  prioritySupport: boolean;
+}
+
+export interface IPlanUsageLimits {
+  mockInterviews: IResourceUsageLimit;
+  atsScans: IResourceUsageLimit;
+  aiAnalyses: IResourceUsageLimit;
+  resumeOptimizations: IResourceUsageLimit;
+  questionBank: IResourceUsageLimit;
+}
+
 export interface IMembershipPlan extends Document {
   membershipPlanId: string;
   name: string;
+  description?: string;
   duration: string;
   durationMonths: number;
   sellingPrice: number;
@@ -10,6 +36,8 @@ export interface IMembershipPlan extends Document {
   badge?: string;
   popular?: boolean;
   features: string[];
+  featurePermissions?: IPlanFeaturePermissions;
+  usageLimits?: IPlanUsageLimits;
   mockLimitText?: string;
   atsLimitText?: string;
   mockLimit: number;
@@ -23,6 +51,22 @@ export interface IMembershipPlan extends Document {
   updatedAt: Date;
 }
 
+const ResourceUsageLimitSchema = new Schema<IResourceUsageLimit>(
+  {
+    mode: {
+      type: String,
+      enum: ["limited", "unlimited", "disabled"],
+      default: "limited",
+    },
+    quota: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+  },
+  { _id: false }
+);
+
 const MembershipPlanSchema = new Schema(
   {
     membershipPlanId: {
@@ -34,6 +78,12 @@ const MembershipPlanSchema = new Schema(
     name: {
       type: String,
       required: true,
+      trim: true,
+    },
+
+    description: {
+      type: String,
+      default: "",
       trim: true,
     },
 
@@ -71,6 +121,30 @@ const MembershipPlanSchema = new Schema(
     features: {
       type: [String],
       default: [],
+    },
+
+    featurePermissions: {
+      type: {
+        aiAnalysis: { type: Boolean, default: true },
+        resumeOptimization: { type: Boolean, default: true },
+        atsResumeAnalysis: { type: Boolean, default: true },
+        technicalQuestionBank: { type: Boolean, default: true },
+        aiMockInterviews: { type: Boolean, default: true },
+        detailedReports: { type: Boolean, default: true },
+        prioritySupport: { type: Boolean, default: false },
+      },
+      required: false,
+    },
+
+    usageLimits: {
+      type: {
+        mockInterviews: { type: ResourceUsageLimitSchema },
+        atsScans: { type: ResourceUsageLimitSchema },
+        aiAnalyses: { type: ResourceUsageLimitSchema },
+        resumeOptimizations: { type: ResourceUsageLimitSchema },
+        questionBank: { type: ResourceUsageLimitSchema },
+      },
+      required: false,
     },
 
     mockLimitText: {

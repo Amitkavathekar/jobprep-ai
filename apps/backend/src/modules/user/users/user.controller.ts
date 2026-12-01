@@ -4,6 +4,7 @@ import { UserModel } from "./user.model";
 import { getUserActivities, logUserActivity } from "./user-activity.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { hashPassword } from "../../../shared/utils/password.util";
+import { getUserSubscriptionAndUsage } from "../subscriptions/subscription-limit.service";
 
 // GET /api/users/me - strictly retrieves the calling user's live profile from MongoDB
 export const getCurrentUserHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -30,7 +31,7 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
       });
     }
 
-    const user = await UserModel.findById(userId).select("-passwordHash");
+    const user = await UserModel.findById(userId).select("-passwordHash").lean();
     if (!user) {
       return res.status(HTTP_STATUS.NOT_FOUND).json({
         success: false,
@@ -38,10 +39,29 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
       });
     }
 
+    let subscriptionDetails: any = null;
+    try {
+      subscriptionDetails = await getUserSubscriptionAndUsage(userId);
+    } catch (subErr) {
+      console.warn("Could not retrieve subscription details for user:", subErr);
+    }
+
+    const userData: any = {
+      ...user,
+      id: user._id.toString(),
+      hasActiveSubscription: Boolean(subscriptionDetails?.hasActiveSubscription),
+      isSubscribed: Boolean(subscriptionDetails?.hasActiveSubscription),
+      plan: subscriptionDetails?.plan?.name || user.plan || "Free",
+      planId: subscriptionDetails?.plan?.id || undefined,
+      planExpiry: subscriptionDetails?.expiryDate || user.planExpiry || undefined,
+      subscription: subscriptionDetails || undefined,
+      usage: subscriptionDetails?.usage || undefined,
+    };
+
     return res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Current user profile fetched from database",
-      data: user,
+      data: userData,
     });
   } catch (error) {
     next(error);

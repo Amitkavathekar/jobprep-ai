@@ -1,5 +1,5 @@
 import api from "@/lib/axios";
-import { PlanData, defaultPlans } from "../components/admin/PlanModal";
+import { PlanData } from "@/components/admin/PlanModal";
 import { logAdminActivity } from "./activityLogService";
 
 // In-memory cache for fast synchronous access fetched dynamically from MongoDB database
@@ -44,13 +44,9 @@ export async function fetchPlansApi(): Promise<PlanData[]> {
 export async function createPlanApi(plan: PlanData): Promise<PlanData> {
   let createdPlan: PlanData = { ...plan };
 
-  try {
-    const res = await api.post("/admin/plans", plan);
-    if (res.data?.success && res.data.data) {
-      createdPlan = res.data.data;
-    }
-  } catch (err) {
-    console.error("Backend API error when creating plan in database:", err);
+  const res = await api.post("/admin/plans", plan);
+  if (res.data?.success && res.data.data) {
+    createdPlan = res.data.data;
   }
 
   // Update in-memory cache (NOT localStorage)
@@ -75,13 +71,9 @@ export async function updatePlanApi(id: string, updates: Partial<PlanData>): Pro
     id,
   };
 
-  try {
-    const res = await api.put(`/admin/plans/${id}`, updates);
-    if (res.data?.success && res.data.data) {
-      updatedPlan = res.data.data;
-    }
-  } catch (err) {
-    console.error("Backend API error when updating plan in database:", err);
+  const res = await api.put(`/admin/plans/${id}`, updates);
+  if (res.data?.success && res.data.data) {
+    updatedPlan = res.data.data;
   }
 
   // Update in-memory cache (NOT localStorage)
@@ -121,11 +113,7 @@ export async function togglePlanStatusApi(id: string, nextStatus?: string): Prom
  * Delete a membership plan from the database
  */
 export async function deletePlanApi(id: string): Promise<boolean> {
-  try {
-    await api.delete(`/admin/plans/${id}`);
-  } catch (err) {
-    console.error("Backend API error deleting plan from database:", err);
-  }
+  await api.delete(`/admin/plans/${id}`);
 
   const planToDelete = inMemoryPlans.find((p) => p.id === id);
   inMemoryPlans = inMemoryPlans.filter((p) => p.id !== id);

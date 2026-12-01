@@ -1,11 +1,21 @@
 import { Types } from "mongoose";
 import { JobResume } from "./resume.model";
 import { extractResumeText } from "../../../services/pdf-parser.service";
+import {
+  buildContactInfoString,
+  computeSha256,
+  normalizeTextForHash,
+  parseResumeText,
+  type ParsedResumeData,
+} from "../../../services/resume-parser.service";
+
+const inFlightResumeParses = new Map<string, Promise<any>>();
 
 export interface CreateResumeDto {
   resume_title?: string;
   candidate_name?: string;
   contact_info?: string;
+  personal_details?: Record<string, any>;
   job_title?: string;
   latest_company_name?: string;
   total_experience?: number;
@@ -14,7 +24,10 @@ export interface CreateResumeDto {
   projects?: any[];
   education?: any[];
   work_experience?: any[];
+  certifications?: any[];
+  achievements?: string[];
   resume_sections?: any[];
+  parsed_data?: ParsedResumeData | Record<string, any> | null;
   job_description_raw?: string;
   resume_raw_text?: string;
   ats_score?: number;
@@ -40,11 +53,11 @@ function parseSkills(skillsInput?: string[] | string): string[] {
 function buildSectionsFromResumeData(data: CreateResumeDto): any[] {
   const sections: any[] = [];
 
-  if (data.candidate_name || data.contact_info) {
+  if (data.candidate_name || data.contact_info || data.job_title) {
     sections.push({
       title: data.candidate_name || "Candidate",
       isHeader: true,
-      content: data.contact_info || "",
+      content: [data.job_title, data.contact_info].filter(Boolean).join("\n"),
     });
   }
 
@@ -55,51 +68,93 @@ function buildSectionsFromResumeData(data: CreateResumeDto): any[] {
     });
   }
 
+  if (Array.isArray(data.work_experience) && data.work_experience.length > 0) {
+    const blocks = data.work_experience.map((exp: any) => {
+      const company = exp.company || exp.employer || "";
+      const position = exp.position || exp.role || exp.title || "";
+      const duration = exp.duration || exp.dates || exp.year || "";
+      const location = exp.location || "";
+      const desc = exp.description || exp.responsibilities || exp.content || "";
+      const rolePart = [position, company].filter(Boolean).join(" · ");
+      const metaPart = [duration, location].filter(Boolean).join(" | ");
+      const heading = [rolePart, metaPart].filter(Boolean).join(" — ");
+      return [heading, desc].filter(Boolean).join("\n");
+    });
+    sections.push({
+      title: "Work Experience",
+      content: blocks.join("\n\n"),
+    });
+  }
+
   const skillsList = parseSkills(data.skills);
   if (skillsList.length > 0) {
     sections.push({
-      title: "Key Skills",
+      title: "Skills",
       content: skillsList.join(", "),
       highlights: skillsList,
     });
   }
 
-  if (Array.isArray(data.work_experience) && data.work_experience.length > 0) {
-    data.work_experience.forEach((exp: any) => {
-      const company = exp.company || exp.employer || "";
-      const position = exp.position || exp.role || exp.title || "Role";
-      const duration = exp.duration || exp.dates || exp.year || "";
-      const desc = exp.description || exp.responsibilities || exp.content || "";
-      sections.push({
-        title: company ? `${position} at ${company}` : position,
-        content: duration ? `${duration}\n${desc}` : desc,
-        highlights: exp.technologies || [],
-      });
-    });
-  }
-
   if (Array.isArray(data.projects) && data.projects.length > 0) {
-    data.projects.forEach((proj: any) => {
+    const blocks = data.projects.map((proj: any) => {
       const name = proj.name || proj.title || "Project";
       const desc = proj.description || proj.content || "";
       const tech = proj.technologies || proj.techStack || "";
-      sections.push({
-        title: name,
-        content: tech ? `${desc}\nTechnologies: ${Array.isArray(tech) ? tech.join(", ") : tech}` : desc,
-        highlights: Array.isArray(tech) ? tech : [],
-      });
+      const url = proj.url || "";
+      return [
+        name,
+        tech ? `Technologies: ${Array.isArray(tech) ? tech.join(", ") : tech}` : "",
+        url ? `Link: ${url}` : "",
+        desc,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    });
+    sections.push({
+      title: "Projects",
+      content: blocks.join("\n\n"),
     });
   }
 
   if (Array.isArray(data.education) && data.education.length > 0) {
-    data.education.forEach((edu: any) => {
+    const blocks = data.education.map((edu: any) => {
       const degree = edu.degree || edu.title || "";
       const institution = edu.institution || edu.school || edu.college || "";
       const year = edu.year || edu.duration || "";
-      sections.push({
-        title: degree || "Education",
-        content: [institution, year].filter(Boolean).join(" · "),
-      });
+      const gpa = edu.gpa || "";
+      const details = edu.details || "";
+      const degreePart = [degree, institution].filter(Boolean).join(" · ");
+      const metaPart = [year, gpa ? `GPA/Score: ${gpa}` : ""].filter(Boolean).join(" | ");
+      return [[degreePart, metaPart].filter(Boolean).join(" — "), details]
+        .filter(Boolean)
+        .join("\n");
+    });
+    sections.push({
+      title: "Education",
+      content: blocks.join("\n\n"),
+    });
+  }
+
+  if (Array.isArray(data.certifications) && data.certifications.length > 0) {
+    const lines = data.certifications.map((cert: any) => {
+      if (typeof cert === "string") return cert;
+      const base = [cert.name || cert.title, cert.issuer, cert.date]
+        .filter(Boolean)
+        .join(" · ");
+      return cert.credential_url ? `${base} (${cert.credential_url})` : base;
+    });
+    sections.push({
+      title: "Certifications",
+      content: lines.filter(Boolean).join("\n"),
+    });
+  }
+
+  if (Array.isArray(data.achievements) && data.achievements.length > 0) {
+    sections.push({
+      title: "Achievements & Awards",
+      content: data.achievements
+        .map((a) => (String(a).startsWith("•") ? String(a) : `• ${a}`))
+        .join("\n"),
     });
   }
 
@@ -164,8 +219,9 @@ export async function createResume(userId: string, data: CreateResumeDto) {
     resume_title: data.resume_title?.trim() || "My Resume",
     candidate_name: data.candidate_name?.trim() || "",
     contact_info: data.contact_info?.trim() || "",
-    job_title: data.job_title?.trim() || "Candidate",
-    latest_company_name: data.latest_company_name?.trim() || "N/A",
+    personal_details: data.personal_details || undefined,
+    job_title: data.job_title?.trim() || "",
+    latest_company_name: data.latest_company_name?.trim() || "",
     total_experience:
       typeof data.total_experience === "number" ? data.total_experience : 0,
     resume_summary: data.resume_summary?.trim() || "",
@@ -173,7 +229,10 @@ export async function createResume(userId: string, data: CreateResumeDto) {
     projects: Array.isArray(data.projects) ? data.projects : [],
     education: Array.isArray(data.education) ? data.education : [],
     work_experience: Array.isArray(data.work_experience) ? data.work_experience : [],
+    certifications: Array.isArray(data.certifications) ? data.certifications : [],
+    achievements: Array.isArray(data.achievements) ? data.achievements : [],
     resume_sections: sections,
+    parsed_data: data.parsed_data || null,
     job_description_raw: data.job_description_raw || "",
     resume_raw_text: data.resume_raw_text || "",
     ats_score: typeof data.ats_score === "number" ? data.ats_score : 0,
@@ -204,6 +263,7 @@ export async function updateResume(
   if (data.resume_title !== undefined) existing.resume_title = data.resume_title.trim();
   if (data.candidate_name !== undefined) existing.candidate_name = data.candidate_name.trim();
   if (data.contact_info !== undefined) existing.contact_info = data.contact_info.trim();
+  if (data.personal_details !== undefined) (existing as any).personal_details = data.personal_details;
   if (data.job_title !== undefined) existing.job_title = data.job_title.trim();
   if (data.latest_company_name !== undefined) existing.latest_company_name = data.latest_company_name.trim();
   if (data.total_experience !== undefined) existing.total_experience = Number(data.total_experience) || 0;
@@ -212,28 +272,76 @@ export async function updateResume(
   if (data.projects !== undefined) existing.projects = data.projects;
   if (data.education !== undefined) existing.education = data.education;
   if (data.work_experience !== undefined) (existing as any).work_experience = data.work_experience;
+  if (data.certifications !== undefined) (existing as any).certifications = data.certifications;
+  if (data.achievements !== undefined) (existing as any).achievements = data.achievements;
   if (data.job_description_raw !== undefined) existing.job_description_raw = data.job_description_raw;
   if (data.resume_raw_text !== undefined) existing.resume_raw_text = data.resume_raw_text;
   if (data.ats_score !== undefined) (existing as any).ats_score = Number(data.ats_score) || 0;
   if (data.is_pinned !== undefined) (existing as any).is_pinned = Boolean(data.is_pinned);
 
-  if (Array.isArray(data.resume_sections) && data.resume_sections.length > 0) {
-    existing.resume_sections = data.resume_sections;
-  } else if (
+  const structuredChanged =
+    data.candidate_name !== undefined ||
+    data.contact_info !== undefined ||
+    data.personal_details !== undefined ||
+    data.job_title !== undefined ||
     data.skills !== undefined ||
     data.work_experience !== undefined ||
     data.education !== undefined ||
-    data.resume_summary !== undefined
-  ) {
-    existing.resume_sections = buildSectionsFromResumeData({
-      candidate_name: existing.candidate_name,
-      contact_info: existing.contact_info,
-      resume_summary: existing.resume_summary,
+    data.projects !== undefined ||
+    data.certifications !== undefined ||
+    data.achievements !== undefined ||
+    data.resume_summary !== undefined;
+
+  if (Array.isArray(data.resume_sections) && data.resume_sections.length > 0) {
+    existing.resume_sections = data.resume_sections;
+  } else if (structuredChanged) {
+    const rebuilt = buildSectionsFromResumeData({
+      candidate_name: existing.candidate_name ?? undefined,
+      contact_info: existing.contact_info ?? undefined,
+      job_title: existing.job_title ?? undefined,
+      resume_summary: existing.resume_summary ?? undefined,
       skills: existing.skills,
       work_experience: (existing as any).work_experience,
       education: existing.education,
       projects: existing.projects,
+      certifications: (existing as any).certifications,
+      achievements: (existing as any).achievements,
     });
+    const extraSections = Array.isArray((existing as any).parsed_data?.additional_sections)
+      ? (existing as any).parsed_data.additional_sections.filter((s: any) => s?.title && s?.content)
+      : [];
+    existing.resume_sections = [...rebuilt, ...extraSections];
+  }
+
+  if (data.parsed_data !== undefined) {
+    (existing as any).parsed_data = data.parsed_data;
+  } else if (structuredChanged && (existing as any).parsed_data) {
+    const prevParsed = (existing as any).parsed_data || {};
+    const prevPd = prevParsed.personal_details || {};
+    const nextPd = {
+      ...prevPd,
+      ...((existing as any).personal_details || {}),
+      full_name: existing.candidate_name || prevPd.full_name || "",
+    };
+    const contactInfoStr =
+      existing.contact_info || buildContactInfoString(nextPd);
+
+    (existing as any).parsed_data = {
+      ...prevParsed,
+      personal_details: nextPd,
+      contact_info: contactInfoStr,
+      job_title: existing.job_title || "",
+      latest_company_name: existing.latest_company_name || "",
+      total_experience: existing.total_experience || 0,
+      summary: existing.resume_summary || "",
+      skills: existing.skills || [],
+      work_experience: (existing as any).work_experience || [],
+      education: existing.education || [],
+      projects: existing.projects || [],
+      certifications: (existing as any).certifications || [],
+      achievements: (existing as any).achievements || [],
+      sections: existing.resume_sections || [],
+    };
   }
 
   await existing.save();
@@ -291,6 +399,8 @@ export async function duplicateResume(userId: string, resumeId: string) {
     _id: undefined,
     resume_title: `${original.resume_title || "Resume"} (Copy)`,
     user_id: new Types.ObjectId(userId),
+    file_hash: "",
+    text_hash: "",
     is_pinned: false,
     createdAt: undefined,
     updatedAt: undefined,
@@ -304,68 +414,100 @@ export async function uploadAndCreateResume(
   userId: string,
   file: Express.Multer.File,
   options: { title?: string; jobTitle?: string } = {}
-) {
+): Promise<{ resume: any; alreadyParsed: boolean }> {
   if (!Types.ObjectId.isValid(userId)) {
     throw new Error("Invalid user ID");
   }
 
-  const rawText = await extractResumeText(file);
+  const userObjectId = new Types.ObjectId(userId);
+  const fileHash = computeSha256(file.buffer);
+  const lockKey = `${userId}:${fileHash}`;
 
-  // Simple heuristic parsing from extracted raw text
-  const lines = rawText.split("\n").map((l) => l.trim()).filter(Boolean);
-  const candidateName = lines[0] ? lines[0].slice(0, 60) : "Candidate";
+  // Reuse in-flight parse if the exact same resume is already being processed
+  const pending = inFlightResumeParses.get(lockKey);
+  if (pending) {
+    const resume = await pending;
+    return { resume, alreadyParsed: true };
+  }
 
-  const emailMatch = rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  const phoneMatch = rawText.match(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
-  const contactParts: string[] = [];
-  if (emailMatch) contactParts.push(emailMatch[0]);
-  if (phoneMatch) contactParts.push(phoneMatch[0]);
+  // 1. Deduplicate by exact file SHA-256 hash before extracting or invoking LLM
+  const existingByFile = await JobResume.findOne({
+    user_id: userObjectId,
+    file_hash: fileHash,
+    is_parsed: true,
+  })
+    .sort({ updatedAt: -1 })
+    .lean();
 
-  // Extract skills keywords
-  const commonSkills = [
-    "JavaScript", "TypeScript", "React", "Next.js", "Node.js", "Express",
-    "Python", "Java", "SQL", "MongoDB", "PostgreSQL", "HTML", "CSS", "Tailwind CSS",
-    "Docker", "AWS", "Git", "GitHub", "REST API", "GraphQL", "Redux", "Figma",
-    "C++", "C#", "Go", "Rust", "Linux", "Kubernetes", "CI/CD", "Agile", "Scrum"
-  ];
-  const detectedSkills = commonSkills.filter((skill) =>
-    new RegExp(`\\b${skill.replace(/[.+*?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(rawText)
-  );
+  if (existingByFile && (existingByFile as any).parsed_data) {
+    return { resume: existingByFile, alreadyParsed: true };
+  }
 
-  const cleanFileName = file.originalname.replace(/\.[^/.]+$/, "");
-  const title = options.title || cleanFileName || "Uploaded Resume";
+  const parsePromise = (async () => {
+    const rawText = await extractResumeText(file);
+    const textHash = computeSha256(normalizeTextForHash(rawText));
 
-  const sections = [
-    {
-      title: candidateName,
-      isHeader: true,
-      content: contactParts.join(" · ") || lines.slice(0, 3).join(" · "),
-    },
-    {
-      title: "Extracted Content",
-      content: rawText.slice(0, 2000),
-      highlights: detectedSkills,
-    },
-  ];
+    // 2. Deduplicate by normalized text hash (e.g., same resume re-exported to PDF/DOCX)
+    const existingByText = await JobResume.findOne({
+      user_id: userObjectId,
+      text_hash: textHash,
+      is_parsed: true,
+    })
+      .sort({ updatedAt: -1 })
+      .lean();
 
-  const doc = await JobResume.create({
-    user_id: new Types.ObjectId(userId),
-    resume_title: title,
-    candidate_name: candidateName,
-    contact_info: contactParts.join(" · "),
-    job_title: options.jobTitle || "Candidate",
-    latest_company_name: "N/A",
-    total_experience: 0,
-    resume_summary: rawText.slice(0, 400),
-    skills: detectedSkills,
-    resume_sections: sections,
-    resume_raw_text: rawText,
-    file_name: file.originalname,
-    file_size: file.size,
-    job_description_raw: "",
-    ats_score: 0,
-    is_pinned: false,
-  });
+    if (existingByText && (existingByText as any).parsed_data) {
+      return { resume: existingByText, alreadyParsed: true };
+    }
 
-  return doc;
+    const parsed = await parseResumeText(rawText, file.originalname);
+    const candidateName = parsed.personal_details.full_name || "";
+    const cleanFileName = file.originalname.replace(/\.[^/.]+$/, "").trim();
+    const resolvedJobTitle = options.jobTitle?.trim() || parsed.job_title || "";
+    const title =
+      options.title?.trim() ||
+      (candidateName && resolvedJobTitle
+        ? `${candidateName} - ${resolvedJobTitle}`
+        : cleanFileName || candidateName || "Uploaded Resume");
+
+    const doc = await JobResume.create({
+      user_id: userObjectId,
+      resume_title: title,
+      candidate_name: candidateName,
+      contact_info: parsed.contact_info,
+      personal_details: parsed.personal_details,
+      job_title: resolvedJobTitle,
+      latest_company_name: parsed.latest_company_name,
+      total_experience: parsed.total_experience,
+      resume_summary: parsed.summary,
+      skills: parsed.skills,
+      work_experience: parsed.work_experience,
+      education: parsed.education,
+      projects: parsed.projects,
+      certifications: parsed.certifications,
+      achievements: parsed.achievements,
+      resume_sections: parsed.sections,
+      parsed_data: parsed,
+      resume_raw_text: rawText,
+      file_name: file.originalname,
+      file_size: file.size,
+      file_hash: fileHash,
+      text_hash: textHash,
+      is_parsed: true,
+      parsed_at: new Date(),
+      job_description_raw: "",
+      ats_score: 0,
+      is_pinned: false,
+    });
+
+    return { resume: doc.toObject(), alreadyParsed: false };
+  })();
+
+  inFlightResumeParses.set(lockKey, parsePromise.then((r) => r.resume));
+
+  try {
+    return await parsePromise;
+  } finally {
+    inFlightResumeParses.delete(lockKey);
+  }
 }

@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Screen } from "@/types";
 import api from "@/lib/axios";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export interface MockInterviewProps {
   onNavigate?: (s: Screen) => void;
@@ -462,6 +467,43 @@ export default function MockInterview({
 }: MockInterviewProps = {}) {
   const router = useRouter();
 
+  // Dynamic live subscription & accurate feature limits from MongoDB Admin plans
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+
+  useEffect(() => {
+    fetchMySubscriptionApi().then((data) => {
+      if (data) setSubInfo(data);
+    });
+
+    const handleSync = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) setSubInfo(data);
+      });
+    };
+
+    window.addEventListener("subscription-updated", handleSync);
+    window.addEventListener("subscription-usage-updated", handleSync);
+    return () => {
+      window.removeEventListener("subscription-updated", handleSync);
+      window.removeEventListener("subscription-usage-updated", handleSync);
+    };
+  }, []);
+
+  const isSubActive = Boolean(subInfo ? subInfo.hasActiveSubscription && !subInfo.isExpired : hasActiveSubscription);
+  const mockUsage = subInfo?.usage?.mockInterviews;
+  const isUnlimitedMock = Boolean(mockUsage?.isUnlimited);
+  const isMockDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.aiMockInterviews === false ||
+        mockUsage?.isDisabled)
+  );
+  const isLimitReached = Boolean(mockUsage?.limitReached || isMockDisabled);
+  const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
+  const hasSpeechAccess = Boolean(
+    subInfo ? !subInfo.isExpired && subInfo.featurePermissions?.aiMockInterviews !== false : true
+  );
+
   const [phase, setPhase] = useState<"setup" | "interview" | "feedback">(
     "setup"
   );
@@ -531,6 +573,9 @@ export default function MockInterview({
 
   const [chatInterviewActive, setChatInterviewActive] = useState(false);
   const [chatQIndex, setChatQIndex] = useState(0);
+  const [chatAnswers, setChatAnswers] = useState<string[]>([]);
+  const chatScorecardPromiseRef = useRef<Promise<any> | null>(null);
+  const chatScorecardResultRef = useRef<any>(null);
 
   // Live session state
   const [currentQIndex, setCurrentQIndex] = useState(0);
@@ -640,6 +685,9 @@ export default function MockInterview({
         "Could not generate questions. Please make sure you have uploaded a Job Description in Job & Resume or ATS section.";
       setGenerationError(msg);
       setSessionQuestions([]);
+      if (err.response?.status === 403 || err.response?.data?.limitReached) {
+        if (err.response?.data?.data) setSubInfo(err.response.data.data);
+      }
     } finally {
       setIsGeneratingQuestions(false);
     }
@@ -753,6 +801,12 @@ export default function MockInterview({
       .padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
 
   const handleStartRecording = () => {
+    if (!hasSpeechAccess) {
+      openUpgradeModal(
+        "Live Speech & Confidence Analysis is a Pro feature. Upgrade your plan to continue."
+      );
+      return;
+    }
     setRecording(true);
     setTimer(0);
   };
@@ -782,6 +836,7 @@ export default function MockInterview({
       const questionsToUse = activeQuestions;
       const currentQObj = questionsToUse[chatQIndex];
       const isLast = chatQIndex >= questionsToUse.length - 1;
+      setChatAnswers((prev) => [...prev, userQueryText]);
 
       try {
         const evalRes = await api.post("/mock-interview/evaluate-answer", {
@@ -817,30 +872,22 @@ export default function MockInterview({
 
         if (!isLast) {
           const nextIdx = chatQIndex + 1;
+          setChatQIndex(nextIdx);
+          const nextQ = questionsToUse[nextIdx];
 
-          if (!hasActiveSubscription && nextIdx >= 2) {
-            const upgradeMsg: ChatMessage = {
-              id: `bot-upgrade-${Date.now() + 1}`,
-              sender: "bot",
-              text: `🔒 **FREE PRACTICE QUESTION LIMIT REACHED (2 / 2 QUESTIONS)**\n\nYou completed the 2 free practice questions for this ${questionsToUse.length}-Question Master Interview! Upgrade your subscription plan to unlock Question 3 through ${questionsToUse.length}, full AI audio evaluation, and verified reports.`,
-              time: nowTime,
-              upgradeCard: true,
-            };
-            setChatMessages((prev) => [...prev, evalMsg, upgradeMsg]);
-          } else {
-            setChatQIndex(nextIdx);
-            const nextQ = questionsToUse[nextIdx];
+          const nextQMsg: ChatMessage = {
+            id: `bot-auto-q-${Date.now() + 1}`,
+            sender: "bot",
+            text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
+            time: nowTime,
+          };
 
-            const nextQMsg: ChatMessage = {
-              id: `bot-auto-q-${Date.now() + 1}`,
-              sender: "bot",
-              text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
-              time: nowTime,
-            };
-
-            setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
-          }
+          setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
         } else {
+          const finalChatAnswers = [...chatAnswers, userQueryText];
+          chatScorecardResultRef.current = null;
+          chatScorecardPromiseRef.current = submitScorecardToBackend(finalChatAnswers);
+
           const completionMsg: ChatMessage = {
             id: `bot-complete-${Date.now() + 1}`,
             sender: "bot",
@@ -851,8 +898,24 @@ export default function MockInterview({
 
           setChatMessages((prev) => [...prev, evalMsg, completionMsg]);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Evaluation error:", err);
+        if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+          const msg =
+            err?.response?.data?.message ||
+            "Your Mock Interview plan limit has been reached. Upgrade your plan to continue.";
+          if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+          const upgradeMsg: ChatMessage = {
+            id: `bot-upgrade-${Date.now()}`,
+            sender: "bot",
+            text: `🔒 **PLAN LIMIT REACHED**\n\n${msg}`,
+            time: nowTime,
+            upgradeCard: true,
+          };
+          setChatMessages((prev) => [...prev, upgradeMsg]);
+          openUpgradeModal(msg);
+          return;
+        }
         const fallbackEvalMsg: ChatMessage = {
           id: `bot-eval-${Date.now()}`,
           sender: "bot",
@@ -885,7 +948,23 @@ export default function MockInterview({
       };
 
       setChatMessages((prev) => [...prev, newBotMsg]);
-    } catch {
+    } catch (err: any) {
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        const msg =
+          err?.response?.data?.message ||
+          "Your Mock Interview plan limit has been reached. Upgrade your plan to continue.";
+        if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+        const upgradeMsg: ChatMessage = {
+          id: `bot-upgrade-${Date.now()}`,
+          sender: "bot",
+          text: `🔒 **PLAN LIMIT REACHED**\n\n${msg}`,
+          time: nowTime,
+          upgradeCard: true,
+        };
+        setChatMessages((prev) => [...prev, upgradeMsg]);
+        openUpgradeModal(msg);
+        return;
+      }
       const newBotMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
         sender: "bot",
@@ -912,6 +991,11 @@ export default function MockInterview({
   };
 
   const handleStartChatInterview = () => {
+    if (isLimitReached || (subInfo && !isUnlimitedMock && typeof mockUsage?.remaining === "number" && mockUsage.remaining <= 0)) {
+      openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
+      return;
+    }
+
     if (!targetRoleInfo.hasJd) {
       alert(
         "No Job Description (JD) found for your account! Please upload your target JD in the ATS Resume Analyzer or Resume section first."
@@ -949,16 +1033,14 @@ export default function MockInterview({
     });
     setChatInterviewActive(true);
     setChatQIndex(0);
+    setChatAnswers([]);
+    chatScorecardPromiseRef.current = null;
+    chatScorecardResultRef.current = null;
   };
 
   const handleNextChatQuestion = () => {
     const questionsToUse = activeQuestions;
     const nextIdx = chatQIndex + 1;
-
-    if (!hasActiveSubscription && nextIdx >= 2) {
-      onOpenUpgradeModal?.();
-      return;
-    }
 
     setChatQIndex(nextIdx);
     const nextQ = questionsToUse[nextIdx];
@@ -979,6 +1061,11 @@ export default function MockInterview({
 
   // Phase 2 Live session handlers
   const handleStartInterview = () => {
+    if (isLimitReached || (subInfo && !isUnlimitedMock && typeof mockUsage?.remaining === "number" && mockUsage.remaining <= 0)) {
+      openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
+      return;
+    }
+
     if (!targetRoleInfo.hasJd) {
       alert(
         "No Job Description (JD) found for your account! Please upload your target JD in the ATS Resume Analyzer or Resume section first."
@@ -998,13 +1085,12 @@ export default function MockInterview({
     setAnswer("");
     setTimer(0);
     setRecording(false);
+    chatScorecardPromiseRef.current = null;
+    chatScorecardResultRef.current = null;
     setPhase("interview");
   };
 
-  const handleFinishRoundAndScorecard = async (updatedAnswers: string[]) => {
-    setIsEvaluatingScorecard(true);
-    setPhase("feedback");
-
+  const submitScorecardToBackend = async (updatedAnswers: string[]) => {
     try {
       const rawUser = typeof window !== "undefined" ? localStorage.getItem("user") : null;
       let currentUserId = "";
@@ -1025,14 +1111,38 @@ export default function MockInterview({
       });
 
       if (res.data?.success && res.data.data) {
+        chatScorecardResultRef.current = res.data.data;
         setScorecardData(res.data.data);
       }
 
-      if (currentUserId && typeof window !== "undefined") {
-        const cur = parseInt(localStorage.getItem(`jobprep_interview_count_${currentUserId}`) || "0", 10);
-        localStorage.setItem(`jobprep_interview_count_${currentUserId}`, String(cur + 1));
+      if (typeof window !== "undefined") {
+        if (currentUserId) {
+          const cur = parseInt(localStorage.getItem(`jobprep_interview_count_${currentUserId}`) || "0", 10);
+          localStorage.setItem(`jobprep_interview_count_${currentUserId}`, String(cur + 1));
+        }
         window.dispatchEvent(new Event("jobprep_interviews_updated"));
         window.dispatchEvent(new Event("activity-updated"));
+        window.dispatchEvent(new Event("subscription-usage-updated"));
+      }
+
+      return res.data?.data || null;
+    } catch (err) {
+      console.error("Scorecard evaluation error:", err);
+      return null;
+    }
+  };
+
+  const handleFinishRoundAndScorecard = async (updatedAnswers: string[]) => {
+    setIsEvaluatingScorecard(true);
+    setPhase("feedback");
+
+    try {
+      if (chatScorecardResultRef.current) {
+        setScorecardData(chatScorecardResultRef.current);
+      } else if (chatScorecardPromiseRef.current) {
+        await chatScorecardPromiseRef.current;
+      } else {
+        await submitScorecardToBackend(updatedAnswers);
       }
     } catch (err) {
       console.error("Scorecard evaluation error:", err);
@@ -1057,6 +1167,37 @@ export default function MockInterview({
 
   // PHASE 1: SETUP
   if (phase === "setup") {
+    if (isMockDisabled) {
+      return (
+        <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+          <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+            <div className="mb-3 text-4xl">🔒</div>
+            <h2 className="text-xl font-extrabold text-white">
+              {subInfo?.isExpired ? "Subscription Expired" : "Mock Interview Locked"}
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {subInfo?.isExpired
+                ? "Your membership plan has expired. Upgrade or renew your plan to continue practicing Mock Interviews."
+                : "AI Mock Interviews are not enabled on your current membership plan. Upgrade your plan to unlock access."}
+            </p>
+            <button
+              type="button"
+              className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+              onClick={() =>
+                openUpgradeModal(
+                  subInfo?.isExpired
+                    ? "Your subscription has expired. Upgrade your plan to continue."
+                    : "AI Mock Interviews are not enabled on your current plan. Upgrade your plan to unlock access."
+                )
+              }
+            >
+              ⚡ Upgrade Plan →
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className="fade-in page-container"
@@ -1668,28 +1809,52 @@ export default function MockInterview({
                                   }}
                                 >
                                   <span>⚠️ {generationError}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      fetchJdQuestions(
-                                        selectedType,
-                                        targetQuestionCount,
-                                        difficulty
-                                      )
-                                    }
-                                    style={{
-                                      background: "rgba(239, 68, 68, 0.2)",
-                                      border: "1px solid #fca5a5",
-                                      color: "#fca5a5",
-                                      padding: "4px 10px",
-                                      borderRadius: 6,
-                                      cursor: "pointer",
-                                      fontSize: 11,
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    🔄 Retry Generation
-                                  </button>
+                                  {isLimitReached ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openUpgradeModal(
+                                          generationError ||
+                                            "Your Mock Interview limit has been reached. Upgrade your plan to continue."
+                                        )
+                                      }
+                                      style={{
+                                        background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+                                        border: "none",
+                                        color: "#ffffff",
+                                        padding: "5px 12px",
+                                        borderRadius: 6,
+                                        cursor: "pointer",
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      ⚡ Upgrade Plan →
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        fetchJdQuestions(
+                                          selectedType,
+                                          targetQuestionCount,
+                                          difficulty
+                                        )
+                                      }
+                                      style={{
+                                        background: "rgba(239, 68, 68, 0.2)",
+                                        border: "1px solid #fca5a5",
+                                        color: "#fca5a5",
+                                        padding: "4px 10px",
+                                        borderRadius: 6,
+                                        cursor: "pointer",
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      🔄 Retry Generation
+                                    </button>
+                                  )}
                                 </div>
                               ) : sessionQuestions.length > 0 ? (
                                 <div
@@ -1750,47 +1915,56 @@ export default function MockInterview({
                           <button
                             className="btn-primary"
                             disabled={
-                              !targetRoleInfo.hasJd ||
-                              isGeneratingQuestions ||
-                              activeQuestions.length === 0
+                              !isLimitReached &&
+                              (!targetRoleInfo.hasJd ||
+                                isGeneratingQuestions ||
+                                activeQuestions.length === 0)
                             }
                             style={{
                               padding: "12px 24px",
                               fontSize: 14,
                               fontWeight: 700,
                               letterSpacing: "0.02em",
-                              background:
-                                !targetRoleInfo.hasJd ||
-                                isGeneratingQuestions ||
-                                activeQuestions.length === 0
-                                  ? "rgba(255,255,255,0.1)"
-                                  : "linear-gradient(135deg, #ec4899, #7c3aed, #06b6d4)",
+                              background: isLimitReached
+                                ? "rgba(239, 68, 68, 0.25)"
+                                : !targetRoleInfo.hasJd ||
+                                  isGeneratingQuestions ||
+                                  activeQuestions.length === 0
+                                ? "rgba(255,255,255,0.1)"
+                                : "linear-gradient(135deg, #ec4899, #7c3aed, #06b6d4)",
                               boxShadow:
+                                isLimitReached ||
                                 !targetRoleInfo.hasJd ||
                                 isGeneratingQuestions ||
                                 activeQuestions.length === 0
                                   ? "none"
                                   : "0 4px 18px rgba(236, 72, 153, 0.4)",
+                              border: isLimitReached ? "1px solid rgba(239, 68, 68, 0.45)" : undefined,
+                              color: isLimitReached ? "#fca5a5" : undefined,
                               cursor:
-                                !targetRoleInfo.hasJd ||
-                                isGeneratingQuestions ||
-                                activeQuestions.length === 0
+                                !isLimitReached &&
+                                (!targetRoleInfo.hasJd ||
+                                  isGeneratingQuestions ||
+                                  activeQuestions.length === 0)
                                   ? "not-allowed"
                                   : "pointer",
                               opacity:
-                                !targetRoleInfo.hasJd ||
-                                isGeneratingQuestions ||
-                                activeQuestions.length === 0
+                                !isLimitReached &&
+                                (!targetRoleInfo.hasJd ||
+                                  isGeneratingQuestions ||
+                                  activeQuestions.length === 0)
                                   ? 0.5
                                   : 1,
                             }}
                             onClick={handleStartChatInterview}
                           >
-                            🚀 Start Interactive Chat Interview (
-                            {activeQuestions.length > 0
-                              ? `${activeQuestions.length} JD Qs`
-                              : "Waiting for JD"}
-                            ) →
+                            {isLimitReached
+                              ? "🔒 Limit Reached · Upgrade Plan to Continue →"
+                              : `🚀 Start Interactive Chat Interview (${
+                                  activeQuestions.length > 0
+                                    ? `${activeQuestions.length} JD Qs`
+                                    : "Waiting for JD"
+                                }) →`}
                           </button>
                         </div>
                       )}
@@ -1842,7 +2016,9 @@ export default function MockInterview({
                                 "linear-gradient(135deg, #7c3aed, #ec4899)",
                             }}
                             onClick={() => {
-                              handleFinishRoundAndScorecard(userAnswers);
+                              handleFinishRoundAndScorecard(
+                                chatAnswers.length > 0 ? chatAnswers : userAnswers
+                              );
                             }}
                           >
                             📊 View Full Performance Report →
@@ -1905,7 +2081,10 @@ export default function MockInterview({
                                 boxShadow: "0 4px 16px rgba(124, 58, 237, 0.5)",
                                 borderRadius: 10,
                               }}
-                              onClick={onOpenUpgradeModal}
+                              onClick={() => {
+                  if (onOpenUpgradeModal) onOpenUpgradeModal();
+                  else openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
+                }}
                             >
                               ⚡ Unlock to Upgrade Plan →
                             </button>
@@ -2010,7 +2189,7 @@ export default function MockInterview({
 
   // PHASE 2: LIVE INTERVIEW SESSION
   if (phase === "interview") {
-    if (!hasActiveSubscription && currentQIndex >= 2) {
+    if (isLimitReached) {
       return (
         <div
           className="fade-in page-container"
@@ -2065,7 +2244,9 @@ export default function MockInterview({
                 fontWeight: 700,
               }}
             >
-              FREE PRACTICE QUESTION LIMIT REACHED (2 / 2)
+              {isLimitReached
+                ? `PLAN LIMIT REACHED (${mockUsage?.used ?? 0} / ${mockUsage?.limit ?? 0} MOCK INTERVIEWS)`
+                : "FREE PRACTICE QUESTION LIMIT REACHED (2 / 2)"}
             </div>
             <h2
               style={{
@@ -2085,7 +2266,9 @@ export default function MockInterview({
                 marginBottom: 24,
               }}
             >
-              You have answered the first 2 practice questions! Upgrade to a membership plan to unlock all {activeQuestions.length}+ questions, live Groq AI evaluation, and verified reports.
+              {isLimitReached
+                ? `You have exhausted your ${currentPlanName} Mock Interview limit (${mockUsage?.limit ?? 0}). Upgrade your plan to unlock more Mock Interviews and verified reports.`
+                : `You have answered the first 2 practice questions! Upgrade to a membership plan to unlock all ${activeQuestions.length}+ questions, live Groq AI evaluation, and verified reports.`}
             </p>
             <div
               style={{
@@ -2104,7 +2287,10 @@ export default function MockInterview({
                   borderRadius: 12,
                   background: "linear-gradient(135deg, #7c3aed, #06b6d4)",
                 }}
-                onClick={onOpenUpgradeModal}
+                onClick={() => {
+                  if (onOpenUpgradeModal) onOpenUpgradeModal();
+                  else openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
+                }}
               >
                 ⚡ Upgrade Subscription Plan Now →
               </button>

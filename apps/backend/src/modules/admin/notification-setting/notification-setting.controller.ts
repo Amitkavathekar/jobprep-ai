@@ -5,6 +5,10 @@ import {
   createNotificationSettingService,
   deleteNotificationSettingService,
 } from "./notification-setting.service";
+import {
+  dispatchBroadcastRuleAlert,
+  processSubscriptionRenewalAlerts,
+} from "./notification-dispatcher.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 
 // GET /api/admin/notifications
@@ -110,6 +114,67 @@ export const deleteNotificationSetting = async (
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Notification setting deleted from database",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/admin/notifications/:id/broadcast
+export const broadcastNotification = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = String(req.params.id || "");
+    const { title, message, windowText, expiresAt } = req.body || {};
+
+    if (id === "notif-mon-1") {
+      const renewalResult = await processSubscriptionRenewalAlerts();
+      res.status(HTTP_STATUS.OK).json({
+        success: true,
+        message: `Processed ${renewalResult.checked} expiring subscription(s), sent ${renewalResult.sent} alert(s).`,
+        data: renewalResult,
+      });
+      return;
+    }
+
+    if (!message || !String(message).trim()) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: "Notification message is required",
+      });
+      return;
+    }
+
+    const result = await dispatchBroadcastRuleAlert(id, {
+      title,
+      message: String(message),
+      windowText,
+      expiresAt,
+    });
+
+    if (result.notFound) {
+      res.status(HTTP_STATUS.NOT_FOUND).json({
+        success: false,
+        message: "Notification setting not found",
+      });
+      return;
+    }
+
+    if (result.disabled) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: result.message,
+      });
+      return;
+    }
+
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: result,
     });
   } catch (error) {
     next(error);

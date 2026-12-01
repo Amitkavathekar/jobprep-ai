@@ -31,23 +31,23 @@ const JobResumeSchema = new Schema(
     },
     resume_summary: {
       type: String,
-      required: true,
+      required: false,
       default: "",
     },
     total_experience: {
       type: Number,
-      required: true,
+      required: false,
       default: 0,
     },
     job_title: {
       type: String,
-      required: true,
-      default: "Candidate",
+      required: false,
+      default: "",
     },
     latest_company_name: {
       type: String,
-      required: true,
-      default: "N/A",
+      required: false,
+      default: "",
     },
     candidate_name: {
       type: String,
@@ -56,6 +56,19 @@ const JobResumeSchema = new Schema(
     contact_info: {
       type: String,
       default: "",
+    },
+    personal_details: {
+      type: Schema.Types.Mixed,
+      default: () => ({
+        full_name: "",
+        email: "",
+        phone: "",
+        location: "",
+        linkedin: "",
+        github: "",
+        portfolio: "",
+        other_links: [],
+      }),
     },
     resume_raw_text: {
       type: String,
@@ -81,6 +94,18 @@ const JobResumeSchema = new Schema(
       type: Schema.Types.Mixed,
       default: [],
     },
+    certifications: {
+      type: Schema.Types.Mixed,
+      default: [],
+    },
+    achievements: {
+      type: Schema.Types.Mixed,
+      default: [],
+    },
+    parsed_data: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
     file_name: {
       type: String,
       default: "",
@@ -88,6 +113,22 @@ const JobResumeSchema = new Schema(
     file_size: {
       type: Number,
       default: 0,
+    },
+    file_hash: {
+      type: String,
+      default: "",
+    },
+    text_hash: {
+      type: String,
+      default: "",
+    },
+    is_parsed: {
+      type: Boolean,
+      default: false,
+    },
+    parsed_at: {
+      type: Date,
+      required: false,
     },
     ats_score: {
       type: Number,
@@ -104,5 +145,7 @@ const JobResumeSchema = new Schema(
 );
 
 JobResumeSchema.index({ user_id: 1, is_pinned: -1, updatedAt: -1 });
+JobResumeSchema.index({ user_id: 1, file_hash: 1 });
+JobResumeSchema.index({ user_id: 1, text_hash: 1 });
 
 export const JobResume = model("JobResume", JobResumeSchema);

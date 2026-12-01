@@ -16,4 +16,20 @@ export const ENV = {
   SMTP_USER: process.env.SMTP_USER || process.env.EMAIL_USER || "amitkavathekar123@gmail.com",
   SMTP_PASS: process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || "mtaj fbsx enas rmkv",
   EMAIL_FROM: process.env.EMAIL_FROM || `JobPrep AI <${process.env.SMTP_USER || "amitkavathekar123@gmail.com"}>`,
+  RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
+  RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || "",
+  RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || "",
+  COMPANY_NAME: process.env.COMPANY_NAME || "JobPrep AI",
+  COMPANY_EMAIL:
+    process.env.COMPANY_EMAIL ||
+    process.env.SMTP_USER ||
+    "support@jobprep.ai",
+  COMPANY_WEBSITE:
+    process.env.COMPANY_WEBSITE ||
+    process.env.FRONTEND_URL ||
+    "https://jobprep.ai",
+  COMPANY_ADDRESS: process.env.COMPANY_ADDRESS || "",
+  COMPANY_GSTIN: process.env.COMPANY_GSTIN || "",
+  GST_ENABLED: process.env.GST_ENABLED === "true",
+  GST_RATE: Number(process.env.GST_RATE) || 0,
 };

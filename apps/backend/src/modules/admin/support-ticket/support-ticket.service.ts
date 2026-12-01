@@ -1,5 +1,46 @@
 import { SupportTicketModel } from "./support-ticket.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
+import { dispatchAdminTicketResponseAlert } from "../notification-setting/notification-dispatcher.service";
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildTicketLookupFilter(id: string) {
+  const orConditions: any[] = [{ supportTicketId: id }];
+  if (/^[0-9a-fA-F]{24}$/.test(id)) {
+    orConditions.push({ _id: id });
+  }
+  return { $or: orConditions };
+}
+
+function formatSupportTicket(t: any) {
+  const responses = Array.isArray(t.responses) ? t.responses : [];
+  const latestResponse =
+    responses.length > 0 ? responses[responses.length - 1]?.message || "" : "";
+
+  return {
+    id: t.supportTicketId || (t._id ? t._id.toString() : ""),
+    _id: t._id,
+    supportTicketId: t.supportTicketId,
+    category: t.category || "Technical Issue",
+    subject: t.subject || "Support Query",
+    description: t.description || "",
+    priority: t.priority,
+    status: t.status,
+    createdAt: t.createdAt ? new Date(t.createdAt).toISOString() : new Date().toISOString(),
+    updatedAt: t.updatedAt ? new Date(t.updatedAt).toISOString() : undefined,
+    user: {
+      id: t.userId ? String(t.userId) : "usr-anon",
+      name: t.userName || "Candidate",
+      email: t.userEmail || "",
+    },
+    userName: t.userName || "Candidate",
+    userEmail: t.userEmail || "",
+    adminResponse: latestResponse,
+    responses,
+  };
+}
 
 export async function getSupportTicketsService() {
   // Clean up any old dummy test tickets if present
@@ -9,72 +50,46 @@ export async function getSupportTicketsService() {
 
   const tickets = await SupportTicketModel.find().sort({ createdAt: -1 });
 
-  return tickets.map((t) => ({
-    id: t.supportTicketId || (t._id ? t._id.toString() : ""),
-    _id: t._id,
-    category: t.category,
-    subject: t.subject,
-    description: t.description,
-    priority: t.priority,
-    status: t.status,
-    createdAt: t.createdAt ? t.createdAt.toISOString() : new Date().toISOString(),
-    user: {
-      id: t.userId || "usr-anon",
-      name: t.userName || "Candidate",
-      email: t.userEmail || "user@example.com",
-    },
-    userName: t.userName || "Candidate",
-    userEmail: t.userEmail || "user@example.com",
-    adminResponse:
-      t.responses && t.responses.length > 0
-        ? t.responses[t.responses.length - 1]?.message
-        : "",
-    responses: t.responses || [],
-  }));
+  return tickets.map(formatSupportTicket);
 }
 
 export async function getUserSupportTicketsService(userId?: any, userEmail?: any) {
-  const filter: any = {};
-  if (userId || userEmail) {
-    filter.$or = [];
-    if (userId) filter.$or.push({ userId });
-    if (userEmail) filter.$or.push({ userEmail });
+  const orConditions: any[] = [];
+  if (userId && String(userId).trim() && String(userId).trim() !== "usr-anon") {
+    orConditions.push({ userId: String(userId).trim() });
+  }
+  if (userEmail && String(userEmail).trim()) {
+    orConditions.push({
+      userEmail: new RegExp(`^${escapeRegex(String(userEmail).trim())}$`, "i"),
+    });
   }
 
-  const tickets = await SupportTicketModel.find(filter).sort({ createdAt: -1 });
-  return tickets.map((t) => ({
-    id: t.supportTicketId || (t._id ? t._id.toString() : ""),
-    _id: t._id,
-    category: t.category,
-    subject: t.subject,
-    description: t.description,
-    priority: t.priority,
-    status: t.status,
-    createdAt: t.createdAt ? t.createdAt.toISOString() : new Date().toISOString(),
-    userName: t.userName || "Candidate",
-    userEmail: t.userEmail || "",
-    adminResponse:
-      t.responses && t.responses.length > 0
-        ? t.responses[t.responses.length - 1]?.message
-        : "",
-    responses: t.responses || [],
-  }));
+  if (orConditions.length === 0) {
+    return [];
+  }
+
+  const tickets = await SupportTicketModel.find({ $or: orConditions }).sort({ createdAt: -1 });
+  return tickets.map(formatSupportTicket);
 }
 
 export async function createSupportTicketService(data: {
   category?: string;
   subject: string;
   description: string;
-  priority?: "Low" | "Medium" | "High" | "Critical";
+  priority?: "Low" | "Medium" | "High" | "Urgent" | "Critical";
   user?: any;
 }) {
-  const ticketId = `TKT-${Math.floor(1000 + Math.random() * 9000)}`;
+  let ticketId = `TKT-${Math.floor(1000 + Math.random() * 9000)}`;
+  const existing = await SupportTicketModel.findOne({ supportTicketId: ticketId }).lean();
+  if (existing) {
+    ticketId = `TKT-${Date.now().toString().slice(-6)}`;
+  }
 
   const newTicket = await SupportTicketModel.create({
     supportTicketId: ticketId,
     userId: data.user?.id || data.user?._id || null,
     userName: data.user?.name || data.user?.fullName || "Candidate",
-    userEmail: data.user?.email || "",
+    userEmail: data.user?.email ? String(data.user.email).trim() : "",
     category: data.category || "Technical Issue",
     subject: data.subject.trim(),
     description: data.description.trim(),
@@ -85,71 +100,81 @@ export async function createSupportTicketService(data: {
   await logAdminActivity(
     `Created support ticket ${ticketId}: "${data.subject}"`,
     `Ticket: ${ticketId}`,
-    "Support"
+    "User Action"
   );
 
-  return {
-    id: newTicket.supportTicketId,
-    category: newTicket.category,
-    subject: newTicket.subject,
-    description: newTicket.description,
-    priority: newTicket.priority,
-    status: newTicket.status,
-    createdAt: newTicket.createdAt.toISOString(),
-    userName: newTicket.userName,
-    userEmail: newTicket.userEmail,
-    adminResponse: "",
-    user: {
-      id: newTicket.userId || "usr-anon",
-      name: newTicket.userName,
-      email: newTicket.userEmail,
-    },
-  };
+  return formatSupportTicket(newTicket);
 }
 
 export async function updateTicketStatusService(
   id: string,
   data: {
     status?: "Open" | "In Progress" | "Resolved" | "Closed";
-    priority?: "Low" | "Medium" | "High" | "Critical";
+    priority?: "Low" | "Medium" | "High" | "Urgent" | "Critical";
     responseMessage?: string;
     responder?: string;
   }
 ) {
-  const ticket = await SupportTicketModel.findOne({
-    $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { supportTicketId: id }],
-  });
+  const ticket = await SupportTicketModel.findOne(buildTicketLookupFilter(id));
 
   if (!ticket) {
     return null;
   }
 
+  const previousStatus = ticket.status;
   if (data.status) ticket.status = data.status;
   if (data.priority) ticket.priority = data.priority;
-  if (data.responseMessage) {
+
+  const trimmedMessage =
+    typeof data.responseMessage === "string" ? data.responseMessage.trim() : "";
+  let hasNewResponse = false;
+  if (trimmedMessage) {
     ticket.responses = ticket.responses || [];
-    ticket.responses.push({
-      responder: data.responder || "Super Admin",
-      message: data.responseMessage,
-      createdAt: new Date(),
-    });
+    const lastMessage =
+      ticket.responses.length > 0
+        ? String(ticket.responses[ticket.responses.length - 1]?.message || "").trim()
+        : "";
+    if (trimmedMessage !== lastMessage) {
+      ticket.responses.push({
+        responder: data.responder || "Super Admin",
+        message: trimmedMessage,
+        createdAt: new Date(),
+      });
+      hasNewResponse = true;
+    }
   }
 
-  await ticket.save();
+  await ticket.save({ validateModifiedOnly: true });
 
   await logAdminActivity(
     `Updated status of ticket ${ticket.supportTicketId} to "${ticket.status}"`,
     `Ticket: ${ticket.supportTicketId}`,
-    "Support"
+    "User Action"
   );
 
-  return ticket;
+  const statusChanged = Boolean(data.status && data.status !== previousStatus);
+  if (hasNewResponse || statusChanged) {
+    try {
+      await dispatchAdminTicketResponseAlert({
+        ticketId: ticket.supportTicketId,
+        subject: ticket.subject,
+        status: ticket.status,
+        responseMessage:
+          trimmedMessage || `Your support ticket status has been updated to ${ticket.status}.`,
+        userId: ticket.userId,
+        userName: ticket.userName,
+        userEmail: ticket.userEmail,
+      });
+    } catch (notifErr) {
+      console.error("[SupportTicket] Failed to dispatch ticket response alert:", notifErr);
+    }
+  }
+
+  return formatSupportTicket(ticket);
 }
 
 export async function deleteSupportTicketService(id: string) {
-  const deleted = await SupportTicketModel.findOneAndDelete({
-    $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { supportTicketId: id }],
-  });
+  const deleted = await SupportTicketModel.findOneAndDelete(buildTicketLookupFilter(id));
 
   return deleted;
 }

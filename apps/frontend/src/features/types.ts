@@ -1,1 +1,2 @@
-export type { Screen } from "./ai-analysis/types";
+export type { Screen, AdminUser } from "@/types";
+export type { AdminUser as default } from "@/types";

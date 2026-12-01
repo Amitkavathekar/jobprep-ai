@@ -35,6 +35,32 @@ const PaymentSchema = new Schema(
       trim: true,
     },
 
+    orderId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    amount: {
+      type: Number,
+    },
+
+    currency: {
+      type: String,
+      default: "INR",
+      trim: true,
+    },
+
+    paymentMethod: {
+      type: String,
+      trim: true,
+    },
+
+    invoiceId: {
+      type: Types.ObjectId,
+      ref: "Invoice",
+    },
+
     paymentMethodId: {
       type: Types.ObjectId,
       ref: "PaymentMethod",

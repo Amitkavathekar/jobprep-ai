@@ -9,6 +9,7 @@ import aiAnalysisRoutes from "./ai-analysis/ai-analysis.routes";
 import reportsRoutes from "./reports/reports.routes";
 import paymentsRoutes from "./payments/payments.routes";
 import subscriptionRoutes from "./subscriptions/subscriptions.routes";
+import userNotificationRoutes from "./notifications/user-notification.routes";
 import {
   getSupportTickets,
   createSupportTicket,
@@ -28,6 +29,7 @@ router.use("/ai-analysis", aiAnalysisRoutes);
 router.use("/reports", reportsRoutes);
 router.use("/payments", paymentsRoutes);
 router.use("/subscriptions", subscriptionRoutes);
+router.use("/notifications", userNotificationRoutes);
 
 // Candidate / User support tickets endpoints
 router.get("/support-tickets", getSupportTickets);

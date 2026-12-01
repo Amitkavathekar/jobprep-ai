@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type ChangeEvent } from "react"
+import { useEffect, useState, type ChangeEvent } from "react"
 import { Dialog } from "@base-ui/react/dialog"
 import {
   AlertCircle,
@@ -14,6 +14,11 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { getApiBaseUrl } from "@/lib/axios"
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService"
 
 interface ATSAnalysisResult {
   targetJobRole: string
@@ -48,6 +53,23 @@ export function AtsScannerModal({
   const [analysis, setAnalysis] = useState<ATSAnalysisResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    fetchMySubscriptionApi().then((data) => {
+      if (data) setSubInfo(data)
+    })
+  }, [open])
+
+  const atsUsage = subInfo?.usage?.atsScans
+  const isAtsDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.atsResumeAnalysis === false ||
+        atsUsage?.isDisabled)
+  )
+  const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled)
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -86,6 +108,17 @@ export function AtsScannerModal({
     setError("")
     setAnalysis(null)
 
+    if (isLimitReached) {
+      const msg = subInfo?.isExpired
+        ? "Your subscription has expired. Upgrade your plan to continue."
+        : isAtsDisabled
+        ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+        : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+      onOpenChange(false)
+      openUpgradeModal(msg)
+      return
+    }
+
     if (!resume) {
       setError("Please upload your resume first.")
       return
@@ -100,6 +133,7 @@ export function AtsScannerModal({
     formData.append("resume", resume)
     formData.append("targetJobRole", targetJobRole.trim())
 
+    setLoading(true)
     try {
       const headers: Record<string, string> = {}
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
@@ -114,10 +148,23 @@ export function AtsScannerModal({
       })
       const result = (await response.json()) as ATSApiResponse
 
+      if (response.status === 403 || (result as any).limitReached) {
+        onOpenChange(false)
+        openUpgradeModal(
+          result.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue."
+        )
+        return
+      }
+
       if (!response.ok || !result.success || !result.data) {
         throw new Error(
           result.message || "Unable to analyze your resume. Please try again.",
         )
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("subscription-usage-updated"))
       }
 
       setAnalysis(result.data)

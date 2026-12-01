@@ -1,10 +1,18 @@
-import { model, Schema, Document } from "mongoose";
+import { model, Schema, Document, Types } from "mongoose";
 
 export interface ITransaction extends Document {
   id?: string;
   transactionId: string;
+  userId?: Types.ObjectId;
   paymentId?: any;
   gatewayTransactionId?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  planId?: Types.ObjectId;
+  couponCode?: string;
+  currency?: string;
+  invoiceId?: Types.ObjectId;
+  invoiceNumber?: string;
   statusId?: any;
   status?: string;
   planName?: string;
@@ -28,10 +36,46 @@ const TransactionSchema = new Schema(
       required: true,
       unique: true,
     },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      index: true,
+    },
     paymentId: {
       type: Schema.Types.Mixed,
     },
     gatewayTransactionId: {
+      type: String,
+      trim: true,
+    },
+    razorpayOrderId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    razorpayPaymentId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    planId: {
+      type: Schema.Types.ObjectId,
+      ref: "MembershipPlan",
+    },
+    couponCode: {
+      type: String,
+      trim: true,
+    },
+    currency: {
+      type: String,
+      default: "INR",
+      trim: true,
+    },
+    invoiceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Invoice",
+    },
+    invoiceNumber: {
       type: String,
       trim: true,
     },

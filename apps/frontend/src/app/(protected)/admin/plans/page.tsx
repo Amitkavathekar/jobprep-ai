@@ -3,13 +3,16 @@
 import React, { useState, useEffect } from "react";
 import AdminMembershipScreen from "@/components/admin/AdminMembershipScreen";
 import PlanModal, { PlanData } from "@/components/admin/PlanModal";
+import { ConfirmModal } from "@/components/common";
 import { Coupon } from "@/types";
 import { fetchCouponsApi } from "@/services/couponService";
+import { fetchAdminUsersApi } from "@/services/adminUserService";
 import {
   fetchPlansApi,
   createPlanApi,
   updatePlanApi,
   togglePlanStatusApi,
+  deletePlanApi,
 } from "@/services/planService";
 
 export default function AdminPlansPage() {
@@ -17,6 +20,8 @@ export default function AdminPlansPage() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanData | null>(null);
+  const [planToDelete, setPlanToDelete] = useState<PlanData | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
@@ -24,11 +29,29 @@ export default function AdminPlansPage() {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [dbPlans, dbCoupons] = await Promise.all([
+        const [dbPlans, dbCoupons, dbUsers] = await Promise.all([
           fetchPlansApi(),
           fetchCouponsApi(),
+          fetchAdminUsersApi().catch(() => []),
         ]);
-        setPlans(dbPlans);
+
+        const activeCountByPlan = new Map<string, number>();
+        for (const u of dbUsers) {
+          if (u.status === "Active" && u.plan && u.plan !== "None") {
+            const key = u.plan.trim().toLowerCase();
+            activeCountByPlan.set(key, (activeCountByPlan.get(key) || 0) + 1);
+          }
+        }
+
+        const plansWithRealSubscribers =
+          dbUsers.length > 0
+            ? dbPlans.map((p) => ({
+                ...p,
+                subscribersCount: activeCountByPlan.get(p.name.trim().toLowerCase()) || 0,
+              }))
+            : dbPlans;
+
+        setPlans(plansWithRealSubscribers);
         setCoupons(dbCoupons);
       } catch (err) {
         console.error("Error loading plans from database:", err);
@@ -100,6 +123,22 @@ export default function AdminPlansPage() {
     }
   };
 
+  const handleConfirmDeletePlan = async () => {
+    if (!planToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deletePlanApi(planToDelete.id);
+      setPlans((prev) => prev.filter((p) => p.id !== planToDelete.id));
+      showNotification(`Plan "${planToDelete.name}" deleted from database.`);
+      setPlanToDelete(null);
+    } catch (err) {
+      console.error("Failed to delete plan from database:", err);
+      showNotification("Error deleting plan from database. Please check backend connection.");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc", position: "relative" }}>
       {/* Database status toast */}
@@ -107,7 +146,7 @@ export default function AdminPlansPage() {
         <div
           style={{
             position: "fixed",
-            bottom: 24,
+            top: 24,
             right: 24,
             zIndex: 99999,
             background: "linear-gradient(135deg, #10b981, #059669)",
@@ -139,6 +178,7 @@ export default function AdminPlansPage() {
         onAddPlan={handleOpenAdd}
         onEditPlan={handleOpenEdit}
         onToggleStatus={handleToggleStatus}
+        onDeletePlan={(plan) => setPlanToDelete(plan)}
       />
 
       {isModalOpen && (
@@ -153,6 +193,30 @@ export default function AdminPlansPage() {
           initialData={editingPlan}
         />
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(planToDelete)}
+        title={planToDelete ? `Delete Plan ${planToDelete.name}?` : ""}
+        message={
+          planToDelete
+            ? `Are you sure you want to remove membership plan "${planToDelete.name}"?`
+            : ""
+        }
+        infoMessage={
+          planToDelete && (planToDelete.subscribersCount || 0) > 0
+            ? `${planToDelete.subscribersCount} active ${
+                planToDelete.subscribersCount === 1 ? "subscriber is" : "subscribers are"
+              } currently on this plan.`
+            : undefined
+        }
+        confirmText="Delete Plan"
+        cancelText="Cancel"
+        isLoading={isDeleting}
+        onCancel={() => {
+          if (!isDeleting) setPlanToDelete(null);
+        }}
+        onConfirm={handleConfirmDeletePlan}
+      />
     </div>
   );
 }

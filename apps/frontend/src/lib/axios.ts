@@ -28,4 +28,43 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Automatic response interceptor for plan limits and subscription expiry
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (typeof window !== "undefined") {
+      const data = error.response?.data;
+      if (
+        error.response?.status === 403 &&
+        (data?.limitReached ||
+          data?.isExpired ||
+          (typeof data?.message === "string" &&
+            (data.message.toLowerCase().includes("limit") ||
+              data.message.toLowerCase().includes("upgrade") ||
+              data.message.toLowerCase().includes("expired"))))
+      ) {
+        const msg =
+          data?.message ||
+          "Your plan limit has been reached. Upgrade your plan to continue.";
+        const variant = data?.isExpired || msg.toLowerCase().includes("expired") ? "expired" : "limit";
+        window.dispatchEvent(
+          new CustomEvent("plan-limit-toast", {
+            detail: { message: msg, variant },
+          })
+        );
+        window.dispatchEvent(
+          new CustomEvent("open-membership-modal", {
+            detail: {
+              message: msg,
+              feature: data?.feature,
+              isExpired: Boolean(data?.isExpired),
+            },
+          })
+        );
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export default api;

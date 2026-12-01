@@ -61,6 +61,15 @@ export const loginUser = async (data: LoginUserInput) => {
       fullName: user.fullName,
       email: user.email,
       role: "user",
+      plan: user.plan || "None",
+      planExpiry: user.planExpiry,
+      hasActiveSubscription: Boolean(
+        user.plan &&
+        user.plan !== "None" &&
+        user.plan !== "Free" &&
+        (!user.planExpiry || new Date(user.planExpiry) >= new Date())
+      ),
+      profile_completed: Boolean(user.profile_completed),
       createdAt: user.createdAt,
     },
   };

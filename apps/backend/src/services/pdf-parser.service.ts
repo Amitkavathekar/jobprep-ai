@@ -61,7 +61,10 @@ export async function extractResumeText(
 ): Promise<string> {
   let extractedText = "";
 
-  if (file.mimetype === "application/pdf") {
+  if (
+    file.mimetype === "application/pdf" ||
+    /\.pdf$/i.test(file.originalname)
+  ) {
     const sanitized = sanitizePdfBuffer(file.buffer);
 
     try {
@@ -81,7 +84,8 @@ export async function extractResumeText(
     }
   } else if (
     file.mimetype ===
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    /\.docx$/i.test(file.originalname)
   ) {
     const result = await mammoth.extractRawText({
       buffer: file.buffer,

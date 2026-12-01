@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 import api from "@/lib/axios";
 import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
+import {
   StatCard,
   SearchInput,
   EmptyState,
@@ -156,6 +161,28 @@ export default function ReportsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [scoreSort, setScoreSort] = useState<"none" | "desc" | "asc">("none");
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+  const [reportsLockedMsg, setReportsLockedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          if (data.isExpired) {
+            setReportsLockedMsg("Your subscription has expired. Upgrade your plan to continue viewing Reports & History.");
+          } else if (data.featurePermissions?.detailedReports === false) {
+            setReportsLockedMsg("Reports & History is not enabled on your current plan. Upgrade your plan to unlock access.");
+          } else {
+            setReportsLockedMsg(null);
+          }
+        }
+      });
+    };
+    syncSub();
+    window.addEventListener("subscription-updated", syncSub);
+    return () => window.removeEventListener("subscription-updated", syncSub);
+  }, []);
 
   const toggleScoreSort = () => {
     setScoreSort((prev) => {
@@ -368,6 +395,27 @@ export default function ReportsPage() {
       ),
     ].join("\n");
     downloadTextFile("JobPrep_AI_Performance_Report.txt", content);
+  }
+
+  if (reportsLockedMsg) {
+    return (
+      <main className="mx-auto flex min-h-[480px] w-full max-w-4xl items-center justify-center p-6 text-white">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {subInfo?.isExpired ? "Subscription Expired" : "Reports & History Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">{reportsLockedMsg}</p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() => openUpgradeModal(reportsLockedMsg)}
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -661,7 +709,7 @@ export default function ReportsPage() {
                   <div
                     key={item.id}
                     className={`grid grid-cols-[minmax(190px,1fr)_110px_100px_145px_80px_90px] items-center gap-3 px-5 py-4 transition hover:bg-white/[0.035] ${
-                      index < interviewHistory.length - 1 ? "border-b border-white/[0.04]" : ""
+                      index < filteredInterviews.length - 1 ? "border-b border-white/[0.04]" : ""
                     }`}
                   >
                     <div>

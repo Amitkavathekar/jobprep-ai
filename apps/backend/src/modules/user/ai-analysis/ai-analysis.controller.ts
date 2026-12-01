@@ -1,7 +1,20 @@
 import type { Request, Response, NextFunction } from "express";
-import { analyzeJdAndResume, getLatestAnalysis } from "./ai-analysis.service";
-import { generateInterviewPrep } from "../interview-prep/interview-prep.service";
+import {
+  analyzeJdAndResume,
+  clearLatestAnalysis,
+  generateEditorSuggestions,
+  getLatestAnalysis,
+} from "./ai-analysis.service";
+import {
+  generateInterviewPrep,
+  getExistingInterviewPrep,
+} from "../interview-prep/interview-prep.service";
 import { logUserActivity } from "../users/user-activity.service";
+import {
+  checkFeatureLimit,
+  incrementFeatureUsage,
+  getUserSubscriptionAndUsage,
+} from "../subscriptions/subscription-limit.service";
 
 export async function analyzeController(
   req: Request,
@@ -10,7 +23,12 @@ export async function analyzeController(
 ): Promise<void> {
   try {
     const file = req.file;
-    if (!file) {
+    const resumeId =
+      typeof (req.body.resumeId || req.body.jobResumeId) === "string"
+        ? (req.body.resumeId || req.body.jobResumeId).trim()
+        : undefined;
+
+    if (!file && !resumeId) {
       res.status(400).json({
         success: false,
         message: "Please upload a PDF, DOCX, or TXT resume file.",
@@ -27,7 +45,7 @@ export async function analyzeController(
       return;
     }
 
-    const userId = (req as any).user?.id;
+    const userId = (req as any).user?.id || (req as any).user?._id;
     if (!userId) {
       res.status(401).json({
         success: false,
@@ -36,10 +54,39 @@ export async function analyzeController(
       return;
     }
 
-    const result = await analyzeJdAndResume(file, jobDescription.trim(), userId);
+    // Backend validation of subscription expiry & feature limit
+    const limitCheck = await checkFeatureLimit(userId, "ai_analysis");
+    if (!limitCheck.allowed) {
+      res.status(403).json({
+        success: false,
+        limitReached: true,
+        isExpired: limitCheck.isExpired,
+        feature: "ai_analysis",
+        message:
+          limitCheck.message ||
+          "Your plan limit has been reached. Upgrade your plan to continue.",
+        data: limitCheck.details,
+      });
+      return;
+    }
+
+    const result = await analyzeJdAndResume(
+      { file, resumeId },
+      jobDescription.trim(),
+      userId
+    );
 
     try {
-      const fileName = file.originalname || "Resume";
+      await incrementFeatureUsage(userId, "ai_analysis", {
+        type: "ai_analysis",
+        score: typeof result.score === "number" ? result.score : 0,
+      });
+    } catch (usageErr) {
+      console.warn("Could not increment AI Analysis feature usage:", usageErr);
+    }
+
+    try {
+      const fileName = file?.originalname || result.resumeFileName || "Resume";
       const score = typeof result.score === "number" ? result.score : 0;
       await logUserActivity(
         userId,
@@ -50,24 +97,53 @@ export async function analyzeController(
       );
     } catch {}
 
-    // Automatically generate tailored Interview Prep questions & answers during Step 2
+    // Automatically generate tailored Interview Prep questions & answers during Step 2 (if not already generated for this JD)
     try {
-      await generateInterviewPrep(userId);
-      await logUserActivity(
+      const existingPrep = await getExistingInterviewPrep(
         userId,
-        "interview_prep",
-        `Generated Tailored Interview Question Bank`,
-        `Curated domain-specific Q&As and personalized study plan`,
-        { role: (result as any).targetJobRole }
+        jobDescription.trim(),
+        result.jobResumeId
       );
+      if (!existingPrep) {
+        const prepCheck = await checkFeatureLimit(userId, "question_bank");
+        if (prepCheck.allowed) {
+          const prepResult = await generateInterviewPrep(userId, {
+            jobDescription: jobDescription.trim(),
+            jobResumeId: result.jobResumeId,
+          });
+          if (prepResult) {
+            await incrementFeatureUsage(userId, "question_bank", {
+              source: "ai_analysis_step2",
+              role: prepResult.jobTitle,
+            });
+            await logUserActivity(
+              userId,
+              "interview_prep",
+              `Generated Tailored Interview Question Bank`,
+              `Curated domain-specific Q&As and personalized study plan`,
+              { role: prepResult.jobTitle }
+            );
+          }
+        }
+      }
     } catch (prepErr) {
       console.warn("Interview prep generation warning during Step 2 validation:", prepErr);
     }
 
+    let userSubscriptionData: any = null;
+    try {
+      userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+    } catch {}
+
     res.status(200).json({
       success: true,
       message: "Resume & Job Description analyzed and Interview Prep generated successfully.",
-      data: result,
+      data: {
+        ...result,
+        subscription: userSubscriptionData,
+        usage: userSubscriptionData?.usage,
+        remaining: userSubscriptionData?.usage?.aiAnalyses?.remaining,
+      },
     });
   } catch (error) {
     next(error);
@@ -80,11 +156,26 @@ export async function getLatestAnalysisController(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const userId = (req as any).user?.id;
+    const userId = (req as any).user?.id || (req as any).user?._id;
     if (!userId) {
       res.status(401).json({
         success: false,
         message: "Authentication required to retrieve analysis.",
+      });
+      return;
+    }
+
+    const details = await getUserSubscriptionAndUsage(userId);
+    if (details.isExpired || !details.featurePermissions?.aiAnalysis || details.usage?.aiAnalyses?.isDisabled) {
+      res.status(403).json({
+        success: false,
+        limitReached: true,
+        isExpired: details.isExpired,
+        feature: "ai_analysis",
+        message: details.isExpired
+          ? "Your subscription has expired. Upgrade your plan to continue."
+          : "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access.",
+        data: details,
       });
       return;
     }
@@ -102,6 +193,74 @@ export async function getLatestAnalysisController(
     res.status(200).json({
       success: true,
       data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function clearLatestAnalysisController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to clear analysis state.",
+      });
+      return;
+    }
+
+    await clearLatestAnalysis(userId);
+
+    res.status(200).json({
+      success: true,
+      message: "Job description and resume state cleared successfully.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getEditorSuggestionsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to generate resume editor suggestions.",
+      });
+      return;
+    }
+
+    const {
+      parsedResume,
+      sections,
+      jobDescription,
+      missingKeywords,
+      matchedKeywords,
+      gaps,
+    } = req.body || {};
+
+    const suggestions = await generateEditorSuggestions(userId, {
+      parsedResume,
+      sections,
+      jobDescription,
+      missingKeywords,
+      matchedKeywords,
+      gaps,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: suggestions,
     });
   } catch (error) {
     next(error);

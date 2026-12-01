@@ -9,7 +9,7 @@ export interface ISupportTicket extends Document {
   category: string;
   subject: string;
   description: string;
-  priority: "Low" | "Medium" | "High" | "Critical";
+  priority: "Low" | "Medium" | "High" | "Urgent" | "Critical";
   status: "Open" | "In Progress" | "Resolved" | "Closed";
   responses?: Array<{
     responder: string;
@@ -54,7 +54,7 @@ const SupportTicketSchema = new Schema(
     },
     priority: {
       type: String,
-      enum: ["Low", "Medium", "High", "Critical"],
+      enum: ["Low", "Medium", "High", "Urgent", "Critical"],
       default: "Medium",
     },
     status: {

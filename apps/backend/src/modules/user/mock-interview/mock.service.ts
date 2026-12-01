@@ -551,11 +551,14 @@ Return JSON:
       const userObjectId = new Types.ObjectId(userId);
       const latestResume = await JobResume.findOne({ user_id: userObjectId }).sort({ createdAt: -1 });
 
+      const effectiveRole =
+        roleTitle && roleTitle.trim() ? roleTitle.trim() : "Target Role";
+
       await MockInterviewsReport.create({
         user_id: userObjectId,
         job_resume_id: latestResume?._id,
-        interview_type: interviewType,
-        role: roleTitle,
+        interview_type: interviewType || "Mock Interview",
+        role: effectiveRole,
         interview_date: new Date(),
         duration_minutes: Math.max(5, questions.length * 3),
         attempted_questions: questions.length,

@@ -10,6 +10,7 @@ import {
   StatusBadge,
   EmptyState,
   LoadingSpinner,
+  ConfirmModal,
 } from "@/components/common";
 import {
   fetchCouponsApi,
@@ -26,6 +27,8 @@ export default function AdminCouponsPage() {
   const [planFilter, setPlanFilter] = useState<string>("All");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
+  const [couponToDelete, setCouponToDelete] = useState<Coupon | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -85,14 +88,27 @@ export default function AdminCouponsPage() {
     setEditingCoupon(null);
   };
 
-  const handleDeleteCoupon = async (coupon: Coupon) => {
-    if (!window.confirm(`Are you sure you want to delete coupon "${coupon.code}"?`)) {
-      return;
+  const handleDeleteCoupon = (coupon: Coupon) => {
+    setCouponToDelete(coupon);
+  };
+
+  const handleConfirmDeleteCoupon = async () => {
+    if (!couponToDelete) return;
+    setIsDeleting(true);
+    try {
+      const idToDelete = couponToDelete.id || couponToDelete.code;
+      await deleteCouponApi(idToDelete);
+      setCoupons((prev) =>
+        prev.filter((c) => (c.id ? c.id !== idToDelete : c.code !== couponToDelete.code))
+      );
+      showToast(`Coupon ${couponToDelete.code} deleted`);
+      setCouponToDelete(null);
+    } catch (err) {
+      console.error("Error deleting coupon:", err);
+      showToast("Failed to delete coupon");
+    } finally {
+      setIsDeleting(false);
     }
-    const idToDelete = coupon.id || coupon.code;
-    await deleteCouponApi(idToDelete);
-    setCoupons((prev) => prev.filter((c) => (c.id ? c.id !== idToDelete : c.code !== coupon.code)));
-    showToast(`Coupon ${coupon.code} deleted`);
   };
 
   const handleCopy = (code: string) => {
@@ -139,7 +155,7 @@ export default function AdminCouponsPage() {
         <div
           style={{
             position: "fixed",
-            bottom: 24,
+            top: 24,
             right: 24,
             background: "rgba(16, 185, 129, 0.9)",
             color: "white",
@@ -215,28 +231,24 @@ export default function AdminCouponsPage() {
         <StatCard
           title="Total Coupons"
           value={totalCoupons}
-          subtitle="Promo campaigns"
           color="#ec4899"
         />
 
         <StatCard
           title="Active Coupons"
           value={activeCoupons}
-          subtitle="Ready for redemption"
           color="#34d399"
         />
 
         <StatCard
           title="Total Redemptions"
           value={totalRedemptions.toLocaleString()}
-          subtitle="Applied by users"
           color="#c084fc"
         />
 
         <StatCard
           title="Expired Coupons"
           value={expiredCoupons}
-          subtitle="Past validity date"
           color="#f87171"
         />
       </div>
@@ -532,6 +544,31 @@ export default function AdminCouponsPage() {
         }}
         onSave={handleSaveCoupon}
         initialData={editingCoupon}
+      />
+
+      {/* Delete Coupon Confirmation Popup */}
+      <ConfirmModal
+        isOpen={Boolean(couponToDelete)}
+        title={couponToDelete ? `Delete Coupon ${couponToDelete.code}?` : ""}
+        message={
+          couponToDelete
+            ? `Are you sure you want to remove coupon ${couponToDelete.code}?`
+            : ""
+        }
+        infoMessage={
+          couponToDelete && (couponToDelete.timesUsed || 0) > 0
+            ? `${couponToDelete.timesUsed} ${
+                couponToDelete.timesUsed === 1 ? "candidate has" : "candidates have"
+              } already redeemed this code.`
+            : undefined
+        }
+        confirmText="Delete Coupon"
+        cancelText="Cancel"
+        isLoading={isDeleting}
+        onCancel={() => {
+          if (!isDeleting) setCouponToDelete(null);
+        }}
+        onConfirm={handleConfirmDeleteCoupon}
       />
     </div>
   );

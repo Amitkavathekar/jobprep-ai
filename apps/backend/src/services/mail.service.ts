@@ -1,11 +1,18 @@
 import nodemailer, { Transporter } from "nodemailer";
 import { ENV } from "../config/env";
 
+interface MailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType?: string;
+}
+
 interface SendMailOptions {
   to: string;
   subject: string;
   text?: string;
   html?: string;
+  attachments?: MailAttachment[];
 }
 
 export class MailService {
@@ -66,6 +73,7 @@ export class MailService {
         subject: options.subject,
         text: options.text,
         html: options.html,
+        attachments: options.attachments,
       });
 
       console.log(`[MailService] Email sent successfully to ${options.to}. MessageId: ${info.messageId}`);
@@ -74,6 +82,15 @@ export class MailService {
       console.error("[MailService] Error sending email via Nodemailer:", error);
       throw error;
     }
+  }
+
+  private static escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   public static async sendPasswordResetOtp(email: string, otp: string): Promise<void> {
@@ -124,6 +141,325 @@ export class MailService {
       subject,
       text,
       html,
+    });
+  }
+
+  public static async sendTicketResponseEmail(options: {
+    to: string;
+    candidateName?: string;
+    ticketId: string;
+    subject: string;
+    status: string;
+    adminResponse: string;
+  }): Promise<void> {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safeTicketId = this.escapeHtml(options.ticketId);
+    const safeSubject = this.escapeHtml(options.subject);
+    const safeStatus = this.escapeHtml(options.status);
+    const safeResponse = this.escapeHtml(options.adminResponse).replace(/\n/g, "<br/>");
+    const portalUrl = `${ENV.FRONTEND_URL}/user/dashboard`;
+
+    const mailSubject = `JobPrep AI - Support Ticket Update (${options.ticketId})`;
+    const text = `Hi ${options.candidateName || "Candidate"},\n\nOur support team has responded to your ticket ${options.ticketId} ("${options.subject}").\nStatus: ${options.status}\n\nAdmin Response:\n${options.adminResponse}\n\nView details in your JobPrep AI portal: ${portalUrl}`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #a78bfa;">JobPrep AI</h1>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">Support Team Notification</p>
+        </div>
+
+        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px;">
+          <p style="margin: 0 0 12px 0; font-size: 14px; color: #e2e8f0;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin: 0 0 16px 0; font-size: 14px; color: #94a3b8; line-height: 1.5;">
+            Our support team has posted an update on your support ticket:
+          </p>
+
+          <div style="padding: 12px 14px; border-radius: 8px; background: rgba(124, 58, 237, 0.12); border: 1px solid rgba(124, 58, 237, 0.35); margin-bottom: 16px; font-size: 13px;">
+            <div><strong>Ticket ID:</strong> ${safeTicketId}</div>
+            <div style="margin-top: 4px;"><strong>Subject:</strong> ${safeSubject}</div>
+            <div style="margin-top: 4px;"><strong>Status:</strong> ${safeStatus}</div>
+          </div>
+
+          <div style="padding: 14px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); border-left: 3px solid #38bdf8; font-size: 14px; color: #f8fafc; line-height: 1.6;">
+            <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; font-weight: 700; margin-bottom: 6px;">Admin Response</div>
+            ${safeResponse}
+          </div>
+        </div>
+
+        <div style="text-align: center; margin-top: 22px;">
+          <a href="${portalUrl}" style="display: inline-block; padding: 10px 22px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+            Open JobPrep AI
+          </a>
+        </div>
+      </div>
+    `;
+
+    await this.sendMail({
+      to: options.to,
+      subject: mailSubject,
+      text,
+      html,
+    });
+  }
+
+  public static async sendSubscriptionRenewalEmail(options: {
+    to: string;
+    candidateName?: string;
+    planName: string;
+    expiryDate: Date;
+    daysRemaining: number;
+  }): Promise<void> {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safePlan = this.escapeHtml(options.planName);
+    const formattedDate = options.expiryDate.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    const safeDate = this.escapeHtml(formattedDate);
+    const daysText =
+      options.daysRemaining <= 1 ? "in 1 day" : `in ${options.daysRemaining} days`;
+    const portalUrl = `${ENV.FRONTEND_URL}/user/dashboard`;
+
+    const mailSubject = `JobPrep AI - Your ${options.planName} Plan Expires ${daysText}`;
+    const text = `Hi ${options.candidateName || "Candidate"},\n\nYour ${options.planName} membership plan on JobPrep AI is scheduled to expire ${daysText} (${formattedDate}).\n\nRenew your plan before expiration to keep uninterrupted access to AI Resume Analysis, ATS Checks, and Mock Interviews.\n\nManage your subscription: ${portalUrl}`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #a78bfa;">JobPrep AI</h1>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">Subscription Renewal Alert</p>
+        </div>
+
+        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px;">
+          <p style="margin: 0 0 12px 0; font-size: 14px; color: #e2e8f0;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin: 0 0 16px 0; font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+            Your <strong>${safePlan}</strong> membership plan will expire <strong>${this.escapeHtml(daysText)}</strong> on <strong>${safeDate}</strong>.
+          </p>
+          <p style="margin: 0; font-size: 13px; color: #94a3b8; line-height: 1.5;">
+            Renew your subscription to continue uninterrupted access to AI Resume Analysis, ATS Scoring, and AI Mock Interviews.
+          </p>
+        </div>
+
+        <div style="text-align: center; margin-top: 22px;">
+          <a href="${portalUrl}" style="display: inline-block; padding: 10px 22px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+            Renew Membership
+          </a>
+        </div>
+      </div>
+    `;
+
+    await this.sendMail({
+      to: options.to,
+      subject: mailSubject,
+      text,
+      html,
+    });
+  }
+
+  public static async sendNotificationEmail(options: {
+    to: string;
+    candidateName?: string;
+    title: string;
+    message: string;
+    categoryLabel?: string;
+    metadataText?: string;
+  }): Promise<void> {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safeTitle = this.escapeHtml(options.title);
+    const safeMessage = this.escapeHtml(options.message).replace(/\n/g, "<br/>");
+    const safeCategory = this.escapeHtml(options.categoryLabel || "Notification");
+    const safeMetadata = options.metadataText ? this.escapeHtml(options.metadataText) : "";
+    const portalUrl = `${ENV.FRONTEND_URL}/user/dashboard`;
+
+    const mailSubject = `JobPrep AI - ${options.title}`;
+    const text = `Hi ${options.candidateName || "Candidate"},\n\n${options.title}\n${options.message}${options.metadataText ? `\n${options.metadataText}` : ""}\n\nVisit JobPrep AI: ${portalUrl}`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #a78bfa;">JobPrep AI</h1>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">${safeCategory}</p>
+        </div>
+
+        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px;">
+          <p style="margin: 0 0 12px 0; font-size: 14px; color: #e2e8f0;">Hi <strong>${safeName}</strong>,</p>
+          <h2 style="margin: 0 0 10px 0; font-size: 17px; color: #ffffff;">${safeTitle}</h2>
+          <p style="margin: 0; font-size: 14px; color: #cbd5e1; line-height: 1.6;">${safeMessage}</p>
+          ${safeMetadata ? `<p style="margin: 14px 0 0 0; font-size: 12px; color: #38bdf8;">${safeMetadata}</p>` : ""}
+        </div>
+
+        <div style="text-align: center; margin-top: 22px;">
+          <a href="${portalUrl}" style="display: inline-block; padding: 10px 22px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+            Open JobPrep AI
+          </a>
+        </div>
+      </div>
+    `;
+
+    await this.sendMail({
+      to: options.to,
+      subject: mailSubject,
+      text,
+      html,
+    });
+  }
+
+  public static async sendPaymentConfirmationEmail(options: {
+    to: string;
+    customerName?: string;
+    invoiceNumber: string;
+    planName: string;
+    planDuration?: string;
+    amount: number;
+    currency?: string;
+    paymentId: string;
+    orderId: string;
+    paymentDate: Date;
+    transactionStatus: string;
+    gstDetails?: {
+      applicable: boolean;
+      rate: number;
+      taxableAmount: number;
+      totalTaxAmount: number;
+      companyGstin?: string;
+    };
+    pdfBuffer: Buffer;
+    pdfFileName: string;
+  }): Promise<{ success: boolean; messageId?: string }> {
+    const safeName = this.escapeHtml(options.customerName || "Candidate");
+    const safeInvoice = this.escapeHtml(options.invoiceNumber);
+    const safePlan = this.escapeHtml(options.planName);
+    const safeDuration = options.planDuration
+      ? this.escapeHtml(options.planDuration)
+      : "";
+    const safePaymentId = this.escapeHtml(options.paymentId);
+    const safeOrderId = this.escapeHtml(options.orderId);
+    const safeStatus = this.escapeHtml(options.transactionStatus || "Success");
+    const currency = (options.currency || "INR").toUpperCase();
+    const formattedAmount = `${currency === "INR" ? "₹" : `${currency} `}${Number(
+      options.amount || 0
+    ).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+    const formattedDate = new Date(options.paymentDate).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }) + " IST";
+    const dashboardUrl = `${ENV.FRONTEND_URL}/user/dashboard`;
+
+    const gstHtmlRow =
+      options.gstDetails?.applicable && options.gstDetails.totalTaxAmount > 0
+        ? `
+          <tr>
+            <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">GST (${options.gstDetails.rate}%${
+              options.gstDetails.companyGstin
+                ? ` · GSTIN ${this.escapeHtml(options.gstDetails.companyGstin)}`
+                : ""
+            })</td>
+            <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${
+              currency === "INR" ? "₹" : `${currency} `
+            }${Number(options.gstDetails.totalTaxAmount).toLocaleString("en-IN", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })} (included)</td>
+          </tr>
+        `
+        : "";
+
+    const gstText =
+      options.gstDetails?.applicable && options.gstDetails.totalTaxAmount > 0
+        ? `\nGST (${options.gstDetails.rate}%): ${options.gstDetails.totalTaxAmount.toFixed(2)} (included)`
+        : "";
+
+    const mailSubject = `JobPrep AI - Payment Confirmation & Invoice (${options.invoiceNumber})`;
+    const text = `Hi ${options.customerName || "Candidate"},\n\nThank you for upgrading to ${options.planName} on JobPrep AI! Your payment has been confirmed.\n\nInvoice Number: ${options.invoiceNumber}\nPlan: ${options.planName}${options.planDuration ? ` (${options.planDuration})` : ""}\nAmount Paid: ${formattedAmount}${gstText}\nPayment ID: ${options.paymentId}\nOrder ID: ${options.orderId}\nPayment Date: ${formattedDate}\nStatus: ${options.transactionStatus}\n\nYour PDF invoice is attached to this email. You can also view and download your invoices anytime from your dashboard: ${dashboardUrl}`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 26px; font-weight: 800; color: #a78bfa;">JobPrep AI</h1>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">Payment Confirmation &amp; Tax Receipt</p>
+        </div>
+
+        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px;">
+          <div style="display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 14px;">
+            Payment Confirmed
+          </div>
+
+          <p style="margin: 0 0 12px 0; font-size: 15px; color: #f8fafc;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin: 0 0 20px 0; font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+            Thank you for subscribing to <strong>${safePlan}</strong>${safeDuration ? ` (${safeDuration})` : ""} on JobPrep AI. Your subscription is now active, and your PDF invoice is attached to this email.
+          </p>
+
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px;">
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Invoice Number</td>
+              <td style="padding: 8px 0; color: #c4b5fd; font-size: 13px; font-weight: 700; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safeInvoice}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Plan</td>
+              <td style="padding: 8px 0; color: #ffffff; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safePlan}${safeDuration ? ` (${safeDuration})` : ""}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Amount Paid</td>
+              <td style="padding: 8px 0; color: #34d399; font-size: 14px; font-weight: 800; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${this.escapeHtml(formattedAmount)}</td>
+            </tr>
+            ${gstHtmlRow}
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Payment ID</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 12px; font-family: monospace; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safePaymentId}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Order ID</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 12px; font-family: monospace; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safeOrderId}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Payment Date</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${this.escapeHtml(formattedDate)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px;">Status</td>
+              <td style="padding: 8px 0; color: #34d399; font-size: 13px; font-weight: 700; text-align: right;">${safeStatus}</td>
+            </tr>
+          </table>
+
+          <p style="margin: 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5;">
+            You can also view and download all your invoices anytime from the Billing &amp; Invoices section in your JobPrep AI dashboard.
+          </p>
+        </div>
+
+        <div style="text-align: center; margin-top: 22px;">
+          <a href="${dashboardUrl}" style="display: inline-block; padding: 11px 24px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+            Go to Dashboard &amp; Invoices
+          </a>
+        </div>
+
+        <div style="text-align: center; margin-top: 20px; font-size: 11px; color: rgba(148, 163, 184, 0.5); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 16px;">
+          JobPrep AI · AI-Powered Career Intelligence Platform
+        </div>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: mailSubject,
+      text,
+      html,
+      attachments: [
+        {
+          filename: options.pdfFileName,
+          content: options.pdfBuffer,
+          contentType: "application/pdf",
+        },
+      ],
     });
   }
 }

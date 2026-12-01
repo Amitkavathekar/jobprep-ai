@@ -2,9 +2,15 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export interface ATSAnalysisProps {
   onNavigate?: (s: Screen) => void;
@@ -130,11 +136,14 @@ function computeRealChecks(text: string, sections?: any[]): CheckItem[] {
 
   // 1. Contact info check (Email & Phone)
   const hasEmail = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(clean);
-  const hasPhone = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\b\d{10}\b/.test(clean);
+  const hasPhone = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\b\d{10}\b|\+?\d[\d\s().-]{8,}\d/.test(clean);
   const contactPass = hasEmail || hasPhone;
 
   // 2. No special / strange bullet characters in headings
-  const hasSpecialHeadingChars = /^[•\-\*▪▫❖★➤▶]\s*[A-Z]/m.test(clean);
+  const hasSpecialHeadingChars =
+    Array.isArray(sections) && sections.length > 0
+      ? sections.some((s: any) => !s?.isHeader && /^[•\-\*▪▫❖★➤▶]/.test((s?.title || "").trim()))
+      : /^[•\-\*▪▫❖★➤▶]\s*[A-Z\s]{3,35}$/m.test(clean);
 
   // 3. Professional Summary section
   const hasSummary =
@@ -163,7 +172,7 @@ function computeRealChecks(text: string, sections?: any[]): CheckItem[] {
 
   // 8. Measurable achievements (Metrics & Numbers)
   const hasMetrics =
-    /\d+%\b|\d+\+\b|\b\d+\s*(users|clients|projects|ms|teams|engineers|apps|releases|prs|stars|downloads)/i.test(
+    /\d+%\b|\d+\+\b|\b\d+(?:\.\d+)?\s*(x|months?|years?|yrs?|users|clients|projects|ms|teams|engineers|apps|releases|prs|stars|downloads|k|m)\b/i.test(
       clean
     );
 
@@ -235,7 +244,53 @@ export default function ATSAnalysis({
 }: ATSAnalysisProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [hasSubscription, setHasSubscription] = useState(Boolean(hasActiveSubscription));
+
+  // Dynamic live subscription & accurate feature limits from MongoDB Admin plans
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+
+  useEffect(() => {
+    fetchMySubscriptionApi().then((data) => {
+      if (data) {
+        setSubInfo(data);
+        setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+      }
+    });
+
+    const handleSync = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+        }
+      });
+    };
+
+    window.addEventListener("subscription-updated", handleSync);
+    window.addEventListener("subscription-usage-updated", handleSync);
+    return () => {
+      window.removeEventListener("subscription-updated", handleSync);
+      window.removeEventListener("subscription-usage-updated", handleSync);
+    };
+  }, []);
+
+  const [hasSubscription, setHasSubscription] = useState<boolean>(() => {
+    if (Boolean(hasActiveSubscription)) return true;
+    if (typeof window !== "undefined") {
+      try {
+        const u = JSON.parse(localStorage.getItem("user") || "{}");
+        return Boolean(
+          u?.hasActiveSubscription === true ||
+          u?.isSubscribed === true ||
+          (typeof u?.plan === "string" &&
+            u.plan.trim() !== "" &&
+            u.plan.toLowerCase() !== "none" &&
+            u.plan.toLowerCase() !== "free" &&
+            (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+        );
+      } catch {}
+    }
+    return false;
+  });
   const [score, setScore] = useState<number>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -275,6 +330,8 @@ export default function ATSAnalysis({
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
   const [finalResumeRawText, setFinalResumeRawText] = useState("");
   const [analyzedResumeName, setAnalyzedResumeName] = useState<string>("");
+  const [limitError, setLimitError] = useState<string | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(true);
 
   useEffect(() => {
     if (isResumeModalOpen) {
@@ -302,9 +359,16 @@ export default function ATSAnalysis({
         const raw = localStorage.getItem("user");
         if (raw) {
           const u = JSON.parse(raw);
-          if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-            setHasSubscription(true);
-          }
+          const isPaid = Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
+          setHasSubscription(isPaid);
         }
       } catch {}
     };
@@ -321,10 +385,15 @@ export default function ATSAnalysis({
     }
   };
 
-  const applyATSData = (d: any, resumeName?: string, sourceText?: string) => {
+  const applyATSData = (
+    d: any,
+    resumeName?: string,
+    sourceText?: string,
+    sectionsOverride?: any[]
+  ) => {
     if (!d) return;
 
-    if (typeof d.score === "number" && d.score > 0) {
+    if (typeof d.score === "number") {
       setScore(d.score);
     }
     if (d.targetJobRole) {
@@ -334,12 +403,16 @@ export default function ATSAnalysis({
       setUploadedFileName(resumeName);
     }
 
-    const textToCheck = sourceText || finalResumeRawText || "";
+    const textToCheck = sourceText || d._sourceText || finalResumeRawText || "";
+    const sectionsToCheck =
+      Array.isArray(sectionsOverride) && sectionsOverride.length > 0
+        ? sectionsOverride
+        : analyzedSections;
     const matched: string[] = Array.isArray(d.matchedSkills) ? d.matchedSkills : [];
     const missing: string[] = Array.isArray(d.missingSkills) ? d.missingSkills : [];
 
     setKeywordCoverage(computeRealKeywordCoverage(matched, missing, textToCheck));
-    setChecks(computeRealChecks(textToCheck, analyzedSections));
+    setChecks(computeRealChecks(textToCheck, sectionsToCheck));
 
     const dynamicRecs: Recommendation[] = [];
     if (missing.length > 0) {
@@ -371,14 +444,59 @@ export default function ATSAnalysis({
     setRecommendations(dynamicRecs);
   };
 
+  const isSubActive = Boolean(subInfo ? subInfo.hasActiveSubscription && !subInfo.isExpired : hasSubscription);
+  const atsUsage = subInfo?.usage?.atsScans;
+  const isUnlimitedAts = Boolean(atsUsage?.isUnlimited);
+  const isAtsDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.atsResumeAnalysis === false ||
+        atsUsage?.isDisabled)
+  );
+  const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled);
+  const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
+
   const analyzeResumeContent = async (
     textOrFile: string | File,
     roleOverride?: string,
     fileNameOverride?: string,
-    jdOverride?: string
+    jdOverride?: string,
+    sectionsOverride?: any[]
   ) => {
+    const sectionsForChecks =
+      Array.isArray(sectionsOverride) && sectionsOverride.length > 0
+        ? sectionsOverride
+        : analyzedSections;
+
+    if (typeof textOrFile === "string" && textOrFile.trim().length > 0) {
+      setChecks(computeRealChecks(textOrFile, sectionsForChecks));
+    }
+
+    if (isLimitReached || (subInfo && !isUnlimitedAts && typeof atsUsage?.remaining === "number" && atsUsage.remaining <= 0)) {
+      const msg = subInfo?.isExpired
+        ? "Your subscription has expired. Upgrade your plan to continue."
+        : isAtsDisabled
+        ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+        : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
+      setLimitError(msg);
+      openUpgradeModal(msg);
+      return;
+    }
+
+    setLimitError(null);
     setAnalyzing(true);
     try {
+      if (DYNAMIC_ACTION_VERBS.length === 0) {
+        try {
+          const cfgRes = await api.get("/admin/ats-config");
+          if (cfgRes.data?.success && cfgRes.data.data) {
+            DYNAMIC_ACTION_VERBS = cfgRes.data.data.actionVerbs || [];
+            DYNAMIC_SOFT_SKILLS = cfgRes.data.data.softSkills || [];
+            DYNAMIC_INDUSTRY_TERMS = cfgRes.data.data.industryTerms || [];
+          }
+        } catch {}
+      }
+
       let userId = "";
       try {
         const userRaw = typeof window !== "undefined" ? localStorage.getItem("user") : null;
@@ -417,19 +535,39 @@ export default function ATSAnalysis({
 
       if (res?.data?.success && res.data?.data) {
         const d = res.data.data;
+        if (d.subscription) {
+          setSubInfo(d.subscription);
+        }
         const textForChecks = typeof textOrFile === "string" ? textOrFile : "";
         d._sourceText = textForChecks;
         d._analyzedAt = Date.now();
         d._isFromFinalResume = true;
-        applyATSData(d, fileNameOverride || uploadedFileName || undefined, textForChecks);
+        applyATSData(d, fileNameOverride || uploadedFileName || undefined, textForChecks, sectionsForChecks);
 
         if (userId) {
           localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(d));
         }
         localStorage.setItem("jobprep_latest_ats_result", JSON.stringify(d));
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("subscription-usage-updated"));
+          window.dispatchEvent(new Event("activity-updated"));
+        }
       }
-    } catch (err) {
-      console.warn("Real ATS Analysis error, keeping previous score:", err);
+    } catch (err: any) {
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        const msg =
+          err?.response?.data?.message ||
+          "Your ATS Analysis plan limit has been reached. Upgrade your plan to continue.";
+        setLimitError(msg);
+        if (err?.response?.data?.data) {
+          setSubInfo(err.response.data.data);
+        } else {
+          fetchMySubscriptionApi().then((data) => data && setSubInfo(data));
+        }
+        openUpgradeModal(msg);
+      } else {
+        console.warn("Real ATS Analysis error, keeping previous score:", err);
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -445,9 +583,16 @@ export default function ATSAnalysis({
           if (userRaw) {
             const u = JSON.parse(userRaw);
             userId = u?.id || u?._id || "";
-            if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-              setHasSubscription(true);
-            }
+            const isPaid = Boolean(
+              u?.hasActiveSubscription === true ||
+              u?.isSubscribed === true ||
+              (typeof u?.plan === "string" &&
+                u.plan.trim() !== "" &&
+                u.plan.toLowerCase() !== "none" &&
+                u.plan.toLowerCase() !== "free" &&
+                (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+            );
+            setHasSubscription(isPaid);
           }
         } catch {}
 
@@ -514,10 +659,23 @@ export default function ATSAnalysis({
           "";
 
         let effectiveRole = "Target Role";
-        if (data?.parsedResume?.jobTitle) {
+        const editorParsedRaw =
+          (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
+          localStorage.getItem("jobprep_editor_parsed_resume");
+        if (editorParsedRaw) {
+          try {
+            const ep = JSON.parse(editorParsedRaw);
+            const editedTitle = ep?.job_title || ep?.parsed_data?.job_title || "";
+            if (editedTitle) {
+              effectiveRole = editedTitle;
+              setTargetRole(effectiveRole);
+            }
+          } catch {}
+        }
+        if (effectiveRole === "Target Role" && data?.parsedResume?.jobTitle) {
           effectiveRole = data.parsedResume.jobTitle;
           setTargetRole(effectiveRole);
-        } else if (targetJd) {
+        } else if (effectiveRole === "Target Role" && targetJd) {
           const firstLine = targetJd.split("\n")[0].trim().slice(0, 40);
           if (firstLine) {
             effectiveRole = firstLine;
@@ -569,6 +727,17 @@ export default function ATSAnalysis({
           } catch {}
         }
 
+        const isAnalysisUnlocked = userId
+          ? localStorage.getItem(`jobprep_analysis_unlocked_${userId}`) === "true"
+          : localStorage.getItem("jobprep_analysis_unlocked") === "true";
+
+        if (!data && !parsedATS && !isAnalysisUnlocked) {
+          router.replace("/user/resume");
+          return;
+        }
+
+        setCheckingAccess(false);
+
         // If we have final resume text from Resume Editor, check if it's stale or needs scan
         if (finalResumeText && finalResumeText.trim().length >= 15) {
           const isStale =
@@ -580,18 +749,27 @@ export default function ATSAnalysis({
 
           if (isStale) {
             // Run fresh real AI analysis on the final edited resume from Resume Editor!
-            await analyzeResumeContent(finalResumeText, effectiveRole, currentResumeName, targetJd);
+            setScore(0);
+            setRecommendations([]);
+            setChecks(computeRealChecks(finalResumeText, finalSections));
+            await analyzeResumeContent(
+              finalResumeText,
+              effectiveRole,
+              currentResumeName,
+              targetJd,
+              finalSections
+            );
             return;
           } else {
             // Use cached ATS result strictly matching the final resume
-            applyATSData(parsedATS, currentResumeName, finalResumeText);
+            applyATSData(parsedATS, currentResumeName, finalResumeText, finalSections);
             return;
           }
         }
 
         // Fallback: If no edited resume text found yet, apply cached ATS or analysis data
         if (parsedATS) {
-          applyATSData(parsedATS, currentResumeName, finalResumeText);
+          applyATSData(parsedATS, currentResumeName, finalResumeText, finalSections);
         } else if (data) {
           const effectiveScore =
             typeof data.score === "number" && data.score > 0
@@ -663,6 +841,7 @@ export default function ATSAnalysis({
         }
       } catch (e) {
         console.warn("Could not load latest ATS analysis data:", e);
+        setCheckingAccess(false);
       }
     }
 
@@ -697,26 +876,44 @@ export default function ATSAnalysis({
       (userId ? localStorage.getItem(`jobprep_final_resume_text_${userId}`) : null) ||
       (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_text") : null);
 
-    if (!finalResumeText) {
-      const sectionsRaw =
-        (userId ? localStorage.getItem(`jobprep_final_resume_sections_${userId}`) : null) ||
-        (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_sections") : null);
-      if (sectionsRaw) {
-        try {
-          const parsed = JSON.parse(sectionsRaw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setAnalyzedSections(parsed);
+    let sectionsForScan = analyzedSections;
+    const sectionsRaw =
+      (userId ? localStorage.getItem(`jobprep_final_resume_sections_${userId}`) : null) ||
+      (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_sections") : null);
+    if (sectionsRaw) {
+      try {
+        const parsed = JSON.parse(sectionsRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          sectionsForScan = parsed;
+          setAnalyzedSections(parsed);
+          if (!finalResumeText) {
             finalResumeText = parsed
               .map((s: any) => `${(s.title || "").toUpperCase()}\n${s.content || ""}`)
               .join("\n\n");
           }
-        } catch {}
-      }
+        }
+      } catch {}
     }
 
     if (finalResumeText && finalResumeText.trim().length >= 15) {
-      await analyzeResumeContent(finalResumeText, targetRole, uploadedFileName || undefined, targetJd);
+      await analyzeResumeContent(
+        finalResumeText,
+        targetRole,
+        uploadedFileName || undefined,
+        targetJd,
+        sectionsForScan
+      );
     } else {
+      if (isLimitReached) {
+        const msg = subInfo?.isExpired
+          ? "Your subscription has expired. Upgrade your plan to continue."
+          : isAtsDisabled
+          ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+          : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
+        setLimitError(msg);
+        openUpgradeModal(msg);
+        return;
+      }
       setAnalyzing(true);
       try {
         const res = await api.post("/ats/analyze", {
@@ -725,10 +922,19 @@ export default function ATSAnalysis({
           resumeText: "Candidate Professional Experience and Technical Skills",
         });
         if (res?.data?.success && res.data?.data) {
+          if (res.data.data.subscription) setSubInfo(res.data.data.subscription);
           applyATSData(res.data.data);
+          window.dispatchEvent(new Event("subscription-usage-updated"));
         }
-      } catch {
-        setScore((prev) => Math.min(95, Math.max(prev, 82)));
+      } catch (err: any) {
+        if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+          const msg =
+            err?.response?.data?.message ||
+            "Your ATS Analysis plan limit has been reached. Upgrade your plan to continue.";
+          setLimitError(msg);
+          if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+          openUpgradeModal(msg);
+        }
       } finally {
         setAnalyzing(false);
       }
@@ -797,6 +1003,46 @@ export default function ATSAnalysis({
     score >= 80 ? "Strong Match" : score >= 65 ? "Good Match" : score > 0 ? "Moderate Match" : "Scan Pending";
   const matchCategoryColor =
     score >= 80 ? "#10b981" : score >= 65 ? "#f59e0b" : score > 0 ? "#ef4444" : "rgba(148,163,184,0.6)";
+
+  if (checkingAccess) {
+    return (
+      <div className="flex h-full min-h-[480px] flex-col items-center justify-center gap-3 text-slate-300">
+        <Loader2 className="size-8 animate-spin text-violet-400" />
+        <p className="text-sm font-medium">Loading ATS Analysis...</p>
+      </div>
+    );
+  }
+
+  if (isAtsDisabled) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {subInfo?.isExpired ? "Subscription Expired" : "ATS Analysis Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">
+            {subInfo?.isExpired
+              ? "Your membership plan has expired. Upgrade or renew your plan to continue running ATS Analysis Scans."
+              : "ATS Analysis Scans are not enabled on your current membership plan. Upgrade your plan to unlock access."}
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() =>
+              openUpgradeModal(
+                subInfo?.isExpired
+                  ? "Your subscription has expired. Upgrade your plan to continue."
+                  : "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+              )
+            }
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -885,11 +1131,18 @@ export default function ATSAnalysis({
               gap: 6,
               whiteSpace: "nowrap",
               flexShrink: 0,
+              background: isLimitReached ? "rgba(239, 68, 68, 0.25)" : undefined,
+              border: isLimitReached ? "1px solid rgba(239, 68, 68, 0.45)" : undefined,
+              color: isLimitReached ? "#fca5a5" : undefined,
             }}
             onClick={handleCheckATS}
             disabled={analyzing}
           >
-            {analyzing ? "⚡ Scanning..." : "🎯 Refresh ATS Score"}
+            {analyzing
+              ? "⚡ Scanning..."
+              : isLimitReached
+              ? "🔒 ATS Limit Reached · Upgrade"
+              : "🎯 Refresh ATS Score"}
           </button>
           <button
             type="button"
@@ -1141,6 +1394,43 @@ export default function ATSAnalysis({
         </div>
       )}
 
+      {(isLimitReached || limitError) && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 16px",
+            borderRadius: 12,
+            background: "rgba(239, 68, 68, 0.14)",
+            border: "1px solid rgba(239, 68, 68, 0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <span style={{ fontSize: 13, color: "#fecaca", fontWeight: 600 }}>
+            ⚠️ {limitError || `Your ${currentPlanName} ATS Analysis limit (${atsUsage?.limit ?? 0} scans) has been reached. Upgrade your plan to run more scans.`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              openUpgradeModal(
+                limitError || "Your ATS Analysis limit has been reached. Upgrade your plan to continue."
+              )
+            }
+            className="btn-primary"
+            style={{
+              padding: "6px 14px",
+              fontSize: 12,
+              background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Upgrade Plan →
+          </button>
+        </div>
+      )}
+
       <div className="grid-responsive-3col" style={{ gap: 16, marginBottom: 20 }}>
         {/* Card 1: Score Gauge */}
         <div
@@ -1164,131 +1454,97 @@ export default function ATSAnalysis({
         </div>
 
         {/* Card 2: Formatting Checks */}
-        <div className="glass" style={{ padding: "14px 18px" }}>
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: "white",
-              marginBottom: 10,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <span>Formatting Checks</span>
-            {!hasSubscription && (
-              <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
-                2 Visible
-              </span>
-            )}
-          </div>
-          <div
-            style={{
-              fontSize: 11,
-              fontFamily: "JetBrains Mono",
-              color: "rgba(148,163,184,0.4)",
-              marginBottom: 8,
-            }}
-          >
-            {passCount}/{checks.length} passing
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            {/* Visible Checks (Top 2) */}
-            {checks.slice(0, 2).map((c) => (
-              <div
-                key={c.label}
+        {(() => {
+          const renderCheckRow = (c: CheckItem) => (
+            <div
+              key={c.label}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "3px 6px",
+              }}
+            >
+              <span
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "3px 6px",
+                  fontSize: 12,
+                  color: c.pass ? "#10b981" : "#ef4444",
+                  flexShrink: 0,
                 }}
               >
+                {c.pass ? "✓" : "✗"}
+              </span>
+              <span
+                style={{
+                  fontSize: 12,
+                  color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
+                }}
+              >
+                {c.label}
+              </span>
+              {!c.pass && c.note && (
                 <span
                   style={{
-                    fontSize: 12,
-                    color: c.pass ? "#10b981" : "#ef4444",
-                    flexShrink: 0,
+                    fontSize: 11,
+                    color: "rgba(252,165,165,0.5)",
+                    fontFamily: "JetBrains Mono",
                   }}
                 >
-                  {c.pass ? "✓" : "✗"}
+                  — {c.note}
                 </span>
-                <span
-                  style={{
-                    fontSize: 12,
-                    color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
-                  }}
-                >
-                  {c.label}
-                </span>
-                {!c.pass && c.note && (
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: "rgba(252,165,165,0.5)",
-                      fontFamily: "JetBrains Mono",
-                    }}
-                  >
-                    — {c.note}
+              )}
+            </div>
+          );
+          const visibleChecks = isSubActive ? checks : checks.slice(0, 2);
+          const lockedChecks = !isSubActive ? checks.slice(2) : [];
+
+          return (
+            <div className="glass" style={{ padding: "14px 18px" }}>
+              <div
+                style={{
+                  fontSize: 14,
+                  fontWeight: 700,
+                  color: "white",
+                  marginBottom: 10,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span>Formatting Checks</span>
+                {!isSubActive && checks.length > 2 && (
+                  <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
+                    2/{checks.length} Visible
                   </span>
                 )}
               </div>
-            ))}
-
-            {/* Locked/Unlocked Checks */}
-            {checks.length > 2 && (
-              <LockedBlurOverlay
-                isLocked={!hasSubscription}
-                onOpenUpgradeModal={handleUpgradeClick}
-                customText="to view remaining checks"
+              <div
+                style={{
+                  fontSize: 11,
+                  fontFamily: "JetBrains Mono",
+                  color: "rgba(148,163,184,0.4)",
+                  marginBottom: 8,
+                }}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 0" }}>
-                  {checks.slice(2).map((c) => (
-                    <div
-                      key={c.label}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: "3px 6px",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: c.pass ? "#10b981" : "#ef4444",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {c.pass ? "✓" : "✗"}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
-                        }}
-                      >
-                        {c.label}
-                      </span>
-                      {!c.pass && c.note && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            color: "rgba(252,165,165,0.5)",
-                            fontFamily: "JetBrains Mono",
-                          }}
-                        >
-                          — {c.note}
-                        </span>
-                      )}
+                {passCount}/{checks.length} passing
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                {visibleChecks.map(renderCheckRow)}
+                {lockedChecks.length > 0 && (
+                  <LockedBlurOverlay
+                    isLocked
+                    onOpenUpgradeModal={handleUpgradeClick}
+                    customText="to view remaining checks"
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 0" }}>
+                      {lockedChecks.map(renderCheckRow)}
                     </div>
-                  ))}
-                </div>
-              </LockedBlurOverlay>
-            )}
-          </div>
-        </div>
+                  </LockedBlurOverlay>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Card 3: Keyword Coverage */}
         <div className="glass" style={{ padding: "14px 18px" }}>
@@ -1325,71 +1581,107 @@ export default function ATSAnalysis({
       </div>
 
       {/* Recommendations */}
-      <div className="glass" style={{ padding: "20px 24px" }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 16 }}>
-          Prioritized Recommendations
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {recommendations.length === 0 ? (
+      {(() => {
+        const renderRecommendationRow = (r: Recommendation, i: number) => {
+          const tagClasses = {
+            Critical: "tag-red",
+            High: "tag-amber",
+            Medium: "tag-cyan",
+            Low: "tag-green",
+          };
+          const tc = tagClasses[r.priority as keyof typeof tagClasses] || "tag-purple";
+          return (
             <div
+              key={`${r.priority}-${i}`}
               style={{
-                padding: "16px 20px",
-                borderRadius: 10,
-                background: "rgba(16, 185, 129, 0.05)",
-                border: "1px solid rgba(16, 185, 129, 0.2)",
-                fontSize: 13,
-                color: "#6ee7b7",
                 display: "flex",
                 alignItems: "center",
-                gap: 10,
+                gap: 16,
+                padding: "13px 16px",
+                borderRadius: 10,
+                background: "rgba(255,255,255,0.03)",
+                border: "1px solid rgba(255,255,255,0.06)",
+                flexWrap: "wrap",
               }}
             >
-              <span>✓</span>
-              <span>No critical ATS issues detected. Your resume matches key criteria for this target role!</span>
+              <span className={`tag ${tc}`} style={{ padding: "4px 10px", fontSize: 11 }}>
+                {r.priority}
+              </span>
+              <span style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,0.8)", minWidth: 200 }}>
+                {r.text}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
+                onClick={() => handleNav("resume-editor")}
+              >
+                {r.fix}
+              </button>
             </div>
-          ) : (
-            recommendations.map((r, i) => {
-              const tagClasses = {
-                Critical: "tag-red",
-                High: "tag-amber",
-                Medium: "tag-cyan",
-                Low: "tag-green",
-              };
-              const tc = tagClasses[r.priority as keyof typeof tagClasses] || "tag-purple";
-              return (
+          );
+        };
+        const visibleRecs = isSubActive ? recommendations : recommendations.slice(0, 2);
+        const lockedRecs = !isSubActive ? recommendations.slice(2) : [];
+
+        return (
+          <div className="glass" style={{ padding: "20px 24px" }}>
+            <div
+              style={{
+                fontSize: 14,
+                fontWeight: 700,
+                color: "white",
+                marginBottom: 16,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Prioritized Recommendations</span>
+              {!isSubActive && recommendations.length > 2 && (
+                <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
+                  2/{recommendations.length} Visible
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {recommendations.length === 0 ? (
                 <div
-                  key={i}
                   style={{
+                    padding: "16px 20px",
+                    borderRadius: 10,
+                    background: "rgba(16, 185, 129, 0.05)",
+                    border: "1px solid rgba(16, 185, 129, 0.2)",
+                    fontSize: 13,
+                    color: "#6ee7b7",
                     display: "flex",
                     alignItems: "center",
-                    gap: 16,
-                    padding: "13px 16px",
-                    borderRadius: 10,
-                    background: "rgba(255,255,255,0.03)",
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    flexWrap: "wrap",
+                    gap: 10,
                   }}
                 >
-                  <span className={`tag ${tc}`} style={{ padding: "4px 10px", fontSize: 11 }}>
-                    {r.priority}
-                  </span>
-                  <span style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,0.8)", minWidth: 200 }}>
-                    {r.text}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
-                    onClick={() => handleNav("resume-editor")}
-                  >
-                    {r.fix}
-                  </button>
+                  <span>✓</span>
+                  <span>No critical ATS issues detected. Your resume matches key criteria for this target role!</span>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+              ) : (
+                <>
+                  {visibleRecs.map((r, i) => renderRecommendationRow(r, i))}
+                  {lockedRecs.length > 0 && (
+                    <LockedBlurOverlay
+                      isLocked
+                      onOpenUpgradeModal={handleUpgradeClick}
+                      customText="to view remaining recommendations"
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {lockedRecs.map((r, i) => renderRecommendationRow(r, i + 2))}
+                      </div>
+                    </LockedBlurOverlay>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

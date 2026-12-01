@@ -9,7 +9,17 @@ dotenv.config();
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(
+  express.json({
+    limit: "10mb",
+    verify: (req: any, _res, buf) => {
+      // Preserve exact raw payload buffer for Razorpay webhook HMAC verification
+      if (req.originalUrl && req.originalUrl.includes("/payments/webhook")) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 
 app.get('/', (req: Request, res: Response) => {
   res.status(200).json({

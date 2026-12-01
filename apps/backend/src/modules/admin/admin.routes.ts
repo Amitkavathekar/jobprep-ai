@@ -7,8 +7,16 @@ import paymentRoutes from "./payment/payment.routes";
 import planRoutes from "./plan/plan.routes";
 import rolePermissionRoutes from "./role-permission/role-permission.routes";
 import supportTicketRoutes from "./support-ticket/support-ticket.routes";
+import adminUserRoutes from "./user/user.routes";
+import dashboardRoutes from "./dashboard/dashboard.routes";
 
 const router = Router();
+
+// Admin Dashboard Analytics & KPI Drilldown (/api/admin/dashboard)
+router.use("/dashboard", dashboardRoutes);
+
+// Candidate Users Directory & Management (/api/admin/users)
+router.use("/users", adminUserRoutes);
 
 // Membership Plans CRUD endpoints (/api/admin/plans)
 router.use("/plans", planRoutes);

@@ -64,6 +64,10 @@ const AiAnalysisSchema = new Schema(
       type: String,
       default: "",
     },
+    is_cleared: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: {

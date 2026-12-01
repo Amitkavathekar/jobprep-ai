@@ -1,13 +1,7 @@
-export type Screen =
-  | "job-resume"
-  | "ai-analysis"
-  | "resume-editor"
-  | "ats-analysis"
-  | "interview-prep"
-  | "mock-interview"
-  | "reports"
-  | "dashboard"
-  | (string & {});
+import type { Screen } from "@/types";
+import type { ParsedResumeRecord } from "@/components/ParsedResumePreviewModal";
+
+export type { Screen };
 
 export interface ResumeSection {
   title: string;
@@ -18,6 +12,7 @@ export interface ResumeSection {
 
 export interface AnalysisData {
   id?: string;
+  jobResumeId?: string;
   score: number;
   matchLevel: string;
   workingPoints: string[];
@@ -38,6 +33,7 @@ export interface AnalysisData {
     category: string;
   }>;
   resumeSections: ResumeSection[];
+  parsedResume?: ParsedResumeRecord & Record<string, any>;
   resumeFileName?: string;
   jobDescription?: string;
   createdAt?: string;
