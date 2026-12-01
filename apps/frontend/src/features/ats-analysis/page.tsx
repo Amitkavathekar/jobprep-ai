@@ -136,11 +136,14 @@ function computeRealChecks(text: string, sections?: any[]): CheckItem[] {
 
   // 1. Contact info check (Email & Phone)
   const hasEmail = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(clean);
-  const hasPhone = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\b\d{10}\b/.test(clean);
+  const hasPhone = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\b\d{10}\b|\+?\d[\d\s().-]{8,}\d/.test(clean);
   const contactPass = hasEmail || hasPhone;
 
   // 2. No special / strange bullet characters in headings
-  const hasSpecialHeadingChars = /^[•\-\*▪▫❖★➤▶]\s*[A-Z]/m.test(clean);
+  const hasSpecialHeadingChars =
+    Array.isArray(sections) && sections.length > 0
+      ? sections.some((s: any) => !s?.isHeader && /^[•\-\*▪▫❖★➤▶]/.test((s?.title || "").trim()))
+      : /^[•\-\*▪▫❖★➤▶]\s*[A-Z\s]{3,35}$/m.test(clean);
 
   // 3. Professional Summary section
   const hasSummary =
@@ -169,7 +172,7 @@ function computeRealChecks(text: string, sections?: any[]): CheckItem[] {
 
   // 8. Measurable achievements (Metrics & Numbers)
   const hasMetrics =
-    /\d+%\b|\d+\+\b|\b\d+\s*(users|clients|projects|ms|teams|engineers|apps|releases|prs|stars|downloads)/i.test(
+    /\d+%\b|\d+\+\b|\b\d+(?:\.\d+)?\s*(x|months?|years?|yrs?|users|clients|projects|ms|teams|engineers|apps|releases|prs|stars|downloads|k|m)\b/i.test(
       clean
     );
 
@@ -382,10 +385,15 @@ export default function ATSAnalysis({
     }
   };
 
-  const applyATSData = (d: any, resumeName?: string, sourceText?: string) => {
+  const applyATSData = (
+    d: any,
+    resumeName?: string,
+    sourceText?: string,
+    sectionsOverride?: any[]
+  ) => {
     if (!d) return;
 
-    if (typeof d.score === "number" && d.score > 0) {
+    if (typeof d.score === "number") {
       setScore(d.score);
     }
     if (d.targetJobRole) {
@@ -395,12 +403,16 @@ export default function ATSAnalysis({
       setUploadedFileName(resumeName);
     }
 
-    const textToCheck = sourceText || finalResumeRawText || "";
+    const textToCheck = sourceText || d._sourceText || finalResumeRawText || "";
+    const sectionsToCheck =
+      Array.isArray(sectionsOverride) && sectionsOverride.length > 0
+        ? sectionsOverride
+        : analyzedSections;
     const matched: string[] = Array.isArray(d.matchedSkills) ? d.matchedSkills : [];
     const missing: string[] = Array.isArray(d.missingSkills) ? d.missingSkills : [];
 
     setKeywordCoverage(computeRealKeywordCoverage(matched, missing, textToCheck));
-    setChecks(computeRealChecks(textToCheck, analyzedSections));
+    setChecks(computeRealChecks(textToCheck, sectionsToCheck));
 
     const dynamicRecs: Recommendation[] = [];
     if (missing.length > 0) {
@@ -448,8 +460,18 @@ export default function ATSAnalysis({
     textOrFile: string | File,
     roleOverride?: string,
     fileNameOverride?: string,
-    jdOverride?: string
+    jdOverride?: string,
+    sectionsOverride?: any[]
   ) => {
+    const sectionsForChecks =
+      Array.isArray(sectionsOverride) && sectionsOverride.length > 0
+        ? sectionsOverride
+        : analyzedSections;
+
+    if (typeof textOrFile === "string" && textOrFile.trim().length > 0) {
+      setChecks(computeRealChecks(textOrFile, sectionsForChecks));
+    }
+
     if (isLimitReached || (subInfo && !isUnlimitedAts && typeof atsUsage?.remaining === "number" && atsUsage.remaining <= 0)) {
       const msg = subInfo?.isExpired
         ? "Your subscription has expired. Upgrade your plan to continue."
@@ -464,6 +486,17 @@ export default function ATSAnalysis({
     setLimitError(null);
     setAnalyzing(true);
     try {
+      if (DYNAMIC_ACTION_VERBS.length === 0) {
+        try {
+          const cfgRes = await api.get("/admin/ats-config");
+          if (cfgRes.data?.success && cfgRes.data.data) {
+            DYNAMIC_ACTION_VERBS = cfgRes.data.data.actionVerbs || [];
+            DYNAMIC_SOFT_SKILLS = cfgRes.data.data.softSkills || [];
+            DYNAMIC_INDUSTRY_TERMS = cfgRes.data.data.industryTerms || [];
+          }
+        } catch {}
+      }
+
       let userId = "";
       try {
         const userRaw = typeof window !== "undefined" ? localStorage.getItem("user") : null;
@@ -509,7 +542,7 @@ export default function ATSAnalysis({
         d._sourceText = textForChecks;
         d._analyzedAt = Date.now();
         d._isFromFinalResume = true;
-        applyATSData(d, fileNameOverride || uploadedFileName || undefined, textForChecks);
+        applyATSData(d, fileNameOverride || uploadedFileName || undefined, textForChecks, sectionsForChecks);
 
         if (userId) {
           localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(d));
@@ -626,10 +659,23 @@ export default function ATSAnalysis({
           "";
 
         let effectiveRole = "Target Role";
-        if (data?.parsedResume?.jobTitle) {
+        const editorParsedRaw =
+          (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
+          localStorage.getItem("jobprep_editor_parsed_resume");
+        if (editorParsedRaw) {
+          try {
+            const ep = JSON.parse(editorParsedRaw);
+            const editedTitle = ep?.job_title || ep?.parsed_data?.job_title || "";
+            if (editedTitle) {
+              effectiveRole = editedTitle;
+              setTargetRole(effectiveRole);
+            }
+          } catch {}
+        }
+        if (effectiveRole === "Target Role" && data?.parsedResume?.jobTitle) {
           effectiveRole = data.parsedResume.jobTitle;
           setTargetRole(effectiveRole);
-        } else if (targetJd) {
+        } else if (effectiveRole === "Target Role" && targetJd) {
           const firstLine = targetJd.split("\n")[0].trim().slice(0, 40);
           if (firstLine) {
             effectiveRole = firstLine;
@@ -703,18 +749,27 @@ export default function ATSAnalysis({
 
           if (isStale) {
             // Run fresh real AI analysis on the final edited resume from Resume Editor!
-            await analyzeResumeContent(finalResumeText, effectiveRole, currentResumeName, targetJd);
+            setScore(0);
+            setRecommendations([]);
+            setChecks(computeRealChecks(finalResumeText, finalSections));
+            await analyzeResumeContent(
+              finalResumeText,
+              effectiveRole,
+              currentResumeName,
+              targetJd,
+              finalSections
+            );
             return;
           } else {
             // Use cached ATS result strictly matching the final resume
-            applyATSData(parsedATS, currentResumeName, finalResumeText);
+            applyATSData(parsedATS, currentResumeName, finalResumeText, finalSections);
             return;
           }
         }
 
         // Fallback: If no edited resume text found yet, apply cached ATS or analysis data
         if (parsedATS) {
-          applyATSData(parsedATS, currentResumeName, finalResumeText);
+          applyATSData(parsedATS, currentResumeName, finalResumeText, finalSections);
         } else if (data) {
           const effectiveScore =
             typeof data.score === "number" && data.score > 0
@@ -821,25 +876,33 @@ export default function ATSAnalysis({
       (userId ? localStorage.getItem(`jobprep_final_resume_text_${userId}`) : null) ||
       (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_text") : null);
 
-    if (!finalResumeText) {
-      const sectionsRaw =
-        (userId ? localStorage.getItem(`jobprep_final_resume_sections_${userId}`) : null) ||
-        (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_sections") : null);
-      if (sectionsRaw) {
-        try {
-          const parsed = JSON.parse(sectionsRaw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setAnalyzedSections(parsed);
+    let sectionsForScan = analyzedSections;
+    const sectionsRaw =
+      (userId ? localStorage.getItem(`jobprep_final_resume_sections_${userId}`) : null) ||
+      (typeof window !== "undefined" ? localStorage.getItem("jobprep_final_resume_sections") : null);
+    if (sectionsRaw) {
+      try {
+        const parsed = JSON.parse(sectionsRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          sectionsForScan = parsed;
+          setAnalyzedSections(parsed);
+          if (!finalResumeText) {
             finalResumeText = parsed
               .map((s: any) => `${(s.title || "").toUpperCase()}\n${s.content || ""}`)
               .join("\n\n");
           }
-        } catch {}
-      }
+        }
+      } catch {}
     }
 
     if (finalResumeText && finalResumeText.trim().length >= 15) {
-      await analyzeResumeContent(finalResumeText, targetRole, uploadedFileName || undefined, targetJd);
+      await analyzeResumeContent(
+        finalResumeText,
+        targetRole,
+        uploadedFileName || undefined,
+        targetJd,
+        sectionsForScan
+      );
     } else {
       if (isLimitReached) {
         const msg = subInfo?.isExpired

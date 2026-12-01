@@ -9,10 +9,10 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import type { Education, UserProfile } from "@/types"
-import { updateUserProfileApi } from "@/services/userService"
+import { fetchCurrentUserApi, updateUserProfileApi } from "@/services/userService"
 
 type ProfileTab = "general" | "security" | "danger"
 type StoredUser = Record<string, unknown>
@@ -72,17 +72,17 @@ function toProfile(value: StoredUser): UserProfile {
   }
 
   return {
-    id: getString(value.id) || undefined,
+    id: getString(value.id || value._id) || undefined,
     full_name: getString(value.fullName || value.full_name),
     email: getString(value.email),
     role: getString(value.role),
-    avatar_url: getString(value.avatar_url),
+    avatar_url: getString(value.avatar_url || value.avatarUrl),
     professional_title: getString(
       value.professional_title || value.professionalTitle
     ),
-    phone_no: getString(value.phone_no),
+    phone_no: getString(value.phone_no || value.phoneNo),
     location: getString(value.location),
-    portfolio_url: getString(value.portfolio_url),
+    portfolio_url: getString(value.portfolio_url || value.portfolioUrl),
     github: getString(value.github),
     linkedin: getString(value.linkedin),
     bio: getString(value.bio),
@@ -98,7 +98,7 @@ function toProfile(value: StoredUser): UserProfile {
     institution,
     start_year: getNumber(value.start_year),
     end_year: getNumber(value.end_year),
-    updated_at: getString(value.updated_at),
+    updated_at: getString(value.updated_at || value.updatedAt),
   }
 }
 
@@ -135,6 +135,10 @@ function getInitials(name: string) {
 }
 
 export default function ProfilePage() {
+  useEffect(() => {
+    fetchCurrentUserApi().catch(() => {})
+  }, [])
+
   const storedUserJson = useSyncExternalStore(
     subscribeToUserChanges,
     getStoredUser,
@@ -176,11 +180,19 @@ function ProfileSettings({
   const [activeTab, setActiveTab] = useState<ProfileTab>("general")
   const [saveMessage, setSaveMessage] = useState("")
   const [saveError, setSaveError] = useState("")
+  const hasEditedRef = useRef(false)
+
+  useEffect(() => {
+    if (!hasEditedRef.current) {
+      setForm(profile)
+    }
+  }, [profile])
 
   const updateField = <K extends keyof UserProfile>(
     key: K,
     value: UserProfile[K]
   ) => {
+    hasEditedRef.current = true
     setForm((current) => ({ ...current, [key]: value }))
     setSaveMessage("")
     setSaveError("")
@@ -215,9 +227,10 @@ function ProfileSettings({
         updated_at: new Date().toISOString(),
       }
 
-      await updateUserProfileApi(updatedProfile)
+      const saved = await updateUserProfileApi(updatedProfile)
 
-      setForm(updatedProfile)
+      hasEditedRef.current = false
+      setForm(isRecord(saved) ? toProfile(saved) : updatedProfile)
       setSaveError("")
       setSaveMessage("Your profile changes have been saved.")
     } catch (error) {

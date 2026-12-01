@@ -269,17 +269,31 @@ export async function uploadResumeController(
       return;
     }
 
-    const resume = await uploadAndCreateResume(userId, file, {
+    const { resume, alreadyParsed } = await uploadAndCreateResume(userId, file, {
       title: req.body.title,
       jobTitle: req.body.jobTitle,
     });
 
     res.status(HTTP_STATUS.OK).json({
       success: true,
-      message: "Resume uploaded and saved successfully",
+      alreadyParsed,
+      message: alreadyParsed
+        ? "Resume already parsed and loaded"
+        : "Resume uploaded, parsed, and saved successfully",
       data: resume,
     });
-  } catch (error) {
+  } catch (error: any) {
+    const msg = error?.message || "Failed to parse uploaded resume";
+    if (
+      msg.includes("Unsupported resume format") ||
+      msg.includes("Could not extract enough readable text")
+    ) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: msg,
+      });
+      return;
+    }
     next(error);
   }
 }

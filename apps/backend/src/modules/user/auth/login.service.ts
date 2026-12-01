@@ -69,6 +69,7 @@ export const loginUser = async (data: LoginUserInput) => {
         user.plan !== "Free" &&
         (!user.planExpiry || new Date(user.planExpiry) >= new Date())
       ),
+      profile_completed: Boolean(user.profile_completed),
       createdAt: user.createdAt,
     },
   };

@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  Eye,
   FileText,
   Info,
   Loader2,
@@ -14,6 +15,10 @@ import {
   Upload,
 } from "lucide-react"
 import api from "@/lib/axios"
+import {
+  ParsedResumePreviewModal,
+  type ParsedResumeRecord,
+} from "@/components/ParsedResumePreviewModal"
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -44,9 +49,17 @@ export default function ResumePage() {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const clearedRef = useRef(false)
+  const lastParsedSignatureRef = useRef<string>("")
+  const preParsePromiseRef = useRef<Promise<string | null> | null>(null)
+  const jdPrepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastPrepJdRef = useRef<string>("")
   const [jobDescription, setJobDescription] = useState("")
   const [resumeFile, setResumeFile] = useState<ResumeFile | null>(null)
   const [uploadedRawFile, setUploadedRawFile] = useState<File | null>(null)
+  const [preParsedResumeId, setPreParsedResumeId] = useState<string>("")
+  const [parsedResume, setParsedResume] = useState<ParsedResumeRecord | null>(null)
+  const [isPreParsing, setIsPreParsing] = useState(false)
+  const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [fileError, setFileError] = useState("")
   const [analysisError, setAnalysisError] = useState("")
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -88,7 +101,7 @@ export default function ResumePage() {
       setJobDescription(savedJd)
     }
 
-    // 2. Restore Resume Metadata from localStorage
+    // 2. Restore Resume Metadata & Pre-parsed Resume from localStorage
     const savedResumeMeta =
       (uid ? localStorage.getItem(`jobprep_resume_meta_${uid}`) : null) ||
       localStorage.getItem("jobprep_resume_meta")
@@ -99,6 +112,38 @@ export default function ResumePage() {
           setResumeFile(meta)
         }
       } catch {}
+    }
+
+    const savedResumeId =
+      (uid ? localStorage.getItem(`jobprep_resume_id_${uid}`) : null) ||
+      localStorage.getItem("jobprep_resume_id") ||
+      ""
+    if (savedResumeId) {
+      setPreParsedResumeId(savedResumeId)
+    }
+
+    const savedParsedRaw =
+      (uid ? localStorage.getItem(`jobprep_parsed_resume_${uid}`) : null) ||
+      localStorage.getItem("jobprep_parsed_resume")
+    if (savedParsedRaw) {
+      try {
+        const parsed = JSON.parse(savedParsedRaw)
+        if (parsed && typeof parsed === "object") {
+          setParsedResume(parsed)
+        }
+      } catch {}
+    } else if (savedResumeId) {
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+      if (token) {
+        api.get(`/resume/${savedResumeId}`)
+          .then((res) => {
+            if (clearedRef.current) return
+            if (res.data?.success && res.data?.data) {
+              setParsedResume(res.data.data)
+            }
+          })
+          .catch(() => {})
+      }
     }
 
     // 3. Try to restore cached raw file from sessionStorage
@@ -140,6 +185,9 @@ export default function ResumePage() {
         if (!savedResumeMeta && analysis?.resumeFileName) {
           setResumeFile({ name: analysis.resumeFileName, size: 0 })
         }
+        if (!savedResumeId && analysis?.jobResumeId) {
+          setPreParsedResumeId(analysis.jobResumeId)
+        }
       } catch {}
     } else {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
@@ -154,6 +202,9 @@ export default function ResumePage() {
               }
               if (!savedResumeMeta && d.resumeFileName) {
                 setResumeFile({ name: d.resumeFileName, size: 0 })
+              }
+              if (!savedResumeId && d.jobResumeId) {
+                setPreParsedResumeId(d.jobResumeId)
               }
             }
           })
@@ -173,24 +224,37 @@ export default function ResumePage() {
   const currentPlanName = subInfo?.plan?.name || "Free"
 
   const isJobDescriptionValid = jobDescription.trim().length >= 10
+  const isResumeReady =
+    !isPreParsing &&
+    !fileError &&
+    (Boolean(preParsedResumeId) ||
+      Boolean(parsedResume) ||
+      (!uploadedRawFile && resumeFile !== null))
   const canContinue =
     isJobDescriptionValid &&
-    (uploadedRawFile !== null || resumeFile !== null) &&
+    isResumeReady &&
     !isAnalyzing &&
     !isClearing
   const hasAnythingToClear =
     jobDescription.length > 0 ||
     resumeFile !== null ||
     uploadedRawFile !== null ||
+    Boolean(preParsedResumeId) ||
     isAnalysisUnlocked
 
   const handleClear = async () => {
     if (!hasAnythingToClear || isAnalyzing || isClearing) return
     clearedRef.current = true
+    lastParsedSignatureRef.current = ""
+    preParsePromiseRef.current = null
     setIsClearing(true)
     setJobDescription("")
     setResumeFile(null)
     setUploadedRawFile(null)
+    setPreParsedResumeId("")
+    setParsedResume(null)
+    setIsPreParsing(false)
+    setShowPreviewModal(false)
     setFileError("")
     setAnalysisError("")
     if (fileInputRef.current) {
@@ -198,6 +262,11 @@ export default function ResumePage() {
     }
 
     const uid = userId || getStoredUserId()
+    if (jdPrepTimerRef.current) {
+      clearTimeout(jdPrepTimerRef.current)
+      jdPrepTimerRef.current = null
+    }
+    lastPrepJdRef.current = ""
     clearJobPrepWorkflowStorage(uid)
 
     try {
@@ -212,7 +281,72 @@ export default function ResumePage() {
     }
   }
 
+  useEffect(() => {
+    return () => {
+      if (jdPrepTimerRef.current) {
+        clearTimeout(jdPrepTimerRef.current)
+      }
+    }
+  }, [])
+
+  const triggerJdInterviewPrep = (rawJd: string) => {
+    const trimmedJd = rawJd.trim()
+    if (trimmedJd.length < 20) return
+    if (clearedRef.current) return
+
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+    if (!token) return
+
+    const uid = userId || getStoredUserId()
+    const alreadySyncedJd =
+      lastPrepJdRef.current ||
+      (uid ? localStorage.getItem(`jobprep_interview_prep_jd_${uid}`) : null) ||
+      localStorage.getItem("jobprep_interview_prep_jd") ||
+      ""
+
+    if (alreadySyncedJd.trim() === trimmedJd) return
+
+    if (jdPrepTimerRef.current) {
+      clearTimeout(jdPrepTimerRef.current)
+    }
+
+    jdPrepTimerRef.current = setTimeout(async () => {
+      if (clearedRef.current) return
+      try {
+        const currentSub = subInfo
+        if (
+          currentSub &&
+          (currentSub.isExpired ||
+            currentSub.featurePermissions?.technicalQuestionBank === false ||
+            currentSub.usage?.questionBank?.isDisabled ||
+            currentSub.usage?.questionBank?.limitReached)
+        ) {
+          return
+        }
+
+        const res = await api.post("/interview-prep/generate", {
+          jobDescription: trimmedJd,
+          jobResumeId: preParsedResumeId || undefined,
+          force: false,
+        })
+        if (res?.data?.success && !clearedRef.current) {
+          lastPrepJdRef.current = trimmedJd
+          try {
+            if (uid) {
+              localStorage.setItem(`jobprep_interview_prep_jd_${uid}`, trimmedJd)
+            }
+            localStorage.setItem("jobprep_interview_prep_jd", trimmedJd)
+          } catch {}
+          window.dispatchEvent(new Event("subscription-usage-updated"))
+        }
+      } catch (err) {
+        console.warn("Background interview prep generation skipped:", err)
+      }
+    }, 900)
+  }
+
   const handleJobDescriptionChange = (val: string) => {
+    clearedRef.current = false
     setJobDescription(val)
     try {
       const uid = userId || getStoredUserId()
@@ -221,6 +355,61 @@ export default function ResumePage() {
       }
       localStorage.setItem("jobprep_jd", val)
     } catch {}
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("jobprep_jd_changed"))
+    }
+    triggerJdInterviewPrep(val)
+  }
+
+  const preParseResume = async (file: File, signature: string): Promise<string | null> => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+    if (!token) return null
+
+    setIsPreParsing(true)
+    try {
+      const formData = new FormData()
+      formData.append("resume", file)
+
+      const res = await api.post("/resume/upload", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+
+      if (clearedRef.current) return null
+
+      if (res.data?.success && res.data?.data) {
+        const savedDoc: ParsedResumeRecord = res.data.data
+        const savedId = savedDoc._id || ""
+
+        lastParsedSignatureRef.current = signature
+        setParsedResume(savedDoc)
+        setPreParsedResumeId(savedId)
+
+        const uid = userId || getStoredUserId()
+        try {
+          if (uid) {
+            if (savedId) localStorage.setItem(`jobprep_resume_id_${uid}`, savedId)
+            localStorage.setItem(`jobprep_parsed_resume_${uid}`, JSON.stringify(savedDoc))
+          }
+          if (savedId) localStorage.setItem("jobprep_resume_id", savedId)
+          localStorage.setItem("jobprep_parsed_resume", JSON.stringify(savedDoc))
+        } catch {}
+
+        window.dispatchEvent(new Event("jobprep_resumes_updated"))
+        return savedId || null
+      }
+      return null
+    } catch (err: any) {
+      if (!clearedRef.current) {
+        const msg =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Could not parse the uploaded resume."
+        setFileError(msg)
+      }
+      return null
+    } finally {
+      setIsPreParsing(false)
+    }
   }
 
   const selectFile = (file?: File) => {
@@ -240,11 +429,21 @@ export default function ResumePage() {
       return
     }
 
+    clearedRef.current = false
+    const signature = `${file.name}:${file.size}:${file.lastModified}`
     const meta: ResumeFile = { name: file.name, size: file.size }
     setResumeFile(meta)
     setUploadedRawFile(file)
     setFileError("")
     setAnalysisError("")
+
+    // Avoid duplicate parsing if the exact same file is already parsed
+    if (signature !== lastParsedSignatureRef.current || !preParsedResumeId) {
+      setParsedResume(null)
+      setPreParsedResumeId("")
+      const promise = preParseResume(file, signature)
+      preParsePromiseRef.current = promise
+    }
 
     try {
       const uid = userId || getStoredUserId()
@@ -316,16 +515,29 @@ export default function ResumePage() {
     } catch {}
 
     try {
-      if (uploadedRawFile) {
-        const formData = new FormData()
-        formData.append("resume", uploadedRawFile)
-        formData.append("jobDescription", jobDescription.trim())
+      let effectiveResumeId = preParsedResumeId
+      if (!effectiveResumeId && preParsePromiseRef.current) {
+        effectiveResumeId = (await preParsePromiseRef.current) || ""
+      }
 
-        const res = await api.post("/ai-analysis/analyze", formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        })
+      if (effectiveResumeId || uploadedRawFile) {
+        let res
+        if (effectiveResumeId) {
+          res = await api.post("/ai-analysis/analyze", {
+            resumeId: effectiveResumeId,
+            jobDescription: jobDescription.trim(),
+          })
+        } else if (uploadedRawFile) {
+          const formData = new FormData()
+          formData.append("resume", uploadedRawFile)
+          formData.append("jobDescription", jobDescription.trim())
 
-        if (res.data?.success && res.data?.data) {
+          res = await api.post("/ai-analysis/analyze", formData, {
+            headers: { "Content-Type": "multipart/form-data" },
+          })
+        }
+
+        if (res?.data?.success && res?.data?.data) {
           const analysisData = res.data.data
           if (!analysisData.jobDescription) {
             analysisData.jobDescription = jobDescription.trim()
@@ -337,6 +549,9 @@ export default function ResumePage() {
               JSON.stringify(analysisData)
             )
             localStorage.setItem(`jobprep_analysis_unlocked_${uid}`, "true")
+            if (analysisData.jobResumeId) {
+              localStorage.setItem(`jobprep_resume_id_${uid}`, analysisData.jobResumeId)
+            }
           }
 
           // Always store fallback keys
@@ -345,14 +560,18 @@ export default function ResumePage() {
             JSON.stringify(analysisData)
           )
           localStorage.setItem("jobprep_analysis_unlocked", "true")
+          if (analysisData.jobResumeId) {
+            localStorage.setItem("jobprep_resume_id", analysisData.jobResumeId)
+          }
 
           window.dispatchEvent(new Event("jobprep_unlocked"))
           window.dispatchEvent(new Event("storage"))
           window.dispatchEvent(new Event("subscription-usage-updated"))
+          window.dispatchEvent(new Event("jobprep_resumes_updated"))
           router.push("/user/ai-analysis")
           return
         } else {
-          throw new Error(res.data?.message || "Failed to analyze resume.")
+          throw new Error(res?.data?.message || "Failed to analyze resume.")
         }
       } else {
         // Check if we already have an existing analysis to proceed to
@@ -370,7 +589,11 @@ export default function ResumePage() {
 
           if (subInfo?.featurePermissions?.technicalQuestionBank && !subInfo?.usage?.questionBank?.limitReached) {
             try {
-              await api.post("/interview-prep/generate")
+              await api.post("/interview-prep/generate", {
+                jobDescription: jobDescription.trim(),
+                jobResumeId: preParsedResumeId || undefined,
+                force: false,
+              })
               window.dispatchEvent(new Event("subscription-usage-updated"))
             } catch (e) {
               console.warn("Could not generate interview prep on Step 2 reuse:", e)
@@ -401,42 +624,38 @@ export default function ResumePage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl pb-8">
-      <header className="mb-7 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="mb-2 flex items-center gap-2">
-            <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
-              Step 1 of 2
-            </span>
-          </div>
+    <main className="mx-auto mt-4 w-full max-w-6xl pb-8">
+      <header className="mb-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
             Step 1:{" "}
             <span className="bg-linear-to-r from-violet-400 to-cyan-300 bg-clip-text text-transparent">
               Job Description &amp; Resume
             </span>
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Paste the target job description and upload your resume to unlock Step 2 AI analysis.
-          </p>
+
+          <button
+            type="button"
+            onClick={handleClear}
+            disabled={!hasAnythingToClear || isAnalyzing || isClearing}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+              hasAnythingToClear && !isAnalyzing && !isClearing
+                ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/20"
+                : "cursor-not-allowed border-white/10 bg-white/[0.04] text-slate-500 opacity-60"
+            }`}
+          >
+            {isClearing ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="size-3.5" />
+            )}
+            Clear Job &amp; Resume
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleClear}
-          disabled={!hasAnythingToClear || isAnalyzing || isClearing}
-          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-            hasAnythingToClear && !isAnalyzing && !isClearing
-              ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/20"
-              : "cursor-not-allowed border-white/10 bg-white/[0.04] text-slate-500 opacity-60"
-          }`}
-        >
-          {isClearing ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="size-3.5" />
-          )}
-          Clear Job &amp; Resume
-        </button>
+        <p className="mt-1.5 text-sm text-slate-400">
+          Paste the target job description and upload your resume to unlock Step 2 AI analysis.
+        </p>
       </header>
 
       <input
@@ -546,13 +765,21 @@ export default function ResumePage() {
               {resumeFile ? (
                 <>
                   <span className="mb-2 flex size-12 items-center justify-center rounded-2xl border border-emerald-400/20 bg-emerald-400/10 text-emerald-300">
-                    <FileText className="size-6" />
+                    {isPreParsing ? (
+                      <Loader2 className="size-6 animate-spin" />
+                    ) : (
+                      <FileText className="size-6" />
+                    )}
                   </span>
                   <span className="max-w-full break-all text-sm font-semibold text-emerald-300">
                     {resumeFile.name}
                   </span>
                   <span className="mt-1 text-xs text-slate-400">
-                    {formatFileSize(resumeFile.size)} · Ready for analysis
+                    {isPreParsing
+                      ? "Parsing resume in background..."
+                      : parsedResume
+                      ? `${formatFileSize(resumeFile.size)} · Parsed & ready for analysis`
+                      : `${formatFileSize(resumeFile.size)} · Ready for analysis`}
                   </span>
                   <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
                     <RotateCcw className="size-3" />
@@ -583,6 +810,24 @@ export default function ResumePage() {
                 </>
               )}
             </button>
+
+            {parsedResume && !isPreParsing && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-violet-400/20 bg-violet-500/[0.08] px-3 py-2">
+                <span className="truncate text-xs text-slate-300">
+                  {parsedResume.candidate_name
+                    ? `Parsed: ${parsedResume.candidate_name}`
+                    : "Resume structured data ready"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPreviewModal(true)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-600/25 px-2.5 py-1 text-[11px] font-semibold text-violet-200 transition hover:bg-violet-600/40"
+                >
+                  <Eye className="size-3.5" />
+                  Preview Resume
+                </button>
+              </div>
+            )}
 
             {fileError && (
               <p
@@ -637,7 +882,12 @@ export default function ResumePage() {
                 : "cursor-not-allowed border-white/10 bg-white/[0.07] text-slate-500"
             }`}
           >
-            {isAnalyzing ? (
+            {isPreParsing ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Parsing Resume...
+              </>
+            ) : isAnalyzing ? (
               <>
                 <Loader2 className="size-4 animate-spin text-white" />
                 Validating Data &amp; Generating AI Analysis &amp; Interview Q&amp;A...
@@ -659,6 +909,13 @@ export default function ResumePage() {
           Both the Job Description and Resume are required. Once both are provided, the Step 2 button will be enabled.
         </p>
       </aside>
+
+      {showPreviewModal && parsedResume && (
+        <ParsedResumePreviewModal
+          resume={parsedResume}
+          onClose={() => setShowPreviewModal(false)}
+        />
+      )}
     </main>
   )
 }

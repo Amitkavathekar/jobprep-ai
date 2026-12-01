@@ -10,6 +10,7 @@ import {
 import { logUserActivity } from "../users/user-activity.service";
 import { MockInterviewsReport } from "../reports/mock-interview-report.model";
 import { UserActivity } from "../users/user-activity.model";
+import { SubscriptionUsageModel } from "../subscriptions/subscription-usage.model";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { verifyToken } from "../../../shared/utils/jwt.utils";
 import {
@@ -291,7 +292,7 @@ export async function getMockInterviewsController(
     }
 
     const userObjectId = new Types.ObjectId(userId);
-    const [reports, activitiesCount] = await Promise.all([
+    const [reports, activitiesCount, latestUsage] = await Promise.all([
       MockInterviewsReport.find({ user_id: userObjectId })
         .sort({ created_at: -1, createdAt: -1 })
         .lean(),
@@ -299,9 +300,17 @@ export async function getMockInterviewsController(
         user_id: userObjectId,
         type: "mock_interview",
       }),
+      SubscriptionUsageModel.findOne({ userId: userObjectId })
+        .sort({ createdAt: -1 })
+        .select("mockInterviewsUsed")
+        .lean(),
     ]);
 
-    const count = Math.max(reports.length, activitiesCount);
+    const count = Math.max(
+      reports.length,
+      activitiesCount,
+      latestUsage?.mockInterviewsUsed || 0
+    );
 
     res.status(HTTP_STATUS.OK).json({
       success: true,

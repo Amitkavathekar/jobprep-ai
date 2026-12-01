@@ -1,6 +1,14 @@
 import type { Request, Response, NextFunction } from "express";
-import { analyzeJdAndResume, clearLatestAnalysis, getLatestAnalysis } from "./ai-analysis.service";
-import { generateInterviewPrep } from "../interview-prep/interview-prep.service";
+import {
+  analyzeJdAndResume,
+  clearLatestAnalysis,
+  generateEditorSuggestions,
+  getLatestAnalysis,
+} from "./ai-analysis.service";
+import {
+  generateInterviewPrep,
+  getExistingInterviewPrep,
+} from "../interview-prep/interview-prep.service";
 import { logUserActivity } from "../users/user-activity.service";
 import {
   checkFeatureLimit,
@@ -15,7 +23,12 @@ export async function analyzeController(
 ): Promise<void> {
   try {
     const file = req.file;
-    if (!file) {
+    const resumeId =
+      typeof (req.body.resumeId || req.body.jobResumeId) === "string"
+        ? (req.body.resumeId || req.body.jobResumeId).trim()
+        : undefined;
+
+    if (!file && !resumeId) {
       res.status(400).json({
         success: false,
         message: "Please upload a PDF, DOCX, or TXT resume file.",
@@ -57,7 +70,11 @@ export async function analyzeController(
       return;
     }
 
-    const result = await analyzeJdAndResume(file, jobDescription.trim(), userId);
+    const result = await analyzeJdAndResume(
+      { file, resumeId },
+      jobDescription.trim(),
+      userId
+    );
 
     try {
       await incrementFeatureUsage(userId, "ai_analysis", {
@@ -69,7 +86,7 @@ export async function analyzeController(
     }
 
     try {
-      const fileName = file.originalname || "Resume";
+      const fileName = file?.originalname || result.resumeFileName || "Resume";
       const score = typeof result.score === "number" ? result.score : 0;
       await logUserActivity(
         userId,
@@ -80,24 +97,34 @@ export async function analyzeController(
       );
     } catch {}
 
-    // Automatically generate tailored Interview Prep questions & answers during Step 2 (if permitted by plan)
+    // Automatically generate tailored Interview Prep questions & answers during Step 2 (if not already generated for this JD)
     try {
-      const prepCheck = await checkFeatureLimit(userId, "question_bank");
-      if (prepCheck.allowed) {
-        const prepResult = await generateInterviewPrep(userId);
-        if (prepResult) {
-          await incrementFeatureUsage(userId, "question_bank", {
-            source: "ai_analysis_step2",
-            role: (result as any).targetJobRole,
+      const existingPrep = await getExistingInterviewPrep(
+        userId,
+        jobDescription.trim(),
+        result.jobResumeId
+      );
+      if (!existingPrep) {
+        const prepCheck = await checkFeatureLimit(userId, "question_bank");
+        if (prepCheck.allowed) {
+          const prepResult = await generateInterviewPrep(userId, {
+            jobDescription: jobDescription.trim(),
+            jobResumeId: result.jobResumeId,
           });
+          if (prepResult) {
+            await incrementFeatureUsage(userId, "question_bank", {
+              source: "ai_analysis_step2",
+              role: prepResult.jobTitle,
+            });
+            await logUserActivity(
+              userId,
+              "interview_prep",
+              `Generated Tailored Interview Question Bank`,
+              `Curated domain-specific Q&As and personalized study plan`,
+              { role: prepResult.jobTitle }
+            );
+          }
         }
-        await logUserActivity(
-          userId,
-          "interview_prep",
-          `Generated Tailored Interview Question Bank`,
-          `Curated domain-specific Q&As and personalized study plan`,
-          { role: (result as any).targetJobRole }
-        );
       }
     } catch (prepErr) {
       console.warn("Interview prep generation warning during Step 2 validation:", prepErr);
@@ -192,6 +219,48 @@ export async function clearLatestAnalysisController(
     res.status(200).json({
       success: true,
       message: "Job description and resume state cleared successfully.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getEditorSuggestionsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to generate resume editor suggestions.",
+      });
+      return;
+    }
+
+    const {
+      parsedResume,
+      sections,
+      jobDescription,
+      missingKeywords,
+      matchedKeywords,
+      gaps,
+    } = req.body || {};
+
+    const suggestions = await generateEditorSuggestions(userId, {
+      parsedResume,
+      sections,
+      jobDescription,
+      missingKeywords,
+      matchedKeywords,
+      gaps,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: suggestions,
     });
   } catch (error) {
     next(error);

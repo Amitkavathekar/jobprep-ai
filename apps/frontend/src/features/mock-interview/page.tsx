@@ -574,6 +574,8 @@ export default function MockInterview({
   const [chatInterviewActive, setChatInterviewActive] = useState(false);
   const [chatQIndex, setChatQIndex] = useState(0);
   const [chatAnswers, setChatAnswers] = useState<string[]>([]);
+  const chatScorecardPromiseRef = useRef<Promise<any> | null>(null);
+  const chatScorecardResultRef = useRef<any>(null);
 
   // Live session state
   const [currentQIndex, setCurrentQIndex] = useState(0);
@@ -882,6 +884,10 @@ export default function MockInterview({
 
           setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
         } else {
+          const finalChatAnswers = [...chatAnswers, userQueryText];
+          chatScorecardResultRef.current = null;
+          chatScorecardPromiseRef.current = submitScorecardToBackend(finalChatAnswers);
+
           const completionMsg: ChatMessage = {
             id: `bot-complete-${Date.now() + 1}`,
             sender: "bot",
@@ -1028,6 +1034,8 @@ export default function MockInterview({
     setChatInterviewActive(true);
     setChatQIndex(0);
     setChatAnswers([]);
+    chatScorecardPromiseRef.current = null;
+    chatScorecardResultRef.current = null;
   };
 
   const handleNextChatQuestion = () => {
@@ -1077,13 +1085,12 @@ export default function MockInterview({
     setAnswer("");
     setTimer(0);
     setRecording(false);
+    chatScorecardPromiseRef.current = null;
+    chatScorecardResultRef.current = null;
     setPhase("interview");
   };
 
-  const handleFinishRoundAndScorecard = async (updatedAnswers: string[]) => {
-    setIsEvaluatingScorecard(true);
-    setPhase("feedback");
-
+  const submitScorecardToBackend = async (updatedAnswers: string[]) => {
     try {
       const rawUser = typeof window !== "undefined" ? localStorage.getItem("user") : null;
       let currentUserId = "";
@@ -1104,15 +1111,38 @@ export default function MockInterview({
       });
 
       if (res.data?.success && res.data.data) {
+        chatScorecardResultRef.current = res.data.data;
         setScorecardData(res.data.data);
       }
 
-      if (currentUserId && typeof window !== "undefined") {
-        const cur = parseInt(localStorage.getItem(`jobprep_interview_count_${currentUserId}`) || "0", 10);
-        localStorage.setItem(`jobprep_interview_count_${currentUserId}`, String(cur + 1));
+      if (typeof window !== "undefined") {
+        if (currentUserId) {
+          const cur = parseInt(localStorage.getItem(`jobprep_interview_count_${currentUserId}`) || "0", 10);
+          localStorage.setItem(`jobprep_interview_count_${currentUserId}`, String(cur + 1));
+        }
         window.dispatchEvent(new Event("jobprep_interviews_updated"));
         window.dispatchEvent(new Event("activity-updated"));
         window.dispatchEvent(new Event("subscription-usage-updated"));
+      }
+
+      return res.data?.data || null;
+    } catch (err) {
+      console.error("Scorecard evaluation error:", err);
+      return null;
+    }
+  };
+
+  const handleFinishRoundAndScorecard = async (updatedAnswers: string[]) => {
+    setIsEvaluatingScorecard(true);
+    setPhase("feedback");
+
+    try {
+      if (chatScorecardResultRef.current) {
+        setScorecardData(chatScorecardResultRef.current);
+      } else if (chatScorecardPromiseRef.current) {
+        await chatScorecardPromiseRef.current;
+      } else {
+        await submitScorecardToBackend(updatedAnswers);
       }
     } catch (err) {
       console.error("Scorecard evaluation error:", err);

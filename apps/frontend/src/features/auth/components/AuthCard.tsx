@@ -142,7 +142,9 @@ export default function AuthCard({ type }: AuthCardProps) {
       if (user) {
         localStorage.setItem("user", JSON.stringify(user));
       }
-      localStorage.setItem("show_complete_profile_modal", "true");
+      if (role !== "admin" && !user?.profile_completed) {
+        localStorage.setItem("show_complete_profile_modal", "true");
+      }
 
       if (role === "admin") {
         router.push("/admin/dashboard");

@@ -154,19 +154,26 @@ export function subscribeToUnlockedState(onChange: () => void): () => void {
 const WORKFLOW_LOCAL_KEYS = [
   STORAGE_KEYS.JOB_DESCRIPTION,
   STORAGE_KEYS.RESUME_META,
+  STORAGE_KEYS.RESUME_ID,
+  STORAGE_KEYS.PARSED_RESUME,
   STORAGE_KEYS.LATEST_ANALYSIS,
   STORAGE_KEYS.ANALYSIS_UNLOCKED,
   STORAGE_KEYS.APPLIED_SUGGESTIONS,
   "jobprep_applied_analysis_id",
   "jobprep_analysis_preview_sections",
+  "jobprep_analysis_preview_parsed_resume",
   "jobprep_final_analysis_id",
   "jobprep_final_resume_sections",
   "jobprep_final_resume_text",
   "jobprep_final_resume_updated_at",
+  "jobprep_editor_parsed_resume",
+  "jobprep_editor_section_order",
+  "jobprep_editor_tailored_suggestions",
   "jobprep_editor_suggestion_statuses",
   "jobprep_latest_ats_result",
   "jobprep_uploaded_resume_name",
   "jobprep_active_step",
+  "jobprep_interview_prep_jd",
 ] as const;
 
 const WORKFLOW_SESSION_KEYS = [
@@ -203,5 +210,6 @@ export function clearJobPrepWorkflowStorage(explicitUserId?: string): void {
 
   window.dispatchEvent(new Event(CUSTOM_EVENTS.JOBPREP_UNLOCKED));
   window.dispatchEvent(new Event("jobprep_step_changed"));
+  window.dispatchEvent(new Event("jobprep_jd_changed"));
   window.dispatchEvent(new Event("storage"));
 }

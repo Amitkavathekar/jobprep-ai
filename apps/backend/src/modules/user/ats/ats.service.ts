@@ -1,6 +1,7 @@
 
 import { groq, GROQ_MODEL, GROQ_MAX_TOKENS } from "../../../config/groq.config";
 import { extractResumeText } from "../../../services/pdf-parser.service";
+import { repairTruncatedJSON } from "../../../services/resume-parser.service";
 import { validateATSRequest } from "./ats.validation";
 
 export interface ATSAnalysisResult {
@@ -20,7 +21,17 @@ function parseAIResponse(content: string): ATSAnalysisResult {
   let data: Record<string, unknown>;
 
   try {
-    const parsed: unknown = JSON.parse(content);
+    const cleaned = content
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = JSON.parse(repairTruncatedJSON(cleaned));
+    }
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("Invalid JSON object");
@@ -29,7 +40,7 @@ function parseAIResponse(content: string): ATSAnalysisResult {
     data = parsed as Record<string, unknown>;
   } catch {
     throw new Error(
-      "AI returned invalid or incomplete JSON. Increase GROQ_MAX_TOKENS."
+      "AI returned invalid or incomplete JSON. Please try again."
     );
   }
 
@@ -38,18 +49,24 @@ function parseAIResponse(content: string): ATSAnalysisResult {
 
   const getArray = (value: unknown): string[] =>
     Array.isArray(value)
-      ? value.filter((item): item is string => typeof item === "string")
+      ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
       : [];
+
+  const matchedSkills = getArray(data.matchedSkills);
+  const missingSkills = getArray(data.missingSkills);
+  const totalSkills = matchedSkills.length + missingSkills.length;
+  const computedFallbackScore =
+    totalSkills > 0 ? Math.round((matchedSkills.length / totalSkills) * 100) : 0;
 
   return {
     targetJobRole: getString(data.targetJobRole),
     score:
       typeof data.score === "number" && Number.isFinite(data.score)
         ? Math.max(0, Math.min(100, Math.round(data.score)))
-        : 70,
+        : computedFallbackScore,
     summary: getString(data.summary) || "ATS analysis completed.",
-    matchedSkills: getArray(data.matchedSkills),
-    missingSkills: getArray(data.missingSkills),
+    matchedSkills,
+    missingSkills,
     strengths: getArray(data.strengths),
     weaknesses: getArray(data.weaknesses),
     recommendations: getArray(data.recommendations),
@@ -80,14 +97,14 @@ export async function analyzeResume(
 
   // 4. Prepare job description
   const jdContext = jobDescription?.trim()
-    ? `JOB DESCRIPTION:\n${jobDescription.trim().slice(0, 1500)}`
+    ? `JOB DESCRIPTION:\n${jobDescription.trim().slice(0, 6000)}`
     : "No job description provided.";
 
   // 5. Create AI prompt
   const prompt = `
-You are an experienced ATS resume analyzer.
+You are an experienced ATS (Applicant Tracking System) resume analyzer.
 
-Analyze the following resume for the target job role.
+Evaluate the exact RESUME below against the TARGET ROLE and JOB DESCRIPTION.
 
 TARGET ROLE:
 ${targetJobRole}
@@ -95,27 +112,25 @@ ${targetJobRole}
 ${jdContext}
 
 RESUME:
-${resumeText.slice(0, 4500)}
+${resumeText.slice(0, 12000)}
 
-Analyze:
-1. ATS score from 0 to 100.
-2. Matched skills.
-3. Missing skills.
-4. Resume strengths.
-5. Resume weaknesses.
-6. Recommendations.
-7. Suggested keywords.
+Analyze strictly based on the actual resume text above:
+1. "score": Realistic ATS compatibility score from 0 to 100 reflecting keyword alignment, relevant experience, quantifiable impact, and section completeness.
+2. "matchedSkills": All specific technical skills, tools, frameworks, and domain competencies required by the JD/role that ARE explicitly present in the resume (up to 15 items).
+3. "missingSkills": Specific technical skills, tools, or qualifications required by the JD/role that are NOT present in the resume (up to 15 items).
+4. "strengths": Up to 5 concrete strengths found in this resume.
+5. "weaknesses": Up to 5 concrete gaps or weaknesses compared to the JD/role.
+6. "recommendations": Up to 5 specific, actionable recommendations tailored to this resume and JD.
+7. "keywordSuggestions": Up to 10 high-impact keywords from the JD to strengthen ATS match.
 
-Only consider skills actually mentioned in the resume as matched.
-Give realistic results.
-Keep each array concise, with maximum 5 items.
+Only consider skills actually mentioned in the resume as matched. Do not invent skills or weaknesses not grounded in the text.
 
 Return ONLY valid JSON in this format:
 
 {
   "targetJobRole": "${targetJobRole}",
-  "score": 80,
-  "summary": "Resume assessment",
+  "score": <0-100>,
+  "summary": "<concise assessment>",
   "matchedSkills": [],
   "missingSkills": [],
   "strengths": [],
@@ -129,12 +144,12 @@ Return ONLY valid JSON in this format:
   const completion = await groq.chat.completions.create({
     model: GROQ_MODEL,
     temperature: 0.2,
-    max_tokens: Math.max(400, GROQ_MAX_TOKENS),
+    max_tokens: Math.max(1500, GROQ_MAX_TOKENS),
     response_format: { type: "json_object" },
     messages: [
       {
         role: "system",
-        content: "You are an ATS analyzer. Return complete valid JSON only.",
+        content: "You are an ATS analyzer. Return complete valid JSON only without markdown fences.",
       },
       {
         role: "user",

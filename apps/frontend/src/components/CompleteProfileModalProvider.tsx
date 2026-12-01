@@ -62,24 +62,46 @@ export default function CompleteProfileModalProvider() {
 
       const userKey = current.id || current.email;
 
-      // Only show if explicitly triggered on login and not already shown on first login
+      // Only show if explicitly triggered on login and profile is not already completed
       if (shouldShowFlag === "true") {
         // Clear flag immediately so any page reload never triggers it
         localStorage.removeItem("show_complete_profile_modal");
 
-        const alreadyShown = userKey
-          ? localStorage.getItem(`profile_modal_shown_${userKey}`) === "true"
+        let liveUser: any = null;
+        try {
+          liveUser = await fetchCurrentUserApi();
+        } catch {}
+
+        const updatedProfile = parseStoredUser();
+        setProfile(updatedProfile);
+
+        const rawStored = localStorage.getItem("user");
+        let storedRecord: Record<string, any> = {};
+        if (rawStored) {
+          try {
+            storedRecord = JSON.parse(rawStored) || {};
+          } catch {}
+        }
+
+        const isProfileCompleted = Boolean(
+          liveUser?.profile_completed ?? storedRecord?.profile_completed
+        );
+        const liveRole = liveUser?.role || storedRecord?.role || updatedProfile.role;
+
+        if (isProfileCompleted || liveRole === "admin") {
+          return;
+        }
+
+        const liveUserKey = updatedProfile.id || updatedProfile.email || userKey;
+        const alreadyShown = liveUserKey
+          ? localStorage.getItem(`profile_modal_shown_${liveUserKey}`) === "true"
           : false;
 
-        // Show once on first-time login
+        // Show once on login when profile is incomplete
         if (!alreadyShown) {
-          if (userKey) {
-            localStorage.setItem(`profile_modal_shown_${userKey}`, "true");
+          if (liveUserKey) {
+            localStorage.setItem(`profile_modal_shown_${liveUserKey}`, "true");
           }
-          try {
-            await fetchCurrentUserApi();
-          } catch {}
-          setProfile(parseStoredUser());
           setIsOpen(true);
         }
       }

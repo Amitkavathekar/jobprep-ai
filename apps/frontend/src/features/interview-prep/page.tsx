@@ -150,43 +150,79 @@ export default function InterviewPrep({
     };
   }, []);
 
+  const getStoredJdContext = () => {
+    if (typeof window === "undefined") return { jd: "", resumeId: "", userId: "" };
+    try {
+      const u = JSON.parse(localStorage.getItem("user") || "{}");
+      const userId = String(u?.id || u?._id || "");
+      const jd =
+        (userId ? localStorage.getItem(`jobprep_jd_${userId}`) : null) ||
+        localStorage.getItem("jobprep_jd") ||
+        "";
+      const resumeId =
+        (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
+        localStorage.getItem("jobprep_resume_id") ||
+        "";
+      return { jd: jd.trim(), resumeId: resumeId.trim(), userId };
+    } catch {
+      return { jd: "", resumeId: "", userId: "" };
+    }
+  };
+
   useEffect(() => {
     async function loadInterviewPrep() {
       setLoading(true);
       setError(null);
+      const { jd, resumeId, userId } = getStoredJdContext();
+
+      const applyLoadedPrepData = (payload: any) => {
+        const { jobTitle, questionBanks, studyPlan, hasActiveSubscription, subscription } = payload;
+        if (subscription) {
+          setSubInfo(subscription);
+        }
+        setBlockedByPlan(null);
+        setRoleTitle(jobTitle || "Target Role");
+        setQuestionBanks(questionBanks || []);
+        setStudyPlan(studyPlan || []);
+        if (questionBanks && questionBanks.length > 0) {
+          setExpandedBank(questionBanks[0].category);
+        }
+        if (jd) {
+          try {
+            if (userId) localStorage.setItem(`jobprep_interview_prep_jd_${userId}`, jd);
+            localStorage.setItem("jobprep_interview_prep_jd", jd);
+          } catch {}
+        }
+        if (typeof propHasSub === "boolean") {
+          setHasSubscription(propHasSub);
+        } else {
+          let isPaid = Boolean(hasActiveSubscription);
+          if (!isPaid && typeof window !== "undefined") {
+            try {
+              const u = JSON.parse(localStorage.getItem("user") || "{}");
+              isPaid =
+                u?.hasActiveSubscription === true ||
+                u?.isSubscribed === true ||
+                (typeof u?.plan === "string" &&
+                  u.plan.trim() !== "" &&
+                  u.plan.toLowerCase() !== "none" &&
+                  u.plan.toLowerCase() !== "free" &&
+                  (!u.planExpiry || new Date(u.planExpiry) > new Date()));
+            } catch {}
+          }
+          setHasSubscription(isPaid);
+        }
+      };
+
       try {
-        const res = await api.get("/interview-prep");
+        const res = await api.get("/interview-prep", {
+          params: {
+            ...(jd.length >= 10 ? { jobDescription: jd } : {}),
+            ...(resumeId ? { jobResumeId: resumeId } : {}),
+          },
+        });
         if (res.data?.success && res.data.data) {
-          const { jobTitle, questionBanks, studyPlan, hasActiveSubscription, subscription } = res.data.data;
-          if (subscription) {
-            setSubInfo(subscription);
-          }
-          setBlockedByPlan(null);
-          setRoleTitle(jobTitle || "Target Role");
-          setQuestionBanks(questionBanks || []);
-          setStudyPlan(studyPlan || []);
-          if (questionBanks && questionBanks.length > 0) {
-            setExpandedBank(questionBanks[0].category);
-          }
-          if (typeof propHasSub === "boolean") {
-            setHasSubscription(propHasSub);
-          } else {
-            let isPaid = Boolean(hasActiveSubscription);
-            if (!isPaid && typeof window !== "undefined") {
-              try {
-                const u = JSON.parse(localStorage.getItem("user") || "{}");
-                isPaid =
-                  u?.hasActiveSubscription === true ||
-                  u?.isSubscribed === true ||
-                  (typeof u?.plan === "string" &&
-                    u.plan.trim() !== "" &&
-                    u.plan.toLowerCase() !== "none" &&
-                    u.plan.toLowerCase() !== "free" &&
-                    (!u.planExpiry || new Date(u.planExpiry) > new Date()));
-              } catch {}
-            }
-            setHasSubscription(isPaid);
-          }
+          applyLoadedPrepData(res.data.data);
         } else {
           setError(res.data?.message || "No interview prep found.");
         }
@@ -203,10 +239,34 @@ export default function InterviewPrep({
           });
           return;
         }
+        if (err?.response?.status === 404 && jd.length >= 10) {
+          try {
+            const genRes = await api.post("/interview-prep/generate", {
+              jobDescription: jd,
+              jobResumeId: resumeId || undefined,
+              force: false,
+            });
+            if (genRes.data?.success && genRes.data.data) {
+              applyLoadedPrepData(genRes.data.data);
+              window.dispatchEvent(new Event("subscription-usage-updated"));
+              return;
+            }
+          } catch (genErr: any) {
+            if (genErr?.response?.status === 403 || genErr?.response?.data?.limitReached) {
+              setBlockedByPlan({
+                message:
+                  genErr?.response?.data?.message ||
+                  "Your Interview Prep limit has been reached. Upgrade your plan to continue.",
+                isExpired: Boolean(genErr?.response?.data?.isExpired),
+              });
+              return;
+            }
+          }
+        }
         console.error("Failed to fetch interview prep:", err);
         const msg =
           err?.response?.data?.message ||
-          "Please complete Step 2: Validate Data & Proceed to AI Analysis first to generate tailored interview questions.";
+          "Please paste a Job Description in Job & Resume to generate tailored interview questions and answers.";
         setError(msg);
       } finally {
         setLoading(false);
@@ -231,7 +291,12 @@ export default function InterviewPrep({
     setLimitNotice(null);
     setRegenerating(true);
     try {
-      const res = await api.post("/interview-prep/generate");
+      const { jd, resumeId } = getStoredJdContext();
+      const res = await api.post("/interview-prep/generate", {
+        ...(jd.length >= 10 ? { jobDescription: jd } : {}),
+        ...(resumeId ? { jobResumeId: resumeId } : {}),
+        force: true,
+      });
       if (res.data?.success && res.data.data) {
         const { jobTitle, questionBanks, studyPlan, subscription } = res.data.data;
         if (subscription) setSubInfo(subscription);
@@ -350,17 +415,17 @@ export default function InterviewPrep({
         <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-violet-400/20 bg-violet-500/10 text-violet-300">
           <FileText className="size-7" />
         </div>
-        <h2 className="text-xl font-bold text-white">Interview Questions Not Generated Yet</h2>
+        <h2 className="text-xl font-bold text-white">Job Description Needed</h2>
         <p className="mt-2 max-w-md text-sm text-slate-400 leading-6">
           {error ||
-            "Please complete Step 2: Validate Data & Proceed to AI Analysis by uploading your resume and target job description to generate AI-curated interview questions."}
+            "Please paste a Job Description in Job & Resume to generate tailored interview questions and answers."}
         </p>
         <button
           type="button"
           className="btn-primary mt-6 px-6 py-2.5 text-sm font-semibold"
           onClick={() => handleNavigate("job-resume")}
         >
-          Go to Step 2: Validate Data &amp; Proceed →
+          Go to Job &amp; Resume →
         </button>
       </div>
     );

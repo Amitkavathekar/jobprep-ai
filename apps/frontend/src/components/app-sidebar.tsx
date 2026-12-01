@@ -92,17 +92,38 @@ function getIsAnalysisUnlocked(): boolean {
   }
 }
 
+function getHasJobDescription(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    const raw = localStorage.getItem("user")
+    let userId = ""
+    if (raw) {
+      const u = JSON.parse(raw)
+      userId = u?.id || u?._id || ""
+    }
+    const jd =
+      (userId ? localStorage.getItem(`jobprep_jd_${userId}`) : null) ||
+      localStorage.getItem("jobprep_jd") ||
+      ""
+    return jd.trim().length >= 10
+  } catch {
+    return false
+  }
+}
+
 function subscribeToUnlockedState(onChange: () => void) {
   if (typeof window === "undefined") return () => {}
   window.addEventListener("storage", onChange)
   window.addEventListener("jobprep_unlocked", onChange)
   window.addEventListener("user-profile-updated", onChange)
   window.addEventListener("jobprep_step_changed", onChange)
+  window.addEventListener("jobprep_jd_changed", onChange)
   return () => {
     window.removeEventListener("storage", onChange)
     window.removeEventListener("jobprep_unlocked", onChange)
     window.removeEventListener("user-profile-updated", onChange)
     window.removeEventListener("jobprep_step_changed", onChange)
+    window.removeEventListener("jobprep_jd_changed", onChange)
   }
 }
 
@@ -293,6 +314,11 @@ export function AppSidebar() {
     getIsAnalysisUnlocked,
     () => false
   )
+  const hasJobDescription = useSyncExternalStore(
+    subscribeToUnlockedState,
+    getHasJobDescription,
+    () => false
+  )
   const storedActiveStep = useSyncExternalStore(
     subscribeToUnlockedState,
     getStoredActiveStep,
@@ -378,9 +404,10 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (unlockCheckDone && !isUnlocked && GATED_HREFS.has(pathname)) {
+      if (pathname === "/user/interview-prep" && hasJobDescription) return
       router.replace("/user/resume")
     }
-  }, [unlockCheckDone, isUnlocked, pathname, router])
+  }, [unlockCheckDone, isUnlocked, hasJobDescription, pathname, router])
 
   const initials =
     user?.fullName
@@ -490,7 +517,10 @@ export function AppSidebar() {
                   )}
                   {section.items.map((item) => {
                     const isGated = GATED_HREFS.has(item.href)
-                    const isItemDisabled = isGated && !isUnlocked
+                    const isItemDisabled =
+                      isGated &&
+                      !isUnlocked &&
+                      !(item.href === "/user/interview-prep" && hasJobDescription)
 
                     const isActive =
                       pathname === item.href ||

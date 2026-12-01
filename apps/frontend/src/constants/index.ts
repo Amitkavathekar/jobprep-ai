@@ -9,6 +9,8 @@ export const STORAGE_KEYS = {
   APPLIED_SUGGESTIONS: "jobprep_applied_suggestion_ids",
   JOB_DESCRIPTION: "jobprep_jd",
   RESUME_META: "jobprep_resume_meta",
+  RESUME_ID: "jobprep_resume_id",
+  PARSED_RESUME: "jobprep_parsed_resume",
 } as const;
 
 export const CUSTOM_EVENTS = {

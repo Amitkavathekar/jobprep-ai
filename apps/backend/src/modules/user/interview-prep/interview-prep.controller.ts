@@ -26,7 +26,7 @@ export async function getInterviewPrepController(
       return;
     }
 
-    const details = await getUserSubscriptionAndUsage(userId);
+    let details = await getUserSubscriptionAndUsage(userId);
     if (
       details.isExpired ||
       !details.featurePermissions?.technicalQuestionBank ||
@@ -45,14 +45,49 @@ export async function getInterviewPrepController(
       return;
     }
 
-    const data = await getExistingInterviewPrep(userId);
+    const jobDescription =
+      typeof req.query.jobDescription === "string" ? req.query.jobDescription.trim() : undefined;
+    const jobResumeId =
+      typeof req.query.jobResumeId === "string" ? req.query.jobResumeId.trim() : undefined;
+
+    let data = await getExistingInterviewPrep(userId, jobDescription, jobResumeId);
+
+    if (!data) {
+      const limitCheck = await checkFeatureLimit(userId, "question_bank");
+      if (!limitCheck.allowed) {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          limitReached: true,
+          isExpired: limitCheck.isExpired,
+          feature: "question_bank",
+          message:
+            limitCheck.message ||
+            "Your Interview Prep limit has been reached. Upgrade your plan to continue.",
+          data: limitCheck.details,
+        });
+        return;
+      }
+
+      data = await generateInterviewPrep(userId, { jobDescription, jobResumeId });
+      if (data) {
+        try {
+          await incrementFeatureUsage(userId, "question_bank", {
+            role: data.jobTitle,
+            totalQuestions: data.totalQuestions,
+          });
+        } catch (usageErr) {
+          console.warn("Could not increment Interview Prep feature usage:", usageErr);
+        }
+        details = await getUserSubscriptionAndUsage(userId);
+      }
+    }
 
     if (!data) {
       res.status(HTTP_STATUS.NOT_FOUND).json({
         success: false,
         notGenerated: true,
         message:
-          "Interview preparation questions have not been generated yet. Please complete Step 2: Validate Data & Proceed to AI Analysis first.",
+          "No Job Description found yet. Please paste a Job Description in Job & Resume to generate tailored interview questions and answers.",
       });
       return;
     }
@@ -87,6 +122,33 @@ export async function regenerateInterviewPrepController(
       return;
     }
 
+    const jobDescription =
+      typeof (req.body?.jobDescription || req.body?.job_description) === "string"
+        ? (req.body.jobDescription || req.body.job_description).trim()
+        : undefined;
+    const jobResumeId =
+      typeof req.body?.jobResumeId === "string" ? req.body.jobResumeId.trim() : undefined;
+    const force = Boolean(req.body?.force);
+
+    if (!force && jobDescription) {
+      const existing = await getExistingInterviewPrep(userId, jobDescription, jobResumeId);
+      if (existing) {
+        const currentDetails = await getUserSubscriptionAndUsage(userId);
+        res.status(HTTP_STATUS.OK).json({
+          success: true,
+          message: "Interview preparation questions already match the job description.",
+          data: {
+            ...existing,
+            hasActiveSubscription: currentDetails.hasActiveSubscription,
+            subscription: currentDetails,
+            usage: currentDetails.usage,
+            remaining: currentDetails.usage?.questionBank?.remaining,
+          },
+        });
+        return;
+      }
+    }
+
     const limitCheck = await checkFeatureLimit(userId, "question_bank");
     if (!limitCheck.allowed) {
       res.status(HTTP_STATUS.FORBIDDEN).json({
@@ -102,12 +164,12 @@ export async function regenerateInterviewPrepController(
       return;
     }
 
-    const data = await generateInterviewPrep(userId);
+    const data = await generateInterviewPrep(userId, { jobDescription, jobResumeId });
 
     if (!data) {
       res.status(HTTP_STATUS.BAD_REQUEST).json({
         success: false,
-        message: "Failed to generate interview preparation questions. Ensure a valid JD is uploaded.",
+        message: "Failed to generate interview preparation questions. Ensure a valid JD is provided.",
       });
       return;
     }

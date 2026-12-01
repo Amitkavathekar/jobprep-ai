@@ -45,6 +45,7 @@ async function findOrCreateOAuthUser(data: {
       fullName: user.fullName,
       email: user.email,
       avatarUrl: user.avatarUrl,
+      profile_completed: Boolean(user.profile_completed),
       role: "user",
     },
   };
