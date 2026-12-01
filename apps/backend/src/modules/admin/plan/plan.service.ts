@@ -49,6 +49,27 @@ function deriveLegacyResourceLimit(
   return { mode: "limited", quota: Math.max(1, parsedQuota) };
 }
 
+function parseLimitFromFeatureStrings(
+  featureStrings: string[],
+  keywords: string[]
+): IResourceUsageLimit | undefined {
+  for (const line of featureStrings) {
+    if (keywords.some((kw) => line.includes(kw))) {
+      if (line.includes("disabled")) {
+        return { mode: "disabled", quota: 0 };
+      }
+      if (line.includes("unlimited")) {
+        return { mode: "unlimited", quota: 0 };
+      }
+      const match = line.match(/\d+/);
+      if (match) {
+        return { mode: "limited", quota: Math.max(1, parseInt(match[0], 10)) };
+      }
+    }
+  }
+  return undefined;
+}
+
 export function derivePlanConfiguration(p: any): {
   featurePermissions: IPlanFeaturePermissions;
   usageLimits: IPlanUsageLimits;
@@ -56,22 +77,33 @@ export function derivePlanConfiguration(p: any): {
   const planName = (p?.name || p?.membershipPlanNameId?.name || "").toLowerCase();
   const isProOrElite = planName.includes("pro") || planName.includes("elite");
 
-  const legacyMock = deriveLegacyResourceLimit(p?.mockLimit, p?.mockLimitText, 100, 10);
-  const legacyAts = deriveLegacyResourceLimit(p?.atsLimit, p?.atsLimitText, 200, 25);
-  const legacyAiAnalysis: IResourceUsageLimit = { ...legacyAts };
+  const featureStrings = Array.isArray(p?.features)
+    ? p.features.map((f: string) => String(f).toLowerCase())
+    : [];
+
+  const legacyMock =
+    parseLimitFromFeatureStrings(featureStrings, ["mock interview"]) ||
+    deriveLegacyResourceLimit(p?.mockLimit, p?.mockLimitText, 100, 10);
+  const legacyAts =
+    parseLimitFromFeatureStrings(featureStrings, ["ats analysis", "ats resume", "ats scan"]) ||
+    deriveLegacyResourceLimit(p?.atsLimit, p?.atsLimitText, 200, 25);
+  const legacyAiAnalysis: IResourceUsageLimit =
+    parseLimitFromFeatureStrings(featureStrings, ["ai analys"]) || { ...legacyAts };
   const legacyCredits: IResourceUsageLimit =
-    typeof p?.aiCredits === "number" && p.aiCredits === 0
+    parseLimitFromFeatureStrings(featureStrings, ["resume editor", "resume optimization"]) ||
+    (typeof p?.aiCredits === "number" && p.aiCredits === 0
       ? { mode: "disabled", quota: 0 }
       : typeof p?.aiCredits === "number" && p.aiCredits >= 500
       ? { mode: "unlimited", quota: 0 }
       : {
           mode: "limited",
           quota: Math.max(1, Number(p?.aiCredits) || 50),
-        };
-  const legacyQuestionBank: IResourceUsageLimit = {
-    mode: "unlimited",
-    quota: 0,
-  };
+        });
+  const legacyQuestionBank: IResourceUsageLimit =
+    parseLimitFromFeatureStrings(featureStrings, ["interview prep", "question bank", "question set"]) || {
+      mode: "unlimited",
+      quota: 0,
+    };
 
   const usageLimits: IPlanUsageLimits = {
     mockInterviews: normalizeResourceLimit(p?.usageLimits?.mockInterviews, legacyMock),
@@ -81,13 +113,9 @@ export function derivePlanConfiguration(p: any): {
     questionBank: normalizeResourceLimit(p?.usageLimits?.questionBank, legacyQuestionBank),
   };
 
-  const featureStrings = Array.isArray(p?.features)
-    ? p.features.map((f: string) => String(f).toLowerCase())
-    : [];
-
   const hasFeatureMatch = (keywords: string[], fallback: boolean) => {
     if (featureStrings.length === 0) return fallback;
-    return featureStrings.some((line: string) => keywords.some((kw) => line.includes(kw))) || fallback;
+    return featureStrings.some((line: string) => keywords.some((kw) => line.includes(kw)));
   };
 
   const rawPerms = p?.featurePermissions || {};
@@ -205,8 +233,8 @@ export const DEFAULT_DATABASE_PLANS = [
     name: "Pro",
     duration: "6 Months",
     durationMonths: 6,
-    badge: "🔥 MOST POPULAR",
-    popular: true,
+    badge: "",
+    popular: false,
     sellingPrice: 2299,
     originalPrice: 2999,
     mockLimitText: "Unlimited Mock Interviews",
@@ -230,8 +258,8 @@ export const DEFAULT_DATABASE_PLANS = [
     name: "Elite",
     duration: "1 Year",
     durationMonths: 12,
-    badge: "👑 BEST VALUE",
-    popular: false,
+    badge: "🔥 MOST POPULAR",
+    popular: true,
     sellingPrice: 3999,
     originalPrice: 5999,
     mockLimitText: "Unlimited + VIP Queue",
@@ -499,6 +527,18 @@ export async function updateAdminPlanService(id: string, data: AdminPlanInput) {
   if (data.originalPriceINR !== undefined) plan.originalPrice = Number(data.originalPriceINR);
   if (data.badge !== undefined) plan.badge = data.badge;
   if (data.popular !== undefined) plan.popular = Boolean(data.popular);
+  if (data.badge !== undefined || data.popular !== undefined) {
+    const nextBadge = (plan.badge || "").toUpperCase();
+    if (plan.popular || nextBadge.includes("POPULAR")) {
+      const popBadge = await BadgeModel.findOne({ badgeName: "Popular" });
+      plan.badgeId = popBadge ? popBadge._id : undefined;
+    } else if (nextBadge.includes("BEST VALUE")) {
+      const bvBadge = await BadgeModel.findOne({ badgeName: "Best Value" });
+      plan.badgeId = bvBadge ? bvBadge._id : undefined;
+    } else {
+      plan.badgeId = undefined;
+    }
+  }
   if (Array.isArray(data.features)) plan.features = data.features;
 
   if (data.featurePermissions !== undefined || data.usageLimits !== undefined) {

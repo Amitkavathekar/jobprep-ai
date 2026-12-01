@@ -18,6 +18,7 @@ export const getSupportTickets = async (
   try {
     const formatted = await getSupportTicketsService();
 
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Support tickets fetched from MongoDB",
@@ -40,6 +41,7 @@ export const getUserSupportTickets = async (
 
     const formatted = await getUserSupportTicketsService(userId, userEmail);
 
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.status(HTTP_STATUS.OK).json({
       success: true,
       data: formatted,

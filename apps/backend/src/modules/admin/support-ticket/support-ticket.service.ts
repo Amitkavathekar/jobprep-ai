@@ -1,5 +1,6 @@
 import { SupportTicketModel } from "./support-ticket.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
+import { dispatchAdminTicketResponseAlert } from "../notification-setting/notification-dispatcher.service";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -22,9 +23,9 @@ function formatSupportTicket(t: any) {
     id: t.supportTicketId || (t._id ? t._id.toString() : ""),
     _id: t._id,
     supportTicketId: t.supportTicketId,
-    category: t.category,
-    subject: t.subject,
-    description: t.description,
+    category: t.category || "Technical Issue",
+    subject: t.subject || "Support Query",
+    description: t.description || "",
     priority: t.priority,
     status: t.status,
     createdAt: t.createdAt ? new Date(t.createdAt).toISOString() : new Date().toISOString(),
@@ -120,11 +121,13 @@ export async function updateTicketStatusService(
     return null;
   }
 
+  const previousStatus = ticket.status;
   if (data.status) ticket.status = data.status;
   if (data.priority) ticket.priority = data.priority;
 
   const trimmedMessage =
     typeof data.responseMessage === "string" ? data.responseMessage.trim() : "";
+  let hasNewResponse = false;
   if (trimmedMessage) {
     ticket.responses = ticket.responses || [];
     const lastMessage =
@@ -137,6 +140,7 @@ export async function updateTicketStatusService(
         message: trimmedMessage,
         createdAt: new Date(),
       });
+      hasNewResponse = true;
     }
   }
 
@@ -147,6 +151,24 @@ export async function updateTicketStatusService(
     `Ticket: ${ticket.supportTicketId}`,
     "User Action"
   );
+
+  const statusChanged = Boolean(data.status && data.status !== previousStatus);
+  if (hasNewResponse || statusChanged) {
+    try {
+      await dispatchAdminTicketResponseAlert({
+        ticketId: ticket.supportTicketId,
+        subject: ticket.subject,
+        status: ticket.status,
+        responseMessage:
+          trimmedMessage || `Your support ticket status has been updated to ${ticket.status}.`,
+        userId: ticket.userId,
+        userName: ticket.userName,
+        userEmail: ticket.userEmail,
+      });
+    } catch (notifErr) {
+      console.error("[SupportTicket] Failed to dispatch ticket response alert:", notifErr);
+    }
+  }
 
   return formatSupportTicket(ticket);
 }

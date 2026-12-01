@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { analyzeJdAndResume, getLatestAnalysis } from "./ai-analysis.service";
+import { analyzeJdAndResume, clearLatestAnalysis, getLatestAnalysis } from "./ai-analysis.service";
 import { generateInterviewPrep } from "../interview-prep/interview-prep.service";
 import { logUserActivity } from "../users/user-activity.service";
 import {
@@ -166,6 +166,32 @@ export async function getLatestAnalysisController(
     res.status(200).json({
       success: true,
       data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function clearLatestAnalysisController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to clear analysis state.",
+      });
+      return;
+    }
+
+    await clearLatestAnalysis(userId);
+
+    res.status(200).json({
+      success: true,
+      message: "Job description and resume state cleared successfully.",
     });
   } catch (error) {
     next(error);

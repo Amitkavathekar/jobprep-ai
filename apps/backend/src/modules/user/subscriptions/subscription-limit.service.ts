@@ -107,7 +107,9 @@ async function resolveSubscriptionContext(userId: string) {
   const now = new Date();
   const userPlanName = typeof user.plan === "string" ? user.plan.trim() : "";
   const isExplicitFreeOrNone =
-    userPlanName.toLowerCase() === "none" || userPlanName.toLowerCase() === "free";
+    !userPlanName ||
+    userPlanName.toLowerCase() === "none" ||
+    userPlanName.toLowerCase() === "free";
   const isSuspended = (user as any).status === "Suspended";
 
   // 1. Check if user's subscription has expired
@@ -255,25 +257,26 @@ export async function getUserSubscriptionAndUsage(userId: string): Promise<UserS
   } = await resolveSubscriptionContext(userId);
 
   // 4. Resolve dynamic permissions and usage limits from the database plan
+  // Free plan has NO usage/run limitations; frontend restricts Free users to 2 visible points + blur
   const freeConfig: {
     featurePermissions: IPlanFeaturePermissions;
     usageLimits: IPlanUsageLimits;
   } = {
     featurePermissions: {
       aiAnalysis: true,
-      resumeOptimization: false,
+      resumeOptimization: true,
       atsResumeAnalysis: true,
-      technicalQuestionBank: false,
+      technicalQuestionBank: true,
       aiMockInterviews: true,
-      detailedReports: false,
+      detailedReports: true,
       prioritySupport: false,
     },
     usageLimits: {
-      mockInterviews: { mode: "limited", quota: 1 },
-      atsScans: { mode: "limited", quota: 1 },
-      aiAnalyses: { mode: "limited", quota: 1 },
-      resumeOptimizations: { mode: "disabled", quota: 0 },
-      questionBank: { mode: "disabled", quota: 0 },
+      mockInterviews: { mode: "unlimited", quota: 0 },
+      atsScans: { mode: "unlimited", quota: 0 },
+      aiAnalyses: { mode: "unlimited", quota: 0 },
+      resumeOptimizations: { mode: "unlimited", quota: 0 },
+      questionBank: { mode: "unlimited", quota: 0 },
     },
   };
 

@@ -618,7 +618,7 @@ export async function getLatestAnalysis(userId?: string): Promise<AIAnalysisOutp
   if (!userId || !Types.ObjectId.isValid(userId)) {
     return null;
   }
-  const query = { user_id: new Types.ObjectId(userId) };
+  const query = { user_id: new Types.ObjectId(userId), is_cleared: { $ne: true } };
   const doc: any = await AiAnalysis.findOne(query)
     .sort({ created_at: -1 })
     .populate("match_level_id");
@@ -676,4 +676,14 @@ export async function getLatestAnalysis(userId?: string): Promise<AIAnalysisOutp
     jobDescription: doc.job_description || "",
     createdAt: doc.created_at?.toISOString() || new Date().toISOString(),
   };
+}
+
+export async function clearLatestAnalysis(userId?: string): Promise<void> {
+  if (!userId || !Types.ObjectId.isValid(userId)) {
+    return;
+  }
+  await AiAnalysis.updateMany(
+    { user_id: new Types.ObjectId(userId), is_cleared: { $ne: true } },
+    { $set: { is_cleared: true } }
+  );
 }

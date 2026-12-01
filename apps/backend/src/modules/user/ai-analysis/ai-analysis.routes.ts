@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   analyzeController,
+  clearLatestAnalysisController,
   getLatestAnalysisController,
 } from "./ai-analysis.controller";
 import { resumeUpload } from "../../../middlewares/upload.middleware";
@@ -16,5 +17,7 @@ router.post(
 );
 
 router.get("/latest", authenticate, getLatestAnalysisController);
+router.post("/clear", authenticate, clearLatestAnalysisController);
+router.delete("/latest", authenticate, clearLatestAnalysisController);
 
 export default router;
