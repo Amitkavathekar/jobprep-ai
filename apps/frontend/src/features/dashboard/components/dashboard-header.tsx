@@ -3,6 +3,7 @@ import { ArrowUpRight, ScanSearch, UserRound } from "lucide-react"
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
+import UserNotificationBell from "@/components/UserNotificationBell"
 import { AtsScannerModal } from "./ats-scanner-modal"
 import type { DashboardUser } from "../types"
 
@@ -18,7 +19,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
     hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
 
   return (
-    <header className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+    <header className="mt-2 mb-2 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex items-center gap-3 min-w-0">
         {user?.avatarUrl && (
           <img
@@ -45,6 +46,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <UserNotificationBell />
         <Button
           type="button"
           className="border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 cursor-pointer"

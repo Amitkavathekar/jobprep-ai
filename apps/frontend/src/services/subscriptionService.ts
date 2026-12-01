@@ -120,11 +120,30 @@ export async function consumeFeatureLimitApi(
   }
 }
 
-export function openUpgradeModal(message: string = "Your plan limit has been reached. Upgrade your plan to continue.") {
+export function showPlanToast(
+  message: string,
+  variant: "expired" | "limit" = "limit"
+) {
   if (typeof window !== "undefined") {
     window.dispatchEvent(
+      new CustomEvent("plan-limit-toast", {
+        detail: { message, variant },
+      })
+    );
+  }
+}
+
+export function openUpgradeModal(message?: string) {
+  if (typeof window !== "undefined") {
+    if (message) {
+      showPlanToast(
+        message,
+        message.toLowerCase().includes("expired") ? "expired" : "limit"
+      );
+    }
+    window.dispatchEvent(
       new CustomEvent("open-membership-modal", {
-        detail: { message },
+        detail: { message: message || null, showToast: Boolean(message) },
       })
     );
   }

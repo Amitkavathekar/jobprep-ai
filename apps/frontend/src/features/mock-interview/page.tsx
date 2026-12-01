@@ -498,16 +498,10 @@ export default function MockInterview({
         subInfo.featurePermissions?.aiMockInterviews === false ||
         mockUsage?.isDisabled)
   );
-  const remainingInterviews = mockUsage
-    ? isUnlimitedMock
-      ? "Unlimited"
-      : mockUsage.remaining
-    : "...";
   const isLimitReached = Boolean(mockUsage?.limitReached || isMockDisabled);
   const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
   const hasSpeechAccess = Boolean(
-    isSubActive &&
-      (subInfo ? subInfo.featurePermissions?.aiMockInterviews !== false : true)
+    subInfo ? !subInfo.isExpired && subInfo.featurePermissions?.aiMockInterviews !== false : true
   );
 
   const [phase, setPhase] = useState<"setup" | "interview" | "feedback">(
@@ -876,30 +870,17 @@ export default function MockInterview({
 
         if (!isLast) {
           const nextIdx = chatQIndex + 1;
+          setChatQIndex(nextIdx);
+          const nextQ = questionsToUse[nextIdx];
 
-          if (!isSubActive && nextIdx >= 2) {
-            const upgradeMsg: ChatMessage = {
-              id: `bot-upgrade-${Date.now() + 1}`,
-              sender: "bot",
-              text: `🔒 **FREE PRACTICE QUESTION LIMIT REACHED (2 / 2 QUESTIONS)**\n\nYou completed the 2 free practice questions for this ${questionsToUse.length}-Question Master Interview! Upgrade your subscription plan to unlock Question 3 through ${questionsToUse.length}, full AI audio evaluation, and verified reports.`,
-              time: nowTime,
-              upgradeCard: true,
-            };
-            setChatMessages((prev) => [...prev, evalMsg, upgradeMsg]);
-            openUpgradeModal("Your free practice question limit has been reached. Upgrade your plan to continue.");
-          } else {
-            setChatQIndex(nextIdx);
-            const nextQ = questionsToUse[nextIdx];
+          const nextQMsg: ChatMessage = {
+            id: `bot-auto-q-${Date.now() + 1}`,
+            sender: "bot",
+            text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
+            time: nowTime,
+          };
 
-            const nextQMsg: ChatMessage = {
-              id: `bot-auto-q-${Date.now() + 1}`,
-              sender: "bot",
-              text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
-              time: nowTime,
-            };
-
-            setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
-          }
+          setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
         } else {
           const completionMsg: ChatMessage = {
             id: `bot-complete-${Date.now() + 1}`,
@@ -1052,12 +1033,6 @@ export default function MockInterview({
   const handleNextChatQuestion = () => {
     const questionsToUse = activeQuestions;
     const nextIdx = chatQIndex + 1;
-
-    if (!isSubActive && nextIdx >= 2) {
-      openUpgradeModal("Your free question limit has been reached. Upgrade your plan to continue.");
-      onOpenUpgradeModal?.();
-      return;
-    }
 
     setChatQIndex(nextIdx);
     const nextQ = questionsToUse[nextIdx];
@@ -1307,39 +1282,6 @@ export default function MockInterview({
                 gap: 8,
               }}
             >
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: "4px 12px",
-                  borderRadius: 16,
-                  background: isUnlimitedMock
-                    ? "rgba(16, 185, 129, 0.18)"
-                    : isLimitReached
-                    ? "rgba(239, 68, 68, 0.2)"
-                    : "rgba(124, 58, 237, 0.18)",
-                  border: isUnlimitedMock
-                    ? "1px solid rgba(16, 185, 129, 0.4)"
-                    : isLimitReached
-                    ? "1px solid rgba(239, 68, 68, 0.4)"
-                    : "1px solid rgba(124, 58, 237, 0.35)",
-                  color: isUnlimitedMock ? "#34d399" : isLimitReached ? "#fca5a5" : "#c4b5fd",
-                  fontWeight: 700,
-                  fontFamily: "Outfit",
-                  cursor: isLimitReached ? "pointer" : "default",
-                }}
-                onClick={() => {
-                  if (isLimitReached) {
-                    openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
-                  }
-                }}
-                title={isLimitReached ? "Click to Upgrade Plan" : undefined}
-              >
-                {isUnlimitedMock
-                  ? `🎯 Plan: ${currentPlanName} · Mock Interviews: Unlimited`
-                  : isLimitReached
-                  ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
-                  : `🎯 Plan: ${currentPlanName} · Remaining: ${remainingInterviews} Interviews`}
-              </span>
               <span
                 style={{
                   fontSize: 11,
@@ -2217,7 +2159,7 @@ export default function MockInterview({
 
   // PHASE 2: LIVE INTERVIEW SESSION
   if (phase === "interview") {
-    if ((!isSubActive && currentQIndex >= 2) || isLimitReached) {
+    if (isLimitReached) {
       return (
         <div
           className="fade-in page-container"

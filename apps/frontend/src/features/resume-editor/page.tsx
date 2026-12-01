@@ -351,22 +351,6 @@ export default function ResumeEditor({
           setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
         }
       });
-      try {
-        const raw = localStorage.getItem("user");
-        if (raw) {
-          const u = JSON.parse(raw);
-          const isPaid = Boolean(
-            u?.hasActiveSubscription === true ||
-            u?.isSubscribed === true ||
-            (typeof u?.plan === "string" &&
-              u.plan.trim() !== "" &&
-              u.plan.toLowerCase() !== "none" &&
-              u.plan.toLowerCase() !== "free" &&
-              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
-          );
-          setHasSubscription((prev) => prev || isPaid);
-        }
-      } catch { }
     };
     handleSubUpdated();
     window.addEventListener("subscription-updated", handleSubUpdated);
@@ -632,7 +616,6 @@ export default function ResumeEditor({
   };
 
   const optUsage = subInfo?.usage?.resumeOptimizations;
-  const isUnlimitedOpt = Boolean(optUsage?.isUnlimited);
   const isOptDisabled = Boolean(
     subInfo &&
       (subInfo.isExpired ||
@@ -641,11 +624,6 @@ export default function ResumeEditor({
   );
   const isOptLimitReached = Boolean(optUsage?.limitReached || isOptDisabled);
   const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
-  const remainingOptimizations = optUsage
-    ? isUnlimitedOpt
-      ? "Unlimited"
-      : optUsage.remaining
-    : "...";
 
   const updateStatus = async (id: number, status: Status) => {
     if (status === "accepted") {
@@ -954,37 +932,6 @@ export default function ResumeEditor({
     );
   }
 
-  if (isOptDisabled) {
-    return (
-      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
-        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
-          <div className="mb-3 text-4xl">🔒</div>
-          <h2 className="text-xl font-extrabold text-white">
-            {subInfo?.isExpired ? "Subscription Expired" : "Resume Editor Locked"}
-          </h2>
-          <p className="mt-2 text-sm text-slate-300">
-            {subInfo?.isExpired
-              ? "Your membership plan has expired. Upgrade or renew your plan to continue using Resume Editor Optimizations."
-              : "Resume Editor Optimization is not enabled on your current membership plan. Upgrade your plan to unlock access."}
-          </p>
-          <button
-            type="button"
-            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
-            onClick={() =>
-              openUpgradeModal(
-                subInfo?.isExpired
-                  ? "Your subscription has expired. Upgrade your plan to continue."
-                  : "Resume Editor is not enabled on your current plan. Upgrade your plan to unlock access."
-              )
-            }
-          >
-            ⚡ Upgrade Plan →
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
       className="fade-in page-container"
@@ -1019,41 +966,6 @@ export default function ResumeEditor({
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          {subInfo && (
-            <span
-              style={{
-                fontSize: 11,
-                padding: "5px 14px",
-                borderRadius: 16,
-                background: isUnlimitedOpt
-                  ? "rgba(16, 185, 129, 0.18)"
-                  : isOptLimitReached
-                  ? "rgba(239, 68, 68, 0.2)"
-                  : "rgba(124, 58, 237, 0.18)",
-                border: isUnlimitedOpt
-                  ? "1px solid rgba(16, 185, 129, 0.4)"
-                  : isOptLimitReached
-                  ? "1px solid rgba(239, 68, 68, 0.4)"
-                  : "1px solid rgba(124, 58, 237, 0.35)",
-                color: isUnlimitedOpt ? "#34d399" : isOptLimitReached ? "#fca5a5" : "#c4b5fd",
-                fontWeight: 700,
-                fontFamily: "Outfit",
-                cursor: isOptLimitReached ? "pointer" : "default",
-              }}
-              onClick={() => {
-                if (isOptLimitReached) {
-                  openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
-                }
-              }}
-              title={isOptLimitReached ? "Click to Upgrade Plan" : undefined}
-            >
-              {isUnlimitedOpt
-                ? `✨ Plan: ${currentPlanName} · Optimizations: Unlimited`
-                : isOptLimitReached
-                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
-                : `✨ Plan: ${currentPlanName} · Remaining: ${remainingOptimizations} Optimizations`}
-            </span>
-          )}
           <button
             className="btn-primary"
             style={{ padding: "9px 18px", fontSize: 13 }}
@@ -1440,7 +1352,11 @@ export default function ResumeEditor({
                 }}
               >
                 <span style={{ fontSize: 12, color: "#fecaca", fontWeight: 600 }}>
-                  ⚠️ Your {currentPlanName} Resume Editor optimization limit ({optUsage?.limit ?? 0}) has been reached.
+                  {subInfo?.isExpired
+                    ? "⚠️ Your subscription has expired. Upgrade to apply optimizations."
+                    : isOptDisabled
+                    ? `⚠️ Resume Editor AI optimizations are locked on the ${currentPlanName} plan.`
+                    : `⚠️ Your ${currentPlanName} Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached.`}
                 </span>
                 <button
                   type="button"
@@ -1475,9 +1391,8 @@ export default function ResumeEditor({
                     Analyzing resume preview for tailored grammar, skills, and impact suggestions...
                   </p>
                 </div>
-              ) : (
-                suggestions.map((s, idx) => {
-                  const isLocked = !hasSubscription && idx >= 2;
+              ) : (() => {
+                const renderSuggestionCard = (s: Suggestion, isLocked: boolean) => {
                   const statusStyle =
                     s.status === "accepted"
                       ? {
@@ -1493,238 +1408,252 @@ export default function ResumeEditor({
                         : {};
 
                   return (
-                    <LockedBlurOverlay
+                    <div
                       key={s.id}
-                      isLocked={isLocked}
-                      onOpenUpgradeModal={onOpenUpgradeModal}
-                      customText="to unlock suggestion"
+                      className="glass"
+                      style={{
+                        padding: "20px 22px",
+                        transition: "all 0.2s",
+                        ...statusStyle,
+                      }}
                     >
                       <div
-                        className="glass"
                         style={{
-                          padding: "20px 22px",
-                          transition: "all 0.2s",
-                          ...statusStyle,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginBottom: 14,
+                          gap: 8,
+                          flexWrap: "wrap",
                         }}
                       >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            marginBottom: 14,
-                            gap: 8,
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <span className="tag tag-purple" style={{ padding: "4px 10px", fontSize: 11 }}>
-                              {s.section}
-                            </span>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <span className="tag tag-purple" style={{ padding: "4px 10px", fontSize: 11 }}>
+                            {s.section}
+                          </span>
+                          <span
+                            className={`tag ${s.impact === "high"
+                              ? "tag-green"
+                              : s.impact === "medium"
+                                ? "tag-amber"
+                                : "tag-cyan"
+                              }`}
+                            style={{ padding: "4px 10px", fontSize: 11 }}
+                          >
+                            {s.impact} impact
+                          </span>
+                          <span className="tag tag-cyan" style={{ padding: "4px 10px", fontSize: 11 }}>
+                            {s.type}
+                          </span>
+                        </div>
+                        {!isLocked && s.status !== "pending" && (
+                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                             <span
-                              className={`tag ${s.impact === "high"
-                                ? "tag-green"
-                                : s.impact === "medium"
-                                  ? "tag-amber"
-                                  : "tag-cyan"
-                                }`}
+                              className={`tag ${s.status === "accepted" ? "tag-green" : "tag-red"}`}
                               style={{ padding: "4px 10px", fontSize: 11 }}
                             >
-                              {s.impact} impact
+                              {s.status === "accepted"
+                                ? "✓ Applied to Resume"
+                                : "✗ Rejected"}
                             </span>
-                            <span className="tag tag-cyan" style={{ padding: "4px 10px", fontSize: 11 }}>
-                              {s.type}
-                            </span>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{
+                                padding: "3px 8px",
+                                fontSize: 11,
+                                borderColor: "rgba(239, 68, 68, 0.4)",
+                                color: "#fca5a5",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                              onClick={() => updateStatus(s.id, "pending")}
+                              title="Undo and revert this suggestion"
+                            >
+                              ↩ Undo
+                            </button>
                           </div>
-                          {s.status !== "pending" && (
-                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                              <span
-                                className={`tag ${s.status === "accepted" ? "tag-green" : "tag-red"}`}
-                                style={{ padding: "4px 10px", fontSize: 11 }}
+                        )}
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: 10,
+                            background: "rgba(239,68,68,0.08)",
+                            border: "1px solid rgba(239,68,68,0.15)",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: "rgba(239,68,68,0.8)",
+                              fontFamily: "JetBrains Mono",
+                              marginBottom: 6,
+                              fontWeight: 700,
+                            }}
+                          >
+                            BEFORE (CURRENT RESUME TEXT)
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              color: "rgba(226,232,240,0.75)",
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            {s.original}
+                          </div>
+                        </div>
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: 10,
+                            background: "rgba(16,185,129,0.08)",
+                            border: "1px solid rgba(16,185,129,0.2)",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: "rgba(16,185,129,0.85)",
+                              fontFamily: "JetBrains Mono",
+                              marginBottom: 6,
+                              fontWeight: 700,
+                            }}
+                          >
+                            AI SUGGESTION (ENHANCED &amp; QUANTIFIED)
+                          </div>
+                          {!isLocked && editing === s.id ? (
+                            <textarea
+                              className="glass-textarea"
+                              value={editText}
+                              onChange={(e) => setEditText(e.target.value)}
+                              rows={3}
+                              style={{
+                                fontSize: 13,
+                                background: "rgba(255,255,255,0.04)",
+                                border: "1px solid rgba(124,58,237,0.4)",
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                fontSize: 13,
+                                color: "rgba(226,232,240,0.9)",
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              {s.suggested}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {!isLocked && s.status === "pending" && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {editing === s.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                style={{ padding: "7px 16px", fontSize: 13 }}
+                                onClick={() => saveEdit(s.id)}
                               >
-                                {s.status === "accepted"
-                                  ? "✓ Applied to Resume"
-                                  : "✗ Rejected"}
-                              </span>
+                                Save Edit &amp; Apply
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                style={{ padding: "7px 16px", fontSize: 13 }}
+                                onClick={() => setEditing(null)}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                disabled={applyingId === s.id}
+                                style={{
+                                  padding: "7px 16px",
+                                  fontSize: 13,
+                                  background: isOptLimitReached
+                                    ? "rgba(239, 68, 68, 0.2)"
+                                    : "linear-gradient(135deg, #10b981, #059669)",
+                                  border: isOptLimitReached ? "1px solid rgba(239,68,68,0.4)" : undefined,
+                                  color: isOptLimitReached ? "#fca5a5" : undefined,
+                                }}
+                                onClick={() => updateStatus(s.id, "accepted")}
+                              >
+                                {applyingId === s.id
+                                  ? "Applying..."
+                                  : isOptLimitReached
+                                  ? "🔒 Limit Reached"
+                                  : "✓ Apply"}
+                              </button>
                               <button
                                 type="button"
                                 className="btn-ghost"
                                 style={{
-                                  padding: "3px 8px",
-                                  fontSize: 11,
-                                  borderColor: "rgba(239, 68, 68, 0.4)",
+                                  padding: "7px 16px",
+                                  fontSize: 13,
+                                  borderColor: "rgba(239,68,68,0.4)",
                                   color: "#fca5a5",
-                                  fontWeight: 600,
-                                  cursor: "pointer",
                                 }}
-                                onClick={() => updateStatus(s.id, "pending")}
-                                title="Undo and revert this suggestion"
+                                onClick={() => updateStatus(s.id, "rejected")}
                               >
-                                ↩ Undo
+                                ✗ Reject
                               </button>
-                            </div>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                style={{ padding: "7px 16px", fontSize: 13 }}
+                                onClick={() => startEdit(s)}
+                              >
+                                ✎ Edit
+                              </button>
+                            </>
                           )}
                         </div>
-
-                        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
-                          <div
-                            style={{
-                              padding: "12px 14px",
-                              borderRadius: 10,
-                              background: "rgba(239,68,68,0.08)",
-                              border: "1px solid rgba(239,68,68,0.15)",
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: "rgba(239,68,68,0.8)",
-                                fontFamily: "JetBrains Mono",
-                                marginBottom: 6,
-                                fontWeight: 700,
-                              }}
-                            >
-                              BEFORE (CURRENT RESUME TEXT)
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 13,
-                                color: "rgba(226,232,240,0.75)",
-                                lineHeight: 1.5,
-                              }}
-                            >
-                              {s.original}
-                            </div>
-                          </div>
-                          <div
-                            style={{
-                              padding: "12px 14px",
-                              borderRadius: 10,
-                              background: "rgba(16,185,129,0.08)",
-                              border: "1px solid rgba(16,185,129,0.2)",
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: "rgba(16,185,129,0.85)",
-                                fontFamily: "JetBrains Mono",
-                                marginBottom: 6,
-                                fontWeight: 700,
-                              }}
-                            >
-                              AI SUGGESTION (ENHANCED &amp; QUANTIFIED)
-                            </div>
-                            {editing === s.id ? (
-                              <textarea
-                                className="glass-textarea"
-                                value={editText}
-                                onChange={(e) => setEditText(e.target.value)}
-                                rows={3}
-                                style={{
-                                  fontSize: 13,
-                                  background: "rgba(255,255,255,0.04)",
-                                  border: "1px solid rgba(124,58,237,0.4)",
-                                }}
-                              />
-                            ) : (
-                              <div
-                                style={{
-                                  fontSize: 13,
-                                  color: "rgba(226,232,240,0.9)",
-                                  lineHeight: 1.5,
-                                }}
-                              >
-                                {s.suggested}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {!isLocked && s.status === "pending" && (
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            {editing === s.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-primary"
-                                  style={{ padding: "7px 16px", fontSize: 13 }}
-                                  onClick={() => saveEdit(s.id)}
-                                >
-                                  Save Edit &amp; Apply
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  style={{ padding: "7px 16px", fontSize: 13 }}
-                                  onClick={() => setEditing(null)}
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-primary"
-                                  disabled={applyingId === s.id}
-                                  style={{
-                                    padding: "7px 16px",
-                                    fontSize: 13,
-                                    background: isOptLimitReached
-                                      ? "rgba(239, 68, 68, 0.2)"
-                                      : "linear-gradient(135deg, #10b981, #059669)",
-                                    border: isOptLimitReached ? "1px solid rgba(239,68,68,0.4)" : undefined,
-                                    color: isOptLimitReached ? "#fca5a5" : undefined,
-                                  }}
-                                  onClick={() => updateStatus(s.id, "accepted")}
-                                >
-                                  {applyingId === s.id
-                                    ? "Applying..."
-                                    : isOptLimitReached
-                                    ? "🔒 Limit Reached"
-                                    : "✓ Apply"}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  style={{
-                                    padding: "7px 16px",
-                                    fontSize: 13,
-                                    borderColor: "rgba(239,68,68,0.4)",
-                                    color: "#fca5a5",
-                                  }}
-                                  onClick={() => updateStatus(s.id, "rejected")}
-                                >
-                                  ✗ Reject
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  style={{ padding: "7px 16px", fontSize: 13 }}
-                                  onClick={() => startEdit(s)}
-                                >
-                                  ✎ Edit
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                        {!isLocked && s.status !== "pending" && (
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{ padding: "6px 14px", fontSize: 12 }}
-                            onClick={() => updateStatus(s.id, "pending")}
-                          >
-                            Undo
-                          </button>
-                        )}
-                      </div>
-                    </LockedBlurOverlay>
+                      )}
+                      {!isLocked && s.status !== "pending" && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ padding: "6px 14px", fontSize: 12 }}
+                          onClick={() => updateStatus(s.id, "pending")}
+                        >
+                          Undo
+                        </button>
+                      )}
+                    </div>
                   );
-                })
-              )}
+                };
+
+                const visibleSuggestions = hasSubscription ? suggestions : suggestions.slice(0, 2);
+                const lockedSuggestions = !hasSubscription ? suggestions.slice(2) : [];
+
+                return (
+                  <>
+                    {visibleSuggestions.map((s) => renderSuggestionCard(s, false))}
+                    {lockedSuggestions.length > 0 && (
+                      <LockedBlurOverlay
+                        isLocked
+                        onOpenUpgradeModal={onOpenUpgradeModal}
+                        customText="to unlock remaining suggestions"
+                      >
+                        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                          {lockedSuggestions.map((s) => renderSuggestionCard(s, true))}
+                        </div>
+                      </LockedBlurOverlay>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 

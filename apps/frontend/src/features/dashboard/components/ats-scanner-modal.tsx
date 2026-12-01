@@ -63,7 +63,6 @@ export function AtsScannerModal({
   }, [open])
 
   const atsUsage = subInfo?.usage?.atsScans
-  const isUnlimitedAts = Boolean(atsUsage?.isUnlimited)
   const isAtsDisabled = Boolean(
     subInfo &&
       (subInfo.isExpired ||
@@ -151,17 +150,10 @@ export function AtsScannerModal({
 
       if (response.status === 403 || (result as any).limitReached) {
         onOpenChange(false)
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("open-membership-modal", {
-              detail: {
-                message:
-                  result.message ||
-                  "Your plan limit has been reached. Upgrade your plan to continue.",
-              },
-            })
-          )
-        }
+        openUpgradeModal(
+          result.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue."
+        )
         return
       }
 
@@ -230,15 +222,6 @@ export function AtsScannerModal({
               </div>
               <Dialog.Description className="mt-1 text-xs leading-5 text-slate-400">
                 Upload a resume to analyze it against your target job role.
-                {subInfo && (
-                  <span className="ml-2 font-semibold text-violet-300">
-                    {isUnlimitedAts
-                      ? `(Plan: ${subInfo.plan.name} · Unlimited)`
-                      : isLimitReached
-                      ? `(Limit Reached · 0 remaining)`
-                      : `(Plan: ${subInfo.plan.name} · ${atsUsage?.remaining ?? 0} scans left)`}
-                  </span>
-                )}
               </Dialog.Description>
             </div>
             <Dialog.Close

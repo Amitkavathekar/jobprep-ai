@@ -36,9 +36,28 @@ export default function SupportTicketsScreen() {
     }
   };
 
+  const replaceTicketInList = (
+    list: SupportTicket[],
+    updated: SupportTicket,
+    target?: SupportTicket
+  ) =>
+    list.map((t) =>
+      t.id === updated.id ||
+      (target && t.id === target.id) ||
+      (updated.supportTicketId && t.supportTicketId === updated.supportTicketId) ||
+      (target?.supportTicketId && t.supportTicketId === target.supportTicketId)
+        ? updated
+        : t
+    );
+
   useEffect(() => {
     reloadTickets(true);
-    const handleUpdate = () => {
+    const handleUpdate = (event: Event) => {
+      const updatedTicket = (event as CustomEvent<SupportTicket | undefined>).detail;
+      if (updatedTicket && updatedTicket.id) {
+        setTickets((prev) => replaceTicketInList(prev, updatedTicket));
+        return;
+      }
       reloadTickets(false);
     };
     window.addEventListener("support_tickets_updated", handleUpdate);
@@ -58,7 +77,7 @@ export default function SupportTicketsScreen() {
         "Resolved",
         ticket.adminResponse || "Marked as resolved by Admin."
       );
-      setTickets((prev) => prev.map((t) => (t.id === ticket.id ? updated : t)));
+      setTickets((prev) => replaceTicketInList(prev, updated, ticket));
       showToast(`Ticket ${ticket.id} marked as Resolved!`);
     } catch (err) {
       console.error("Failed to resolve support ticket:", err);
@@ -83,7 +102,7 @@ export default function SupportTicketsScreen() {
         modalStatus,
         replyText.trim() || undefined
       );
-      setTickets((prev) => prev.map((t) => (t.id === selectedTicket.id ? updated : t)));
+      setTickets((prev) => replaceTicketInList(prev, updated, selectedTicket));
       showToast(`Ticket ${selectedTicket.id} updated successfully!`);
       setSelectedTicket(null);
     } catch (err) {

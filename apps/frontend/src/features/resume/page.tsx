@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent } from "react"
 import { useRouter } from "next/navigation"
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Info,
   Loader2,
   RotateCcw,
+  Trash2,
   Upload,
 } from "lucide-react"
 import api from "@/lib/axios"
@@ -18,6 +19,12 @@ import {
   openUpgradeModal,
   UserSubscriptionInfo,
 } from "@/services/subscriptionService"
+import {
+  clearJobPrepWorkflowStorage,
+  getIsAnalysisUnlocked,
+  getStoredUserId,
+  subscribeToUnlockedState,
+} from "@/utils/user"
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = [".pdf", ".docx", ".txt"]
@@ -33,30 +40,25 @@ function formatFileSize(size: number) {
     : `${Math.max(1, Math.round(size / 1024))} KB`
 }
 
-function getStoredUserId(): string {
-  if (typeof window === "undefined") return ""
-  try {
-    const raw = localStorage.getItem("user")
-    if (!raw) return ""
-    const parsed = JSON.parse(raw)
-    return parsed?.id || parsed?._id || ""
-  } catch {
-    return ""
-  }
-}
-
 export default function ResumePage() {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const clearedRef = useRef(false)
   const [jobDescription, setJobDescription] = useState("")
   const [resumeFile, setResumeFile] = useState<ResumeFile | null>(null)
   const [uploadedRawFile, setUploadedRawFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState("")
   const [analysisError, setAnalysisError] = useState("")
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [userId, setUserId] = useState("")
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+  const isAnalysisUnlocked = useSyncExternalStore(
+    subscribeToUnlockedState,
+    getIsAnalysisUnlocked,
+    () => false
+  )
 
   useEffect(() => {
     const syncSub = () => {
@@ -115,6 +117,7 @@ export default function ResumePage() {
         fetch(cachedData)
           .then((res) => res.blob())
           .then((blob) => {
+            if (clearedRef.current) return
             const reconstructed = new File([blob], cachedName, {
               type: cachedType || blob.type || "application/pdf",
             })
@@ -143,6 +146,7 @@ export default function ResumePage() {
       if (token) {
         api.get("/ai-analysis/latest")
           .then((res) => {
+            if (clearedRef.current) return
             if (res.data?.success && res.data?.data) {
               const d = res.data.data
               if (!savedJd && d.jobDescription) {
@@ -159,7 +163,6 @@ export default function ResumePage() {
   }, [])
 
   const aiUsage = subInfo?.usage?.aiAnalyses
-  const isUnlimitedAi = Boolean(aiUsage?.isUnlimited)
   const isAiDisabled = Boolean(
     subInfo &&
       (subInfo.isExpired ||
@@ -168,17 +171,46 @@ export default function ResumePage() {
   )
   const isAiLimitReached = Boolean(aiUsage?.limitReached || isAiDisabled)
   const currentPlanName = subInfo?.plan?.name || "Free"
-  const remainingAiAnalyses = aiUsage
-    ? isUnlimitedAi
-      ? "Unlimited"
-      : aiUsage.remaining
-    : "..."
 
   const isJobDescriptionValid = jobDescription.trim().length >= 10
   const canContinue =
     isJobDescriptionValid &&
     (uploadedRawFile !== null || resumeFile !== null) &&
-    !isAnalyzing
+    !isAnalyzing &&
+    !isClearing
+  const hasAnythingToClear =
+    jobDescription.length > 0 ||
+    resumeFile !== null ||
+    uploadedRawFile !== null ||
+    isAnalysisUnlocked
+
+  const handleClear = async () => {
+    if (!hasAnythingToClear || isAnalyzing || isClearing) return
+    clearedRef.current = true
+    setIsClearing(true)
+    setJobDescription("")
+    setResumeFile(null)
+    setUploadedRawFile(null)
+    setFileError("")
+    setAnalysisError("")
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
+
+    const uid = userId || getStoredUserId()
+    clearJobPrepWorkflowStorage(uid)
+
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+      if (token) {
+        await api.post("/ai-analysis/clear")
+      }
+    } catch (err) {
+      console.warn("Could not clear backend analysis state:", err)
+    } finally {
+      setIsClearing(false)
+    }
+  }
 
   const handleJobDescriptionChange = (val: string) => {
     setJobDescription(val)
@@ -329,6 +361,13 @@ export default function ResumePage() {
           localStorage.getItem("jobprep_latest_analysis")
 
         if (existingStored) {
+          if (uid) {
+            localStorage.setItem(`jobprep_analysis_unlocked_${uid}`, "true")
+          }
+          localStorage.setItem("jobprep_analysis_unlocked", "true")
+          window.dispatchEvent(new Event("jobprep_unlocked"))
+          window.dispatchEvent(new Event("storage"))
+
           if (subInfo?.featurePermissions?.technicalQuestionBank && !subInfo?.usage?.questionBank?.limitReached) {
             try {
               await api.post("/interview-prep/generate")
@@ -380,29 +419,24 @@ export default function ResumePage() {
             Paste the target job description and upload your resume to unlock Step 2 AI analysis.
           </p>
         </div>
-        {subInfo && (
-          <button
-            type="button"
-            onClick={() => {
-              if (isAiLimitReached) {
-                openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.")
-              }
-            }}
-            className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
-              isUnlimitedAi
-                ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-                : isAiLimitReached
-                ? "cursor-pointer border border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
-                : "border border-violet-400/35 bg-violet-500/15 text-violet-200"
-            }`}
-          >
-            {isUnlimitedAi
-              ? `⚡ Plan: ${currentPlanName} · AI Analyses: Unlimited`
-              : isAiLimitReached
-              ? `⚠️ Plan Limit Reached (0 remaining) · Upgrade Now`
-              : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAiAnalyses} AI Analyses`}
-          </button>
-        )}
+
+        <button
+          type="button"
+          onClick={handleClear}
+          disabled={!hasAnythingToClear || isAnalyzing || isClearing}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+            hasAnythingToClear && !isAnalyzing && !isClearing
+              ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/20"
+              : "cursor-not-allowed border-white/10 bg-white/[0.04] text-slate-500 opacity-60"
+          }`}
+        >
+          {isClearing ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="size-3.5" />
+          )}
+          Clear Job &amp; Resume
+        </button>
       </header>
 
       <input

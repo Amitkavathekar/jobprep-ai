@@ -143,8 +143,65 @@ export function subscribeToUnlockedState(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   window.addEventListener("storage", onChange);
   window.addEventListener(CUSTOM_EVENTS.JOBPREP_UNLOCKED, onChange);
+  window.addEventListener("jobprep_step_changed", onChange);
   return () => {
     window.removeEventListener("storage", onChange);
     window.removeEventListener(CUSTOM_EVENTS.JOBPREP_UNLOCKED, onChange);
+    window.removeEventListener("jobprep_step_changed", onChange);
   };
+}
+
+const WORKFLOW_LOCAL_KEYS = [
+  STORAGE_KEYS.JOB_DESCRIPTION,
+  STORAGE_KEYS.RESUME_META,
+  STORAGE_KEYS.LATEST_ANALYSIS,
+  STORAGE_KEYS.ANALYSIS_UNLOCKED,
+  STORAGE_KEYS.APPLIED_SUGGESTIONS,
+  "jobprep_applied_analysis_id",
+  "jobprep_analysis_preview_sections",
+  "jobprep_final_analysis_id",
+  "jobprep_final_resume_sections",
+  "jobprep_final_resume_text",
+  "jobprep_final_resume_updated_at",
+  "jobprep_editor_suggestion_statuses",
+  "jobprep_latest_ats_result",
+  "jobprep_uploaded_resume_name",
+  "jobprep_active_step",
+] as const;
+
+const WORKFLOW_SESSION_KEYS = [
+  "jobprep_uploaded_resume_data",
+  "jobprep_uploaded_resume_name",
+  "jobprep_uploaded_resume_type",
+] as const;
+
+/**
+ * Clears all Job & Resume workflow state from browser storage and locks gated routes.
+ */
+export function clearJobPrepWorkflowStorage(explicitUserId?: string): void {
+  if (typeof window === "undefined") return;
+  const uid = explicitUserId || getStoredUserId();
+
+  try {
+    for (const key of WORKFLOW_LOCAL_KEYS) {
+      localStorage.removeItem(key);
+      if (uid) localStorage.removeItem(`${key}_${uid}`);
+    }
+    localStorage.removeItem("jobprep_needs_ats_scan");
+  } catch (err) {
+    console.warn("Could not clear workflow localStorage:", err);
+  }
+
+  try {
+    for (const key of WORKFLOW_SESSION_KEYS) {
+      sessionStorage.removeItem(key);
+      if (uid) sessionStorage.removeItem(`${key}_${uid}`);
+    }
+  } catch (err) {
+    console.warn("Could not clear workflow sessionStorage:", err);
+  }
+
+  window.dispatchEvent(new Event(CUSTOM_EVENTS.JOBPREP_UNLOCKED));
+  window.dispatchEvent(new Event("jobprep_step_changed"));
+  window.dispatchEvent(new Event("storage"));
 }

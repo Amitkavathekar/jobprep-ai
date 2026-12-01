@@ -709,7 +709,7 @@ export default function ReportsPage() {
                   <div
                     key={item.id}
                     className={`grid grid-cols-[minmax(190px,1fr)_110px_100px_145px_80px_90px] items-center gap-3 px-5 py-4 transition hover:bg-white/[0.035] ${
-                      index < interviewHistory.length - 1 ? "border-b border-white/[0.04]" : ""
+                      index < filteredInterviews.length - 1 ? "border-b border-white/[0.04]" : ""
                     }`}
                   >
                     <div>

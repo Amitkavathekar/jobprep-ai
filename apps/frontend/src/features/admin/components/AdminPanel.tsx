@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
@@ -19,6 +18,7 @@ import { fetchDashboardStatsApi, DashboardStats } from "@/services/dashboardServ
 import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
 import EmptyState from "./EmptyState";
+import KpiDrilldownModal, { KpiModalType } from "./KpiDrilldownModal";
 
 export interface AdminPanelProps {
   onLogout?: () => void;
@@ -28,7 +28,6 @@ export interface AdminPanelProps {
 type TimeframeOption = "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom";
 
 export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard" }: AdminPanelProps) {
-  const router = useRouter();
   const [activeAdminScreen, setActiveAdminScreen] = useState<AdminScreen>(initialScreen);
 
   // Dynamic default dates: last 30 days up to today
@@ -48,8 +47,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   // KPI Modal State for Drill-Down
   const [activeKpiModal, setActiveKpiModal] = useState<{
-    type: "total" | "active" | "unsubscribed" | "interviews";
+    type: KpiModalType;
     title: string;
+    icon: string;
   } | null>(null);
 
   // Core Data States - 100% real data from database, no dummy fallbacks
@@ -249,17 +249,17 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   );
 
   // Drilldown items for modal
-  const getDrilldownUsers = () => {
+  const drilldownUsers = useMemo(() => {
     if (!activeKpiModal) return [];
     if (activeKpiModal.type === "total") return dashboardFilteredUsers;
     if (activeKpiModal.type === "active")
-      return dashboardFilteredUsers.filter((u) => u.plan !== "None" && u.status === "Active");
+      return dashboardFilteredUsers.filter((u) => Boolean(u.plan && u.plan !== "None" && u.status === "Active"));
     if (activeKpiModal.type === "unsubscribed")
-      return dashboardFilteredUsers.filter((u) => u.plan === "None" || u.status === "Expired");
+      return dashboardFilteredUsers.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
     if (activeKpiModal.type === "interviews")
       return dashboardFilteredUsers.filter((u) => (u.mockCount || 0) > 0);
     return dashboardFilteredUsers;
-  };
+  }, [activeKpiModal, dashboardFilteredUsers]);
 
   const promptSuspendUser = async (user: AdminUser) => {
     try {
@@ -288,12 +288,16 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     }
   };
 
+  const openKpiModal = (type: KpiModalType, title: string, icon: string) => {
+    setActiveKpiModal({ type, title, icon });
+  };
+
   // Helper for Plan badge color
   const getPlanTextColor = (plan: string) => {
     const p = plan.toLowerCase();
     if (p === "pro") return "#f472b6";
-    if (p === "basic") return "#60a5fa";
-    if (p === "plus") return "#38bdf8";
+    if (p === "basic") return "#38bdf8";
+    if (p === "plus") return "#818cf8";
     if (p === "elite") return "#c084fc";
     return "#94a3b8";
   };
@@ -353,6 +357,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
               user={selectedUserDetail}
+              plans={plans}
               onBack={() => setSelectedUserDetail(null)}
               onSuspend={promptSuspendUser}
               onChangePlan={async (usr, newPlan) => {
@@ -398,134 +403,23 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
       {/* KPI Drilldown Modal */}
       {activeKpiModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.8)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999,
-            padding: 20,
+        <KpiDrilldownModal
+          key={`${activeKpiModal.type}-${dashboardDateFilter}-${customStartDate}-${customEndDate}`}
+          type={activeKpiModal.type}
+          title={activeKpiModal.title}
+          icon={activeKpiModal.icon}
+          filterLabel={
+            dashboardDateFilter === "Custom"
+              ? `${customStartDate} to ${customEndDate}`
+              : dashboardDateFilter
+          }
+          users={drilldownUsers}
+          onClose={() => setActiveKpiModal(null)}
+          onManageUser={(u) => {
+            setActiveKpiModal(null);
+            setSelectedUserDetail(u);
           }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 900,
-              maxHeight: "85vh",
-              overflowY: "auto",
-              background: "#0d0d21",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 14,
-              padding: 24,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "white" }}>
-                  {activeKpiModal.title}
-                </h3>
-                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-                  Filter Window: <strong>{dashboardDateFilter}</strong> &bull; Showing {getDrilldownUsers().length} candidates
-                </p>
-              </div>
-              <button
-                onClick={() => setActiveKpiModal(null)}
-                style={{
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  color: "white",
-                  borderRadius: "50%",
-                  width: 32,
-                  height: 32,
-                  cursor: "pointer",
-                  fontSize: 16,
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {getDrilldownUsers().length === 0 ? (
-              <EmptyState
-                icon="👥"
-                title="No candidates found"
-                description="No candidate records match the selected KPI criteria within this date range."
-              />
-            ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", color: "#94a3b8" }}>
-                      <th style={{ padding: "8px 10px" }}>Candidate</th>
-                      <th style={{ padding: "8px 10px" }}>Plan</th>
-                      <th style={{ padding: "8px 10px" }}>Spent</th>
-                      <th style={{ padding: "8px 10px" }}>Mocks</th>
-                      <th style={{ padding: "8px 10px" }}>Status</th>
-                      <th style={{ padding: "8px 10px" }}>Joined</th>
-                      <th style={{ padding: "8px 10px" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {getDrilldownUsers().map((u) => (
-                      <tr key={u.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
-                        <td style={{ padding: "10px" }}>
-                          <div style={{ fontWeight: 600, color: "white" }}>{u.name}</div>
-                          <div style={{ fontSize: 11, color: "#64748b" }}>{u.email}</div>
-                        </td>
-                        <td style={{ padding: "10px" }}>
-                          <span style={{ color: getPlanTextColor(u.plan), fontWeight: 700 }}>{u.plan}</span>
-                        </td>
-                        <td style={{ padding: "10px", color: "white", fontWeight: 600 }}>{u.spent}</td>
-                        <td style={{ padding: "10px", color: "#94a3b8" }}>{u.mockCount}</td>
-                        <td style={{ padding: "10px" }}>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              padding: "2px 8px",
-                              borderRadius: 9999,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              background: u.status === "Active" ? "rgba(16, 185, 129, 0.12)" : "rgba(239, 68, 68, 0.12)",
-                              color: u.status === "Active" ? "#10b981" : "#f87171",
-                              border: `1px solid ${u.status === "Active" ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
-                            }}
-                          >
-                            ● {u.status}
-                          </span>
-                        </td>
-                        <td style={{ padding: "10px", color: "#94a3b8", fontSize: 12 }}>{u.joined}</td>
-                        <td style={{ padding: "10px" }}>
-                          <button
-                            onClick={() => {
-                              setActiveKpiModal(null);
-                              setSelectedUserDetail(u);
-                            }}
-                            style={{
-                              background: "rgba(255,255,255,0.06)",
-                              border: "1px solid rgba(236, 72, 153, 0.35)",
-                              color: "#f472b6",
-                              padding: "4px 10px",
-                              borderRadius: 6,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                          >
-                            Manage
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+        />
       )}
 
       {/* TOP HEADER & TIMEFRAME SELECTOR BAR */}
@@ -677,11 +571,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <div
           role="button"
           tabIndex={0}
-          onClick={() => router.push("/admin/users")}
+          onClick={() => openKpiModal("total", "Total Registered Candidates Directory", "📋")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              router.push("/admin/users");
+              openKpiModal("total", "Total Registered Candidates Directory", "📋");
             }
           }}
           onMouseEnter={(e) => {
@@ -730,7 +624,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                router.push("/admin/users");
+                openKpiModal("total", "Total Registered Candidates Directory", "📋");
               }}
               style={{
                 display: "inline-flex",
@@ -771,11 +665,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <div
           role="button"
           tabIndex={0}
-          onClick={() => router.push("/admin/users?filter=active")}
+          onClick={() => openKpiModal("active", "Active Plan Members Directory", "⚡")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              router.push("/admin/users?filter=active");
+              openKpiModal("active", "Active Plan Members Directory", "⚡");
             }
           }}
           onMouseEnter={(e) => {
@@ -824,7 +718,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                router.push("/admin/users?filter=active");
+                openKpiModal("active", "Active Plan Members Directory", "⚡");
               }}
               style={{
                 display: "inline-flex",
@@ -865,11 +759,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <div
           role="button"
           tabIndex={0}
-          onClick={() => router.push("/admin/users?filter=non-plan")}
+          onClick={() => openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              router.push("/admin/users?filter=non-plan");
+              openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
             }
           }}
           onMouseEnter={(e) => {
@@ -918,7 +812,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                router.push("/admin/users?filter=non-plan");
+                openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
               }}
               style={{
                 display: "inline-flex",
@@ -959,11 +853,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <div
           role="button"
           tabIndex={0}
-          onClick={() => setActiveKpiModal({ type: "interviews", title: "Mock Interview Logs" })}
+          onClick={() => openKpiModal("interviews", "Mock Interview Logs", "👁")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setActiveKpiModal({ type: "interviews", title: "Mock Interview Logs" });
+              openKpiModal("interviews", "Mock Interview Logs", "👁");
             }
           }}
           onMouseEnter={(e) => {
@@ -1012,7 +906,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setActiveKpiModal({ type: "interviews", title: "Mock Interview Logs" });
+                openKpiModal("interviews", "Mock Interview Logs", "👁");
               }}
               style={{
                 display: "inline-flex",

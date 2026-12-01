@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import UserMembershipModal from "./UserMembershipModal";
 import { PlanData } from "@/components/admin/PlanModal";
 import api from "@/lib/axios";
@@ -8,7 +8,7 @@ import {
   createRazorpayOrderApi,
   verifyRazorpayPaymentApi,
 } from "@/services/paymentService";
-import { fetchMySubscriptionApi } from "@/services/subscriptionService";
+import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -29,6 +29,75 @@ export default function MembershipModalProvider() {
   const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
   const [upgradeMessage, setUpgradeMessage] = useState<string | null>(null);
   const [plans, setPlans] = useState<PlanData[]>([]);
+  const [planToast, setPlanToast] = useState<{
+    id: number;
+    title: string;
+    message: string;
+    variant: "expired" | "limit";
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoToastKeyRef = useRef<string | null>(null);
+
+  const triggerTopRightToast = useCallback(
+    (message: string, variant: "expired" | "limit" = "limit") => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setPlanToast({
+        id: Date.now(),
+        title: variant === "expired" ? "Membership Plan Expired" : "Plan Limit Reached",
+        message,
+        variant,
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setPlanToast(null);
+        toastTimerRef.current = null;
+      }, 7000);
+    },
+    []
+  );
+
+  const checkSubAndNotify = useCallback(
+    (sub: UserSubscriptionInfo | null) => {
+      if (!sub) return;
+      if (sub.isExpired) {
+        const key = `expired:${sub.plan?.name || "plan"}`;
+        if (lastAutoToastKeyRef.current !== key) {
+          lastAutoToastKeyRef.current = key;
+          triggerTopRightToast(
+            "Your membership plan has expired. Upgrade or renew your plan to continue.",
+            "expired"
+          );
+        }
+        return;
+      }
+
+      if (sub.hasActiveSubscription) {
+        const meteredEntries: Array<[string, any]> = [
+          ["AI Analyses", sub.usage?.aiAnalyses],
+          ["Resume Optimizations", sub.usage?.resumeOptimizations],
+          ["ATS Scans", sub.usage?.atsScans],
+          ["Interview Prep", sub.usage?.questionBank],
+          ["Mock Interviews", sub.usage?.mockInterviews],
+        ];
+        const exhausted = meteredEntries
+          .filter(([, u]) => u && !u.isDisabled && !u.isUnlimited && u.limitReached)
+          .map(([label]) => label);
+
+        if (exhausted.length > 0) {
+          const key = `limit:${sub.plan?.id || sub.plan?.name}:${exhausted.join(",")}`;
+          if (lastAutoToastKeyRef.current !== key) {
+            lastAutoToastKeyRef.current = key;
+            triggerTopRightToast(
+              `Your ${sub.plan?.name || "membership"} limit for ${exhausted.join(", ")} has been reached. Upgrade your plan to continue.`,
+              "limit"
+            );
+          }
+        }
+      }
+    },
+    [triggerTopRightToast]
+  );
 
   useEffect(() => {
     // Fetch real active plans from backend MongoDB API
@@ -47,6 +116,7 @@ export default function MembershipModalProvider() {
     async function syncActivePlanId() {
       try {
         const sub = await fetchMySubscriptionApi();
+        checkSubAndNotify(sub);
         if (sub?.hasActiveSubscription && !sub.isExpired) {
           setCurrentPlanId(sub.plan?.id || sub.plan?.name || null);
           return;
@@ -68,7 +138,7 @@ export default function MembershipModalProvider() {
     syncActivePlanId();
 
     const handleOpen = (e?: Event) => {
-      const customEvent = e as CustomEvent<{ message?: string; feature?: string }>;
+      const customEvent = e as CustomEvent<{ message?: string | null; feature?: string; showToast?: boolean }>;
       if (customEvent?.detail?.message) {
         setUpgradeMessage(customEvent.detail.message);
       } else {
@@ -80,22 +150,43 @@ export default function MembershipModalProvider() {
       setIsOpen(true);
     };
 
+    const handleToast = (e: Event) => {
+      const customEvent = e as CustomEvent<{ message?: string; variant?: "expired" | "limit" }>;
+      const msg = customEvent?.detail?.message;
+      if (msg) {
+        triggerTopRightToast(msg, customEvent?.detail?.variant || "limit");
+      }
+    };
+
+    const handleUsageUpdated = () => {
+      syncActivePlanId();
+    };
+
     const handleSubUpdated = (e: Event) => {
       const customEvent = e as CustomEvent<{ plan?: PlanData }>;
       const plan = customEvent?.detail?.plan;
+      lastAutoToastKeyRef.current = null;
+      setPlanToast(null);
       if (plan?.id) {
         setCurrentPlanId(plan.id);
       }
     };
 
     window.addEventListener("open-membership-modal", handleOpen);
+    window.addEventListener("plan-limit-toast", handleToast);
     window.addEventListener("subscription-updated", handleSubUpdated);
+    window.addEventListener("subscription-usage-updated", handleUsageUpdated);
 
     return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
       window.removeEventListener("open-membership-modal", handleOpen);
+      window.removeEventListener("plan-limit-toast", handleToast);
       window.removeEventListener("subscription-updated", handleSubUpdated);
+      window.removeEventListener("subscription-usage-updated", handleUsageUpdated);
     };
-  }, []);
+  }, [checkSubAndNotify, triggerTopRightToast]);
 
   const handleSubscribe = async (plan: PlanData) => {
     const isLoaded = await loadRazorpayScript();
@@ -179,16 +270,128 @@ export default function MembershipModalProvider() {
   };
 
   return (
-    <UserMembershipModal
-      isOpen={isOpen}
-      onClose={() => {
-        setIsOpen(false);
-        setUpgradeMessage(null);
-      }}
-      plans={plans}
-      currentPlanId={currentPlanId}
-      upgradeMessage={upgradeMessage}
-      onSubscribe={handleSubscribe}
-    />
+    <>
+      {planToast && (
+        <div
+          key={planToast.id}
+          role="alert"
+          style={{
+            position: "fixed",
+            top: 20,
+            right: 24,
+            zIndex: 10050,
+            width: "min(380px, calc(100vw - 32px))",
+            background: "rgba(15, 23, 42, 0.96)",
+            border:
+              planToast.variant === "expired"
+                ? "1px solid rgba(239, 68, 68, 0.55)"
+                : "1px solid rgba(245, 158, 11, 0.55)",
+            borderRadius: 14,
+            padding: "14px 16px",
+            boxShadow: "0 18px 40px rgba(0, 0, 0, 0.7)",
+            backdropFilter: "blur(16px)",
+            color: "#f8fafc",
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <span
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 10,
+              background:
+                planToast.variant === "expired"
+                  ? "rgba(239, 68, 68, 0.18)"
+                  : "rgba(245, 158, 11, 0.18)",
+              border:
+                planToast.variant === "expired"
+                  ? "1px solid rgba(239, 68, 68, 0.45)"
+                  : "1px solid rgba(245, 158, 11, 0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 16,
+              flexShrink: 0,
+            }}
+          >
+            ⚠️
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                color: planToast.variant === "expired" ? "#fca5a5" : "#fcd34d",
+              }}
+            >
+              {planToast.title}
+            </div>
+            <p
+              style={{
+                fontSize: 12.5,
+                color: "#e2e8f0",
+                margin: "4px 0 10px",
+                lineHeight: 1.45,
+              }}
+            >
+              {planToast.message}
+            </p>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setUpgradeMessage(planToast.message);
+                  setIsOpen(true);
+                }}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+                  color: "white",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Upgrade Plan →
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlanToast(null)}
+                style={{
+                  marginLeft: "auto",
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  padding: "2px 6px",
+                }}
+                aria-label="Dismiss plan notification"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <UserMembershipModal
+        isOpen={isOpen}
+        onClose={() => {
+          setIsOpen(false);
+          setUpgradeMessage(null);
+        }}
+        plans={plans}
+        currentPlanId={currentPlanId}
+        upgradeMessage={upgradeMessage}
+        onSubscribe={handleSubscribe}
+      />
+    </>
   );
 }

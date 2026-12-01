@@ -35,36 +35,36 @@ export default function UserMembershipModal({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px",
+        padding: "12px",
         overflowY: "auto",
       }}
       onClick={onClose}
     >
       <div
-        className="fade-in glass-card"
+        className="fade-in glass-card [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={{
           width: "100%",
           maxWidth: 1340,
           background: "linear-gradient(145deg, rgba(15, 15, 42, 0.95), rgba(7, 7, 26, 0.98))",
           border: "1px solid rgba(124, 58, 237, 0.35)",
           borderRadius: 24,
-          padding: "32px 36px",
+          padding: "22px 28px",
           boxShadow: "0 25px 70px rgba(0, 0, 0, 0.8), 0 0 40px rgba(124, 58, 237, 0.25)",
-          maxHeight: "92vh",
+          maxHeight: "95vh",
           overflowY: "auto",
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
           <div>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", borderRadius: 20, background: "rgba(124,58,237,0.15)", border: "1px solid rgba(124,58,237,0.3)", color: "#c4b5fd", fontSize: 12, fontWeight: 700, marginBottom: 8, fontFamily: "JetBrains Mono" }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", borderRadius: 20, background: "rgba(124,58,237,0.15)", border: "1px solid rgba(124,58,237,0.3)", color: "#c4b5fd", fontSize: 11, fontWeight: 700, marginBottom: 6, fontFamily: "JetBrains Mono" }}>
               ⚡ UNLOCK ALL PREMIUM FEATURES
             </div>
-            <h2 style={{ fontSize: 26, fontWeight: 800, color: "white", margin: 0, letterSpacing: "-0.02em" }}>
+            <h2 style={{ fontSize: 24, fontWeight: 800, color: "white", margin: 0, letterSpacing: "-0.02em" }}>
               Upgrade Your <span className="gradient-text">Membership Plan</span>
             </h2>
-            <p style={{ color: "rgba(148,163,184,0.7)", fontSize: 14, margin: "6px 0 0" }}>
+            <p style={{ color: "rgba(148,163,184,0.7)", fontSize: 13, margin: "4px 0 0" }}>
               Unlock complete AI analysis, all ATS checks, unlimited mock interview questions &amp; full model answers.
             </p>
           </div>
@@ -121,7 +121,7 @@ export default function UserMembershipModal({
         )}
 
         {/* Plans Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20, marginBottom: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, marginBottom: 16 }}>
           {plans.map((plan) => {
             const isCurrent = Boolean(
               currentPlanId &&
@@ -142,7 +142,7 @@ export default function UserMembershipModal({
                     ? "2px solid rgba(124, 58, 237, 0.7)"
                     : "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: 18,
-                  padding: "24px 20px",
+                  padding: "18px 18px",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
@@ -187,9 +187,9 @@ export default function UserMembershipModal({
                   )}
 
                   {/* Price display */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 16 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 12 }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                      <span style={{ fontSize: 28, fontWeight: 900, color: "white", letterSpacing: "-0.03em" }}>
+                      <span style={{ fontSize: 26, fontWeight: 900, color: "white", letterSpacing: "-0.03em" }}>
                         ₹{plan.priceINR.toLocaleString()}
                       </span>
                       {plan.originalPriceINR && plan.originalPriceINR > plan.priceINR && (
@@ -203,16 +203,16 @@ export default function UserMembershipModal({
                   {/* Limits summary */}
                   <div
                     style={{
-                      padding: "10px 12px",
+                      padding: "8px 10px",
                       borderRadius: 10,
                       background: "rgba(255, 255, 255, 0.04)",
                       border: "1px solid rgba(255, 255, 255, 0.06)",
-                      marginBottom: 16,
+                      marginBottom: 12,
                       fontSize: 11,
                       color: "rgba(226, 232, 240, 0.8)",
                       display: "flex",
                       flexDirection: "column",
-                      gap: 4,
+                      gap: 3,
                     }}
                   >
                     <div>🎯 <strong>{plan.mockLimit}</strong></div>
@@ -221,7 +221,7 @@ export default function UserMembershipModal({
                   </div>
 
                   {/* Features list */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
                     {plan.features.map((feat: string, idx: number) => (
                       <div key={idx} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: "rgba(226, 232, 240, 0.85)" }}>
                         <span style={{ color: "#10b981", fontSize: 12, fontWeight: 800 }}>✓</span>
@@ -237,7 +237,7 @@ export default function UserMembershipModal({
                   className={isPopular ? "btn-primary" : "btn-ghost"}
                   style={{
                     width: "100%",
-                    padding: "11px",
+                    padding: "9px 12px",
                     fontSize: 13,
                     fontWeight: 700,
                     borderRadius: 10,
@@ -273,11 +273,7 @@ export default function UserMembershipModal({
         </div>
 
         {/* Footer Guarantee */}
-        <div style={{ textAlign: "center", fontSize: 12, color: "rgba(148, 163, 184, 0.6)", display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
-          <span>🔒 256-Bit Secure Checkout</span>
-          <span>⚡ Instant Feature Activation</span>
-          <span>💬 24/7 Priority Support</span>
-        </div>
+        
       </div>
     </div>
   );

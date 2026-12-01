@@ -80,22 +80,6 @@ export default function AIAnalysis({
           setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
         }
       });
-      try {
-        const userRaw = localStorage.getItem("user");
-        if (userRaw) {
-          const u = JSON.parse(userRaw);
-          const isPaid = Boolean(
-            u?.hasActiveSubscription === true ||
-            u?.isSubscribed === true ||
-            (typeof u?.plan === "string" &&
-              u.plan.trim() !== "" &&
-              u.plan.toLowerCase() !== "none" &&
-              u.plan.toLowerCase() !== "free" &&
-              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
-          );
-          setHasSubscription((prev) => prev || isPaid);
-        }
-      } catch { }
     };
     syncSub();
     window.addEventListener("subscription-updated", syncSub);
@@ -489,20 +473,12 @@ export default function AIAnalysis({
 
 
   const aiUsage = subInfo?.usage?.aiAnalyses;
-  const isUnlimitedAi = Boolean(aiUsage?.isUnlimited);
   const isAiDisabled = Boolean(
     subInfo &&
       (subInfo.isExpired ||
         subInfo.featurePermissions?.aiAnalysis === false ||
         aiUsage?.isDisabled)
   );
-  const isAiLimitReached = Boolean(aiUsage?.limitReached || isAiDisabled);
-  const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
-  const remainingAiAnalyses = aiUsage
-    ? isUnlimitedAi
-      ? "Unlimited"
-      : aiUsage.remaining
-    : "...";
 
   if (loading || !analysisData) {
     return (
@@ -561,41 +537,6 @@ export default function AIAnalysis({
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          {subInfo && (
-            <span
-              style={{
-                fontSize: 11,
-                padding: "5px 14px",
-                borderRadius: 16,
-                background: isUnlimitedAi
-                  ? "rgba(16, 185, 129, 0.18)"
-                  : isAiLimitReached
-                  ? "rgba(239, 68, 68, 0.2)"
-                  : "rgba(124, 58, 237, 0.18)",
-                border: isUnlimitedAi
-                  ? "1px solid rgba(16, 185, 129, 0.4)"
-                  : isAiLimitReached
-                  ? "1px solid rgba(239, 68, 68, 0.4)"
-                  : "1px solid rgba(124, 58, 237, 0.35)",
-                color: isUnlimitedAi ? "#34d399" : isAiLimitReached ? "#fca5a5" : "#c4b5fd",
-                fontWeight: 700,
-                fontFamily: "Outfit",
-                cursor: isAiLimitReached ? "pointer" : "default",
-              }}
-              onClick={() => {
-                if (isAiLimitReached) {
-                  openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.");
-                }
-              }}
-              title={isAiLimitReached ? "Click to Upgrade Plan" : undefined}
-            >
-              {isUnlimitedAi
-                ? `⚡ Plan: ${currentPlanName} · AI Analyses: Unlimited`
-                : isAiLimitReached
-                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
-                : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAiAnalyses} Analyses`}
-            </span>
-          )}
           <button className="btn-ghost" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("job-resume")}>← Re-upload</button>
           <button className="btn-primary" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("resume-editor")}>Step 3: Apply Suggestions →</button>
         </div>
@@ -648,15 +589,14 @@ export default function AIAnalysis({
                 </div>
                 <div className="glass" style={{ padding: "20px 24px" }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span>What's Working</span>
-                    {!hasSubscription && workingPoints.length > 3 && (
+                    <span>What&apos;s Working</span>
+                    {!hasSubscription && workingPoints.length > 2 && (
                       <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
-                        3/{workingPoints.length} Points Visible
+                        2/{workingPoints.length} Points Visible
                       </span>
                     )}
                   </div>
-                  {/* Top 3 Visible Points */}
-                  {workingPoints.slice(0, 3).map((item, i) => (
+                  {(hasSubscription ? workingPoints : workingPoints.slice(0, 2)).map((item, i) => (
                     <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, marginBottom: 10 }}>
                       <span style={{ color: "#10b981", fontSize: 14, marginTop: 1 }}>✓</span>
                       <span style={{ fontSize: 13, color: "rgba(226,232,240,0.85)" }}>
@@ -664,15 +604,14 @@ export default function AIAnalysis({
                       </span>
                     </div>
                   ))}
-
-                  {/* Locked/Unlocked Remaining Points */}
-                  {workingPoints.length > 3 && (
+                  {!hasSubscription && workingPoints.length > 2 && (
                     <LockedBlurOverlay
-                      isLocked={!hasSubscription}
+                      isLocked
+                      onOpenUpgradeModal={onOpenUpgradeModal}
                       customText="to view remaining points"
                     >
                       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {workingPoints.slice(3).map((item, i) => (
+                        {workingPoints.slice(2).map((item, i) => (
                           <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8 }}>
                             <span style={{ color: "#10b981", fontSize: 14, marginTop: 1 }}>✓</span>
                             <span style={{ fontSize: 13, color: "rgba(226,232,240,0.85)" }}>
@@ -694,287 +633,198 @@ export default function AIAnalysis({
                 { title: "Matched Keywords", items: keywords.matched, tagClass: "tag-green", icon: "✓" },
                 { title: "Partially Matched", items: keywords.partial, tagClass: "tag-amber", icon: "≈" },
                 { title: "Missing Keywords", items: keywords.missing, tagClass: "tag-red", icon: "✗" },
-              ].map((section) => (
-                <div key={section.title} className="glass" style={{ padding: "20px 24px" }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span>{section.title}</span>
-                    {!hasSubscription && section.items.length > 3 && (
-                      <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>Top 3 Visible</span>
-                    )}
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                    {/* Visible Keywords (Top 3) */}
-                    {section.items.slice(0, 3).map((item) => (
-                      <span
-                        key={item}
-                        className={`tag ${section.tagClass}`}
-                        style={{ fontSize: 13, padding: "5px 12px" }}
-                      >
-                        {section.icon} {item}
-                      </span>
-                    ))}
-
-                    {/* Locked/Unlocked Keywords */}
-                    {section.items.length > 3 && (
-                      <LockedBlurOverlay
-                        isLocked={!hasSubscription}
-                        customText="to view remaining keywords"
-                        style={{ display: "inline-flex" }}
-                      >
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "2px 4px" }}>
-                          {section.items.slice(3).map((item) => (
-                            <span
-                              key={item}
-                              className={`tag ${section.tagClass}`}
-                              style={{ fontSize: 13, padding: "5px 12px" }}
-                            >
-                              {section.icon} {item}
-                            </span>
-                          ))}
-                        </div>
-                      </LockedBlurOverlay>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {activeTab === "gaps" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Visible Gaps (Top 3) */}
-              {gaps.slice(0, 3).map((g, i) => {
-                const colors = { high: "#ef4444", medium: "#f59e0b", low: "#06b6d4" };
-                const c = colors[g.severity as keyof typeof colors] || "#f59e0b";
+              ].map((section) => {
+                const visibleItems = hasSubscription ? section.items : section.items.slice(0, 2);
+                const lockedItems = !hasSubscription ? section.items.slice(2) : [];
                 return (
-                  <div
-                    key={i}
-                    className="glass"
-                    style={{
-                      padding: "18px 22px",
-                      display: "flex",
-                      gap: 16,
-                      alignItems: "flex-start",
-                    }}
-                  >
-                    <div style={{ width: 40, height: 40, borderRadius: 10, background: `${c}20`, border: `1px solid ${c}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>
-                      {g.severity === "high" ? "🔴" : g.severity === "medium" ? "🟡" : "🔵"}
+                  <div key={section.title} className="glass" style={{ padding: "20px 24px" }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span>{section.title}</span>
+                      {!hasSubscription && section.items.length > 2 && (
+                        <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
+                          2/{section.items.length} Visible
+                        </span>
+                      )}
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 5 }}>
-                        <span style={{ fontSize: 14, fontWeight: 700, color: "white" }}>{g.area}</span>
-                        <span style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: c, background: `${c}18`, padding: "2px 8px", borderRadius: 4 }}>{g.severity.toUpperCase()}</span>
-                      </div>
-                      <div style={{ fontSize: 13, color: "rgba(148,163,184,0.7)" }}>{g.detail}</div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Locked/Unlocked Gaps */}
-              {gaps.length > 3 && (
-                <LockedBlurOverlay
-                  isLocked={!hasSubscription}
-                  customText="to view remaining skill gaps & recommendations"
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {gaps.slice(3).map((g, i) => {
-                      const colors = { high: "#ef4444", medium: "#f59e0b", low: "#06b6d4" };
-                      const c = colors[g.severity as keyof typeof colors] || "#f59e0b";
-                      return (
-                        <div
-                          key={i}
-                          className="glass"
-                          style={{
-                            padding: "18px 22px",
-                            display: "flex",
-                            gap: 16,
-                            alignItems: "flex-start",
-                          }}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      {visibleItems.map((item) => (
+                        <span
+                          key={item}
+                          className={`tag ${section.tagClass}`}
+                          style={{ fontSize: 13, padding: "5px 12px" }}
                         >
-                          <div style={{ width: 40, height: 40, borderRadius: 10, background: `${c}20`, border: `1px solid ${c}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>
-                            {g.severity === "high" ? "🔴" : g.severity === "medium" ? "🟡" : "🔵"}
-                          </div>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 5 }}>
-                              <span style={{ fontSize: 14, fontWeight: 700, color: "white" }}>{g.area}</span>
-                              <span style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: c, background: `${c}18`, padding: "2px 8px", borderRadius: 4 }}>{g.severity.toUpperCase()}</span>
-                            </div>
-                            <div style={{ fontSize: 13, color: "rgba(148,163,184,0.7)" }}>{g.detail}</div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </LockedBlurOverlay>
-              )}
-            </div>
-          )}
-
-          {activeTab === "suggestions" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Visible Suggestions (Top 3) */}
-              {suggestions.slice(0, 3).map((s) => {
-                const isApplied = appliedSuggestionIds.has(s.id);
-                return (
-                  <div
-                    key={s.id}
-                    className="glass"
-                    style={{
-                      padding: "18px 22px",
-                      border: isApplied ? "1px solid rgba(16, 185, 129, 0.4)" : undefined,
-                      background: isApplied ? "rgba(16, 185, 129, 0.05)" : undefined,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-                      <div style={{ width: 28, height: 28, borderRadius: 7, background: s.impact === "high" ? "rgba(16,185,129,0.2)" : s.impact === "medium" ? "rgba(245,158,11,0.2)" : "rgba(6,182,212,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: s.impact === "high" ? "#10b981" : s.impact === "medium" ? "#f59e0b" : "#06b6d4", fontFamily: "JetBrains Mono", flexShrink: 0 }}>{s.id}</div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: "flex", gap: 8, marginBottom: 7 }}>
-                          <span className={`tag ${s.impact === "high" ? "tag-green" : s.impact === "medium" ? "tag-amber" : "tag-cyan"}`}>{s.impact} impact</span>
-                          <span className="tag tag-purple">{s.category}</span>
-                        </div>
-                        <div style={{ fontSize: 14, color: "rgba(226,232,240,0.85)", lineHeight: 1.5 }}>{s.text}</div>
-                      </div>
-                      {isApplied ? (
-                        <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{
-                              padding: "7px 12px",
-                              fontSize: 12,
-                              background: "rgba(16, 185, 129, 0.15)",
-                              color: "#10b981",
-                              border: "1px solid rgba(16, 185, 129, 0.4)",
-                              fontWeight: 600,
-                              cursor: "default",
-                            }}
-                          >
-                            ✓ Applied
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{
-                              padding: "7px 12px",
-                              fontSize: 12,
-                              borderColor: "rgba(239, 68, 68, 0.4)",
-                              color: "#fca5a5",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                            onClick={() => handleUndoSuggestion(s)}
-                            title="Undo and revert this suggestion from live resume preview"
-                          >
-                            ↩ Undo
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          style={{
-                            padding: "7px 16px",
-                            fontSize: 12,
-                            flexShrink: 0,
-                            fontWeight: 600,
-                          }}
-                          onClick={() => handleApplySuggestion(s)}
+                          {section.icon} {item}
+                        </span>
+                      ))}
+                      {lockedItems.length > 0 && (
+                        <LockedBlurOverlay
+                          isLocked
+                          onOpenUpgradeModal={onOpenUpgradeModal}
+                          customText="to view remaining keywords"
+                          style={{ width: "100%", marginTop: 4 }}
                         >
-                          Apply
-                        </button>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "4px 2px", minHeight: 46 }}>
+                            {lockedItems.map((item) => (
+                              <span
+                                key={item}
+                                className={`tag ${section.tagClass}`}
+                                style={{ fontSize: 13, padding: "5px 12px" }}
+                              >
+                                {section.icon} {item}
+                              </span>
+                            ))}
+                          </div>
+                        </LockedBlurOverlay>
                       )}
                     </div>
                   </div>
                 );
               })}
-
-              {/* Locked/Unlocked Suggestions */}
-              {suggestions.length > 3 && (
-                <LockedBlurOverlay
-                  isLocked={!hasSubscription}
-                  customText="to view remaining AI suggestions"
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {suggestions.slice(3).map((s) => {
-                      const isApplied = appliedSuggestionIds.has(s.id);
-                      return (
-                        <div
-                          key={s.id}
-                          className="glass"
-                          style={{
-                            padding: "18px 22px",
-                            border: isApplied ? "1px solid rgba(16, 185, 129, 0.4)" : undefined,
-                            background: isApplied ? "rgba(16, 185, 129, 0.05)" : undefined,
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-                            <div style={{ width: 28, height: 28, borderRadius: 7, background: s.impact === "high" ? "rgba(16,185,129,0.2)" : s.impact === "medium" ? "rgba(245,158,11,0.2)" : "rgba(6,182,212,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: s.impact === "high" ? "#10b981" : s.impact === "medium" ? "#f59e0b" : "#06b6d4", fontFamily: "JetBrains Mono", flexShrink: 0 }}>{s.id}</div>
-                            <div style={{ flex: 1 }}>
-                              <div style={{ display: "flex", gap: 8, marginBottom: 7 }}>
-                                <span className={`tag ${s.impact === "high" ? "tag-green" : s.impact === "medium" ? "tag-amber" : "tag-cyan"}`}>{s.impact} impact</span>
-                                <span className="tag tag-purple">{s.category}</span>
-                              </div>
-                              <div style={{ fontSize: 14, color: "rgba(226,232,240,0.85)", lineHeight: 1.5 }}>{s.text}</div>
-                            </div>
-                            {isApplied ? (
-                              <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  style={{
-                                    padding: "7px 12px",
-                                    fontSize: 12,
-                                    background: "rgba(16, 185, 129, 0.15)",
-                                    color: "#10b981",
-                                    border: "1px solid rgba(16, 185, 129, 0.4)",
-                                    fontWeight: 600,
-                                    cursor: "default",
-                                  }}
-                                >
-                                  ✓ Applied
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  style={{
-                                    padding: "7px 12px",
-                                    fontSize: 12,
-                                    borderColor: "rgba(239, 68, 68, 0.4)",
-                                    color: "#fca5a5",
-                                    fontWeight: 600,
-                                    cursor: "pointer",
-                                  }}
-                                  onClick={() => handleUndoSuggestion(s)}
-                                  title="Undo and revert this suggestion from live resume preview"
-                                >
-                                  ↩ Undo
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn-primary"
-                                style={{
-                                  padding: "7px 16px",
-                                  fontSize: 12,
-                                  flexShrink: 0,
-                                  fontWeight: 600,
-                                }}
-                                onClick={() => handleApplySuggestion(s)}
-                              >
-                                Apply
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </LockedBlurOverlay>
-              )}
             </div>
           )}
+
+          {activeTab === "gaps" && (() => {
+            const renderGapCard = (g: AnalysisData["gaps"][0], i: number) => {
+              const colors = { high: "#ef4444", medium: "#f59e0b", low: "#06b6d4" };
+              const c = colors[g.severity as keyof typeof colors] || "#f59e0b";
+              return (
+                <div
+                  key={`${g.area}-${i}`}
+                  className="glass"
+                  style={{
+                    padding: "18px 22px",
+                    display: "flex",
+                    gap: 16,
+                    alignItems: "flex-start",
+                  }}
+                >
+                  <div style={{ width: 40, height: 40, borderRadius: 10, background: `${c}20`, border: `1px solid ${c}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>
+                    {g.severity === "high" ? "🔴" : g.severity === "medium" ? "🟡" : "🔵"}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 5 }}>
+                      <span style={{ fontSize: 14, fontWeight: 700, color: "white" }}>{g.area}</span>
+                      <span style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: c, background: `${c}18`, padding: "2px 8px", borderRadius: 4 }}>{g.severity.toUpperCase()}</span>
+                    </div>
+                    <div style={{ fontSize: 13, color: "rgba(148,163,184,0.7)" }}>{g.detail}</div>
+                  </div>
+                </div>
+              );
+            };
+            const visibleGaps = hasSubscription ? gaps : gaps.slice(0, 2);
+            const lockedGaps = !hasSubscription ? gaps.slice(2) : [];
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {visibleGaps.map((g, i) => renderGapCard(g, i))}
+                {lockedGaps.length > 0 && (
+                  <LockedBlurOverlay
+                    isLocked
+                    onOpenUpgradeModal={onOpenUpgradeModal}
+                    customText="to view remaining skill gaps"
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {lockedGaps.map((g, i) => renderGapCard(g, i + 2))}
+                    </div>
+                  </LockedBlurOverlay>
+                )}
+              </div>
+            );
+          })()}
+
+          {activeTab === "suggestions" && (() => {
+            const renderSuggestionCard = (s: AnalysisData["suggestions"][0]) => {
+              const isApplied = appliedSuggestionIds.has(s.id);
+              return (
+                <div
+                  key={s.id}
+                  className="glass"
+                  style={{
+                    padding: "18px 22px",
+                    border: isApplied ? "1px solid rgba(16, 185, 129, 0.4)" : undefined,
+                    background: isApplied ? "rgba(16, 185, 129, 0.05)" : undefined,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+                    <div style={{ width: 28, height: 28, borderRadius: 7, background: s.impact === "high" ? "rgba(16,185,129,0.2)" : s.impact === "medium" ? "rgba(245,158,11,0.2)" : "rgba(6,182,212,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: s.impact === "high" ? "#10b981" : s.impact === "medium" ? "#f59e0b" : "#06b6d4", fontFamily: "JetBrains Mono", flexShrink: 0 }}>{s.id}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: "flex", gap: 8, marginBottom: 7 }}>
+                        <span className={`tag ${s.impact === "high" ? "tag-green" : s.impact === "medium" ? "tag-amber" : "tag-cyan"}`}>{s.impact} impact</span>
+                        <span className="tag tag-purple">{s.category}</span>
+                      </div>
+                      <div style={{ fontSize: 14, color: "rgba(226,232,240,0.85)", lineHeight: 1.5 }}>{s.text}</div>
+                    </div>
+                    {isApplied ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{
+                            padding: "7px 12px",
+                            fontSize: 12,
+                            background: "rgba(16, 185, 129, 0.15)",
+                            color: "#10b981",
+                            border: "1px solid rgba(16, 185, 129, 0.4)",
+                            fontWeight: 600,
+                            cursor: "default",
+                          }}
+                        >
+                          ✓ Applied
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{
+                            padding: "7px 12px",
+                            fontSize: 12,
+                            borderColor: "rgba(239, 68, 68, 0.4)",
+                            color: "#fca5a5",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          onClick={() => handleUndoSuggestion(s)}
+                          title="Undo and revert this suggestion from live resume preview"
+                        >
+                          ↩ Undo
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{
+                          padding: "7px 16px",
+                          fontSize: 12,
+                          flexShrink: 0,
+                          fontWeight: 600,
+                        }}
+                        onClick={() => handleApplySuggestion(s)}
+                      >
+                        Apply
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+            const visibleSuggestions = hasSubscription ? suggestions : suggestions.slice(0, 2);
+            const lockedSuggestions = !hasSubscription ? suggestions.slice(2) : [];
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {visibleSuggestions.map((s) => renderSuggestionCard(s))}
+                {lockedSuggestions.length > 0 && (
+                  <LockedBlurOverlay
+                    isLocked
+                    onOpenUpgradeModal={onOpenUpgradeModal}
+                    customText="to view remaining suggestions"
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {lockedSuggestions.map((s) => renderSuggestionCard(s))}
+                    </div>
+                  </LockedBlurOverlay>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* RIGHT — Real Resume preview */}

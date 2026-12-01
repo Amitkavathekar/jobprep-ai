@@ -5,7 +5,6 @@ import api from "@/lib/axios"
 import {
   fetchMySubscriptionApi,
   UserSubscriptionInfo,
-  openUpgradeModal,
 } from "@/services/subscriptionService"
 
 export function DashboardMetrics() {
@@ -52,7 +51,6 @@ export function DashboardMetrics() {
           if (typeof parsed?.score === "number") {
             setAtsScore(parsed.score)
             setTargetRole(parsed.matchLevel || "Latest scan")
-            setResumesCount(1)
           }
         } catch {}
       }
@@ -65,7 +63,6 @@ export function DashboardMetrics() {
             if (typeof data.score === "number" && data.score > 0) {
               setAtsScore(data.score)
               setTargetRole(data.matchLevel || "Latest scan")
-              setResumesCount(1)
             }
           }
         })
@@ -141,24 +138,17 @@ export function DashboardMetrics() {
     }
   }, [])
 
-  const currentPlan = subInfo?.plan?.name || "Free";
+  const isFreePlan = Boolean(subInfo && !subInfo.hasActiveSubscription && !subInfo.isExpired);
   const isUnlimitedMock = Boolean(subInfo?.usage?.mockInterviews?.isUnlimited);
   const isDisabledMock = Boolean(subInfo?.usage?.mockInterviews?.isDisabled);
   const remainingMock = subInfo?.usage?.mockInterviews
-    ? isDisabledMock
+    ? isFreePlan
+      ? "Unlimited"
+      : isDisabledMock
       ? "Disabled"
       : isUnlimitedMock
       ? "Unlimited"
       : `${subInfo.usage.mockInterviews.remaining} left`
-    : "...";
-  const isUnlimitedAts = Boolean(subInfo?.usage?.atsScans?.isUnlimited);
-  const isDisabledAts = Boolean(subInfo?.usage?.atsScans?.isDisabled);
-  const remainingAts = subInfo?.usage?.atsScans
-    ? isDisabledAts
-      ? "Disabled"
-      : isUnlimitedAts
-      ? "Unlimited"
-      : `${subInfo.usage.atsScans.remaining} left`
     : "...";
 
   const metrics = [
@@ -176,25 +166,17 @@ export function DashboardMetrics() {
       color: "text-emerald-400",
     },
     {
-      label: "ATS Scans Quota",
-      value: isUnlimitedAts ? "∞" : String(subInfo?.usage?.atsScans?.used || 0),
-      description: `Remaining: ${remainingAts}`,
+      label: "Total Resumes",
+      value: String(resumesCount),
+      description: resumesCount === 1 ? "Saved resume" : "Saved resumes",
       color: "text-violet-400",
-    },
-    {
-      label: "Membership Plan",
-      value: currentPlan,
-      unit: "",
-      description: subInfo?.hasActiveSubscription ? "Active Plan · Manage" : "Free Plan · Upgrade",
-      color: "text-amber-400",
-      onClick: () => openUpgradeModal(),
     },
   ];
 
   return (
     <section
       aria-label="Dashboard metrics"
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      className="grid gap-4 sm:grid-cols-3"
     >
       {metrics.map(({ label, value, unit, description, color, onClick }: any) => (
         <article

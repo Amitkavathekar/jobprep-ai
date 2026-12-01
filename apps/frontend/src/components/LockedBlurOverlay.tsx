@@ -58,7 +58,7 @@ export default function LockedBlurOverlay({
     >
       <div
         style={{
-          filter: "blur(6px)",
+          filter: "blur(5px)",
           userSelect: "none",
           pointerEvents: "none",
           opacity: 0.45,
@@ -74,79 +74,42 @@ export default function LockedBlurOverlay({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "rgba(11, 10, 32, 0.55)",
-          backdropFilter: "blur(3px)",
-          padding: 8,
+          background: "rgba(11, 10, 32, 0.45)",
+          backdropFilter: "blur(2px)",
+          padding: 12,
           zIndex: 10,
         }}
       >
-        <div
+        <button
+          type="button"
+          onClick={handleOpen}
+          className="transition hover:scale-[1.02] hover:border-violet-400/70 active:scale-[0.99]"
           style={{
-            background: "rgba(20, 16, 45, 0.94)",
-            border: "1px solid rgba(124, 58, 237, 0.45)",
+            background: "rgba(17, 14, 42, 0.94)",
+            border: "1px solid rgba(139, 92, 246, 0.45)",
             boxShadow:
-              "0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px rgba(124, 58, 237, 0.25)",
-            borderRadius: 10,
-            padding: "8px 14px",
+              "0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(124, 58, 237, 0.22)",
+            borderRadius: 12,
+            padding: "10px 18px",
             display: "inline-flex",
             alignItems: "center",
+            justifyContent: "center",
             gap: 10,
-            transition: "transform 0.15s ease, border-color 0.15s ease",
+            cursor: "pointer",
+            maxWidth: "100%",
+            textAlign: "center",
           }}
         >
-          <div
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 6,
-              background: "rgba(124, 58, 237, 0.25)",
-              border: "1px solid rgba(124, 58, 237, 0.45)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "#c4b5fd",
-              flexShrink: 0,
-            }}
-          >
-            <Lock size={13} />
-          </div>
-          <div style={{ textAlign: "left" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "white" }}>
-              Pro Feature
+          <Lock size={15} color="#fbbf24" style={{ flexShrink: 0 }} />
+          <span style={{ fontSize: 13, lineHeight: 1.35 }}>
+            <span style={{ fontWeight: 700, color: "#a78bfa" }}>
+              Upgrade Membership Plan
+            </span>{" "}
+            <span style={{ fontWeight: 600, color: "#ffffff" }}>
+              {customText || "to view remaining points"}
             </span>
-            {customText && (
-              <span
-                style={{
-                  fontSize: 11,
-                  color: "rgba(148, 163, 184, 0.85)",
-                  marginLeft: 6,
-                }}
-              >
-                {customText}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handleOpen}
-            style={{
-              marginLeft: 4,
-              padding: "4px 11px",
-              fontSize: 11,
-              fontWeight: 600,
-              borderRadius: 6,
-              background: "linear-gradient(135deg, #7c3aed 0%, #06b6d4 100%)",
-              color: "white",
-              border: "none",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              transition: "all 0.2s ease",
-            }}
-            className="hover:brightness-110 active:scale-95"
-          >
-            Upgrade
-          </button>
-        </div>
+          </span>
+        </button>
       </div>
     </div>
   );

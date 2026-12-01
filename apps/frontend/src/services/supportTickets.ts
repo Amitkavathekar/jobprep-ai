@@ -44,14 +44,21 @@ function normalizeTicket(t: any): SupportTicket {
   };
 }
 
-function dispatchTicketsUpdated(): void {
+function dispatchTicketsUpdated(updatedTicket?: SupportTicket): void {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("support_tickets_updated"));
+    window.dispatchEvent(
+      new CustomEvent<SupportTicket | undefined>("support_tickets_updated", {
+        detail: updatedTicket,
+      })
+    );
   }
 }
 
 export async function fetchSupportTicketsApi(): Promise<SupportTicket[]> {
-  const res = await api.get("/admin/support-tickets");
+  const res = await api.get("/admin/support-tickets", {
+    params: { _t: Date.now() },
+    headers: { "Cache-Control": "no-cache" },
+  });
   if (res.data?.success && Array.isArray(res.data.data)) {
     const clean = res.data.data
       .filter((t: any) => !DUMMY_IDS.has(t.id || t.supportTicketId))
@@ -73,9 +80,12 @@ export async function fetchMySupportTicketsApi(
   if (userId && userId.trim() && userId.trim() !== "usr-anon") {
     params.set("userId", userId.trim());
   }
+  params.set("_t", String(Date.now()));
 
   const queryString = params.toString();
-  const res = await api.get(`/support-tickets/my${queryString ? `?${queryString}` : ""}`);
+  const res = await api.get(`/support-tickets/my${queryString ? `?${queryString}` : ""}`, {
+    headers: { "Cache-Control": "no-cache" },
+  });
   if (res.data?.success && Array.isArray(res.data.data)) {
     return res.data.data.map(normalizeTicket);
   }
@@ -134,7 +144,7 @@ export async function updateTicketStatusApi(
     t.id === ticketId || t.supportTicketId === ticketId || t.id === updated.id ? updated : t
   );
 
-  dispatchTicketsUpdated();
+  dispatchTicketsUpdated(updated);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("admin_activity_logged"));
   }

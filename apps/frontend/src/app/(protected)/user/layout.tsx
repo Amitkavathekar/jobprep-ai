@@ -7,6 +7,7 @@ import {
 import MembershipModalProvider from "@/components/MembershipModalProvider"
 import CompleteProfileModalProvider from "@/components/CompleteProfileModalProvider"
 import FloatingSupportWidget from "@/components/FloatingSupportWidget"
+import UserNotificationsWidget from "@/components/UserNotificationsWidget"
 
 export default function UserLayout({
   children,
@@ -32,6 +33,7 @@ export default function UserLayout({
       </SidebarInset>
       <MembershipModalProvider />
       <CompleteProfileModalProvider />
+      <UserNotificationsWidget />
       <FloatingSupportWidget />
     </SidebarProvider>
   )

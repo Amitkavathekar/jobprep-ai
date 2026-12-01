@@ -69,7 +69,7 @@ export default function DashboardPage() {
   }, [storedUser])
 
   return (
-    <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 text-white">
+    <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 pt-4 text-white">
       <DashboardHeader user={user} />
       <DashboardMetrics />
       <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">

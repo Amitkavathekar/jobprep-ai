@@ -217,14 +217,8 @@ export default function InterviewPrep({
   }, [propHasSub]);
 
   const prepUsage = subInfo?.usage?.questionBank;
-  const isUnlimitedPrep = Boolean(prepUsage?.isUnlimited);
   const isPrepLimitReached = Boolean(prepUsage?.limitReached);
   const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
-  const remainingPrepSets = prepUsage
-    ? isUnlimitedPrep
-      ? "Unlimited"
-      : prepUsage.remaining
-    : "...";
 
   const handleRegenerate = async () => {
     if (isPrepLimitReached) {
@@ -295,22 +289,12 @@ export default function InterviewPrep({
 
   useEffect(() => {
     const handleSubUpdated = () => {
-      try {
-        const raw = localStorage.getItem("user");
-        if (raw) {
-          const u = JSON.parse(raw);
-          const isPaid = Boolean(
-            u?.hasActiveSubscription === true ||
-            u?.isSubscribed === true ||
-            (typeof u?.plan === "string" &&
-              u.plan.trim() !== "" &&
-              u.plan.toLowerCase() !== "none" &&
-              u.plan.toLowerCase() !== "free" &&
-              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
-          );
-          setHasSubscription(isPaid);
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
         }
-      } catch {}
+      });
     };
     window.addEventListener("subscription-updated", handleSubUpdated);
     return () => window.removeEventListener("subscription-updated", handleSubUpdated);
@@ -425,43 +409,6 @@ export default function InterviewPrep({
             flexShrink: 0,
           }}
         >
-          {subInfo && (
-            <span
-              style={{
-                fontSize: 11,
-                padding: "5px 14px",
-                borderRadius: 16,
-                background: isUnlimitedPrep
-                  ? "rgba(16, 185, 129, 0.18)"
-                  : isPrepLimitReached
-                  ? "rgba(239, 68, 68, 0.2)"
-                  : "rgba(124, 58, 237, 0.18)",
-                border: isUnlimitedPrep
-                  ? "1px solid rgba(16, 185, 129, 0.4)"
-                  : isPrepLimitReached
-                  ? "1px solid rgba(239, 68, 68, 0.4)"
-                  : "1px solid rgba(124, 58, 237, 0.35)",
-                color: isUnlimitedPrep ? "#34d399" : isPrepLimitReached ? "#fca5a5" : "#c4b5fd",
-                fontWeight: 700,
-                fontFamily: "Outfit",
-                cursor: isPrepLimitReached ? "pointer" : "default",
-                whiteSpace: "nowrap",
-              }}
-              onClick={() => {
-                if (isPrepLimitReached) {
-                  openUpgradeModal("Your Interview Prep limit has been reached. Upgrade your plan to continue.");
-                }
-              }}
-              title={isPrepLimitReached ? "Click to Upgrade Plan" : undefined}
-            >
-              {isUnlimitedPrep
-                ? `◈ Plan: ${currentPlanName} · Prep Sets: Unlimited`
-                : isPrepLimitReached
-                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
-                : `◈ Plan: ${currentPlanName} · Remaining: ${remainingPrepSets} Sets`}
-            </span>
-          )}
-
           <button
             type="button"
             onClick={handleRegenerate}
@@ -478,22 +425,6 @@ export default function InterviewPrep({
                 : "Regenerate Q&As"}
             </span>
           </button>
-
-          {!hasSubscription && (
-            <button
-              className="btn-primary"
-              style={{
-                padding: "9px 18px",
-                fontSize: 13,
-                background: "linear-gradient(135deg, #7c3aed, #06b6d4)",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
-              onClick={handleUpgradeClick}
-            >
-              ⚡ Upgrade Plan to Unlock All Questions
-            </button>
-          )}
         </div>
       </div>
 
@@ -551,8 +482,8 @@ export default function InterviewPrep({
             <span>Tailored JD Question Bank</span>
             <span style={{ fontSize: 12, color: "#06b6d4", fontFamily: "JetBrains Mono" }}>
               {hasSubscription
-                ? `${totalVisibleCount} Questions Total (Unlocked)`
-                : "3 Questions Visible Per Category"}
+                ? `${totalQuestionsCount} Questions Total`
+                : "2 Questions Visible Per Category"}
             </span>
           </div>
 
@@ -629,261 +560,152 @@ export default function InterviewPrep({
                   </span>
                 </div>
 
-                {isExpanded && (
-                  <div
-                    className="custom-scrollbar"
-                    style={{
-                      borderTop: "1px solid rgba(255,255,255,0.06)",
-                      padding: "16px 20px",
-                      maxHeight: "520px",
-                      overflowY: "auto",
-                      overscrollBehavior: "contain",
-                    }}
-                  >
-                    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                      {/* Visible Questions (Top 3) */}
-                      {bank.questions.slice(0, 3).map((item, i) => (
-                        <div
-                          key={item.id}
+                {isExpanded && (() => {
+                  const renderQuestionCard = (item: QuestionItem, idx: number) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        background: "rgba(255,255,255,0.02)",
+                        border: "1px solid rgba(255,255,255,0.06)",
+                        borderRadius: 12,
+                        padding: 16,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 12,
+                          alignItems: "flex-start",
+                          marginBottom: 12,
+                        }}
+                      >
+                        <span
                           style={{
-                            background: "rgba(255,255,255,0.02)",
-                            border: "1px solid rgba(255,255,255,0.06)",
-                            borderRadius: 12,
-                            padding: 16,
+                            fontSize: 11,
+                            fontFamily: "JetBrains Mono",
+                            color: bank.color,
+                            fontWeight: 700,
+                            marginTop: 2,
+                            flexShrink: 0,
+                            background: `${bank.color}15`,
+                            padding: "2px 6px",
+                            borderRadius: 4,
                           }}
                         >
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: 12,
-                              alignItems: "flex-start",
-                              marginBottom: 12,
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: 11,
-                                fontFamily: "JetBrains Mono",
-                                color: bank.color,
-                                fontWeight: 700,
-                                marginTop: 2,
-                                flexShrink: 0,
-                                background: `${bank.color}15`,
-                                padding: "2px 6px",
-                                borderRadius: 4,
-                              }}
-                            >
-                              {"Q" + (i + 1)}
-                            </span>
-                            <div
-                              style={{
-                                flex: 1,
-                                fontSize: 14,
-                                fontWeight: 600,
-                                color: "white",
-                                lineHeight: 1.4,
-                              }}
-                            >
-                              {item.q}
-                            </div>
-                          </div>
+                          {"Q" + (idx + 1)}
+                        </span>
+                        <div
+                          style={{
+                            flex: 1,
+                            fontSize: 14,
+                            fontWeight: 600,
+                            color: "white",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {item.q}
+                        </div>
+                      </div>
 
-                          {/* Model Answer Box */}
-                          <div
-                            style={{
-                              marginTop: 12,
-                              paddingTop: 12,
-                              borderTop: "1px dashed rgba(255,255,255,0.1)",
-                            }}
-                          >
+                      {/* Model Answer Box */}
+                      <div
+                        style={{
+                          marginTop: 12,
+                          paddingTop: 12,
+                          borderTop: "1px dashed rgba(255,255,255,0.1)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 11,
+                            fontFamily: "JetBrains Mono",
+                            color: "#10b981",
+                            marginBottom: 6,
+                            fontWeight: 700,
+                          }}
+                        >
+                          ✓ RECOMMENDED MODEL ANSWER:
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: "rgba(226,232,240,0.85)",
+                            lineHeight: 1.6,
+                            marginBottom: 12,
+                            background: "rgba(16,185,129,0.04)",
+                            padding: 12,
+                            borderRadius: 8,
+                            border: "1px solid rgba(16,185,129,0.15)",
+                          }}
+                        >
+                          {item.answer}
+                        </div>
+
+                        {item.keyPoints && item.keyPoints.length > 0 && (
+                          <>
                             <div
                               style={{
                                 fontSize: 11,
                                 fontFamily: "JetBrains Mono",
-                                color: "#10b981",
+                                color: "rgba(148,163,184,0.6)",
                                 marginBottom: 6,
-                                fontWeight: 700,
                               }}
                             >
-                              ✓ RECOMMENDED MODEL ANSWER:
+                              KEY POINTS TO MENTION:
                             </div>
-                            <div
-                              style={{
-                                fontSize: 13,
-                                color: "rgba(226,232,240,0.85)",
-                                lineHeight: 1.6,
-                                marginBottom: 12,
-                                background: "rgba(16,185,129,0.04)",
-                                padding: 12,
-                                borderRadius: 8,
-                                border: "1px solid rgba(16,185,129,0.15)",
-                              }}
-                            >
-                              {item.answer}
-                            </div>
-
-                            {item.keyPoints && item.keyPoints.length > 0 && (
-                              <>
-                                <div
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {item.keyPoints.map((kp, kpIdx) => (
+                                <span
+                                  key={kpIdx}
                                   style={{
                                     fontSize: 11,
-                                    fontFamily: "JetBrains Mono",
-                                    color: "rgba(148,163,184,0.6)",
-                                    marginBottom: 6,
+                                    background: "rgba(124,58,237,0.15)",
+                                    color: "#a78bfa",
+                                    padding: "3px 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid rgba(124,58,237,0.3)",
                                   }}
                                 >
-                                  KEY POINTS TO MENTION:
-                                </div>
-                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                  {item.keyPoints.map((kp, idx) => (
-                                    <span
-                                      key={idx}
-                                      style={{
-                                        fontSize: 11,
-                                        background: "rgba(124,58,237,0.15)",
-                                        color: "#a78bfa",
-                                        padding: "3px 8px",
-                                        borderRadius: 6,
-                                        border: "1px solid rgba(124,58,237,0.3)",
-                                      }}
-                                    >
-                                      • {kp}
-                                    </span>
-                                  ))}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Locked/Unlocked Questions */}
-                      {bank.questions.length > 3 && (
-                        <LockedBlurOverlay
-                          isLocked={!hasSubscription}
-                          onOpenUpgradeModal={handleUpgradeClick}
-                          customText="to view remaining questions & model answers"
-                        >
-                          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                            {bank.questions.slice(3).map((item, i) => (
-                              <div
-                                key={item.id}
-                                style={{
-                                  background: "rgba(255,255,255,0.02)",
-                                  border: "1px solid rgba(255,255,255,0.06)",
-                                  borderRadius: 12,
-                                  padding: 16,
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    gap: 12,
-                                    alignItems: "flex-start",
-                                    marginBottom: 12,
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      fontSize: 11,
-                                      fontFamily: "JetBrains Mono",
-                                      color: bank.color,
-                                      fontWeight: 700,
-                                      marginTop: 2,
-                                      flexShrink: 0,
-                                      background: `${bank.color}15`,
-                                      padding: "2px 6px",
-                                      borderRadius: 4,
-                                    }}
-                                  >
-                                    {"Q" + (i + 4)}
-                                  </span>
-                                  <div
-                                    style={{
-                                      flex: 1,
-                                      fontSize: 14,
-                                      fontWeight: 600,
-                                      color: "white",
-                                      lineHeight: 1.4,
-                                    }}
-                                  >
-                                    {item.q}
-                                  </div>
-                                </div>
-
-                                <div
-                                  style={{
-                                    marginTop: 12,
-                                    paddingTop: 12,
-                                    borderTop: "1px dashed rgba(255,255,255,0.1)",
-                                  }}
-                                >
-                                  <div
-                                    style={{
-                                      fontSize: 11,
-                                      fontFamily: "JetBrains Mono",
-                                      color: "#10b981",
-                                      marginBottom: 6,
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    ✓ RECOMMENDED MODEL ANSWER:
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 13,
-                                      color: "rgba(226,232,240,0.85)",
-                                      lineHeight: 1.6,
-                                      marginBottom: 12,
-                                      background: "rgba(16,185,129,0.04)",
-                                      padding: 12,
-                                      borderRadius: 8,
-                                      border: "1px solid rgba(16,185,129,0.15)",
-                                    }}
-                                  >
-                                    {item.answer}
-                                  </div>
-
-                                  {item.keyPoints && item.keyPoints.length > 0 && (
-                                    <>
-                                      <div
-                                        style={{
-                                          fontSize: 11,
-                                          fontFamily: "JetBrains Mono",
-                                          color: "rgba(148,163,184,0.6)",
-                                          marginBottom: 6,
-                                        }}
-                                      >
-                                        KEY POINTS TO MENTION:
-                                      </div>
-                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                        {item.keyPoints.map((kp, idx) => (
-                                          <span
-                                            key={idx}
-                                            style={{
-                                              fontSize: 11,
-                                              background: "rgba(124,58,237,0.15)",
-                                              color: "#a78bfa",
-                                              padding: "3px 8px",
-                                              borderRadius: 6,
-                                              border: "1px solid rgba(124,58,237,0.3)",
-                                            }}
-                                          >
-                                            • {kp}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </LockedBlurOverlay>
-                      )}
+                                  • {kp}
+                                </span>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                  const visibleQuestions = hasSubscription ? bank.questions : bank.questions.slice(0, 2);
+                  const lockedQuestions = !hasSubscription ? bank.questions.slice(2) : [];
+
+                  return (
+                    <div
+                      className="custom-scrollbar"
+                      style={{
+                        borderTop: "1px solid rgba(255,255,255,0.06)",
+                        padding: "16px 20px",
+                        maxHeight: "520px",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                        {visibleQuestions.map((item, i) => renderQuestionCard(item, i))}
+                        {lockedQuestions.length > 0 && (
+                          <LockedBlurOverlay
+                            isLocked
+                            onOpenUpgradeModal={handleUpgradeClick}
+                            customText="to view remaining questions & model answers"
+                          >
+                            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                              {lockedQuestions.map((item, i) => renderQuestionCard(item, i + 2))}
+                            </div>
+                          </LockedBlurOverlay>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}

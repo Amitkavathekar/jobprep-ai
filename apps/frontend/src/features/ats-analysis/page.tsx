@@ -432,7 +432,7 @@ export default function ATSAnalysis({
     setRecommendations(dynamicRecs);
   };
 
-  const isSubActive = Boolean(subInfo?.hasActiveSubscription ?? hasSubscription);
+  const isSubActive = Boolean(subInfo ? subInfo.hasActiveSubscription && !subInfo.isExpired : hasSubscription);
   const atsUsage = subInfo?.usage?.atsScans;
   const isUnlimitedAts = Boolean(atsUsage?.isUnlimited);
   const isAtsDisabled = Boolean(
@@ -441,11 +441,6 @@ export default function ATSAnalysis({
         subInfo.featurePermissions?.atsResumeAnalysis === false ||
         atsUsage?.isDisabled)
   );
-  const remainingAtsScans = atsUsage
-    ? isUnlimitedAts
-      ? "Unlimited"
-      : atsUsage.remaining
-    : "...";
   const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled);
   const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
 
@@ -1043,39 +1038,6 @@ export default function ATSAnalysis({
             flexShrink: 0,
           }}
         >
-          <span
-            style={{
-              fontSize: 11,
-              padding: "5px 14px",
-              borderRadius: 16,
-              background: isUnlimitedAts
-                ? "rgba(16, 185, 129, 0.18)"
-                : isLimitReached
-                ? "rgba(239, 68, 68, 0.2)"
-                : "rgba(124, 58, 237, 0.18)",
-              border: isUnlimitedAts
-                ? "1px solid rgba(16, 185, 129, 0.4)"
-                : isLimitReached
-                ? "1px solid rgba(239, 68, 68, 0.4)"
-                : "1px solid rgba(124, 58, 237, 0.35)",
-              color: isUnlimitedAts ? "#34d399" : isLimitReached ? "#fca5a5" : "#c4b5fd",
-              fontWeight: 700,
-              fontFamily: "Outfit",
-              cursor: isLimitReached ? "pointer" : "default",
-            }}
-            onClick={() => {
-              if (isLimitReached) {
-                openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
-              }
-            }}
-            title={isLimitReached ? "Click to Upgrade Plan" : undefined}
-          >
-            {isUnlimitedAts
-              ? `⚡ Plan: ${currentPlanName} · ATS Scans: Unlimited`
-              : isLimitReached
-              ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
-              : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAtsScans} Scans`}
-          </span>
           <button
             type="button"
             className="btn-primary"
@@ -1429,131 +1391,97 @@ export default function ATSAnalysis({
         </div>
 
         {/* Card 2: Formatting Checks */}
-        <div className="glass" style={{ padding: "14px 18px" }}>
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: "white",
-              marginBottom: 10,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <span>Formatting Checks</span>
-            {!hasSubscription && (
-              <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
-                3 Visible
-              </span>
-            )}
-          </div>
-          <div
-            style={{
-              fontSize: 11,
-              fontFamily: "JetBrains Mono",
-              color: "rgba(148,163,184,0.4)",
-              marginBottom: 8,
-            }}
-          >
-            {passCount}/{checks.length} passing
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            {/* Visible Checks (Top 3) */}
-            {checks.slice(0, 3).map((c) => (
-              <div
-                key={c.label}
+        {(() => {
+          const renderCheckRow = (c: CheckItem) => (
+            <div
+              key={c.label}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "3px 6px",
+              }}
+            >
+              <span
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "3px 6px",
+                  fontSize: 12,
+                  color: c.pass ? "#10b981" : "#ef4444",
+                  flexShrink: 0,
                 }}
               >
+                {c.pass ? "✓" : "✗"}
+              </span>
+              <span
+                style={{
+                  fontSize: 12,
+                  color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
+                }}
+              >
+                {c.label}
+              </span>
+              {!c.pass && c.note && (
                 <span
                   style={{
-                    fontSize: 12,
-                    color: c.pass ? "#10b981" : "#ef4444",
-                    flexShrink: 0,
+                    fontSize: 11,
+                    color: "rgba(252,165,165,0.5)",
+                    fontFamily: "JetBrains Mono",
                   }}
                 >
-                  {c.pass ? "✓" : "✗"}
+                  — {c.note}
                 </span>
-                <span
-                  style={{
-                    fontSize: 12,
-                    color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
-                  }}
-                >
-                  {c.label}
-                </span>
-                {!c.pass && c.note && (
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: "rgba(252,165,165,0.5)",
-                      fontFamily: "JetBrains Mono",
-                    }}
-                  >
-                    — {c.note}
+              )}
+            </div>
+          );
+          const visibleChecks = isSubActive ? checks : checks.slice(0, 2);
+          const lockedChecks = !isSubActive ? checks.slice(2) : [];
+
+          return (
+            <div className="glass" style={{ padding: "14px 18px" }}>
+              <div
+                style={{
+                  fontSize: 14,
+                  fontWeight: 700,
+                  color: "white",
+                  marginBottom: 10,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span>Formatting Checks</span>
+                {!isSubActive && checks.length > 2 && (
+                  <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
+                    2/{checks.length} Visible
                   </span>
                 )}
               </div>
-            ))}
-
-            {/* Locked/Unlocked Checks */}
-            {checks.length > 3 && (
-              <LockedBlurOverlay
-                isLocked={!hasSubscription}
-                onOpenUpgradeModal={handleUpgradeClick}
-                customText="to view remaining checks"
+              <div
+                style={{
+                  fontSize: 11,
+                  fontFamily: "JetBrains Mono",
+                  color: "rgba(148,163,184,0.4)",
+                  marginBottom: 8,
+                }}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 0" }}>
-                  {checks.slice(3).map((c) => (
-                    <div
-                      key={c.label}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: "3px 6px",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: c.pass ? "#10b981" : "#ef4444",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {c.pass ? "✓" : "✗"}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: c.pass ? "rgba(226,232,240,0.7)" : "rgba(252,165,165,0.9)",
-                        }}
-                      >
-                        {c.label}
-                      </span>
-                      {!c.pass && c.note && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            color: "rgba(252,165,165,0.5)",
-                            fontFamily: "JetBrains Mono",
-                          }}
-                        >
-                          — {c.note}
-                        </span>
-                      )}
+                {passCount}/{checks.length} passing
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                {visibleChecks.map(renderCheckRow)}
+                {lockedChecks.length > 0 && (
+                  <LockedBlurOverlay
+                    isLocked
+                    onOpenUpgradeModal={handleUpgradeClick}
+                    customText="to view remaining checks"
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 0" }}>
+                      {lockedChecks.map(renderCheckRow)}
                     </div>
-                  ))}
-                </div>
-              </LockedBlurOverlay>
-            )}
-          </div>
-        </div>
+                  </LockedBlurOverlay>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Card 3: Keyword Coverage */}
         <div className="glass" style={{ padding: "14px 18px" }}>
@@ -1590,71 +1518,107 @@ export default function ATSAnalysis({
       </div>
 
       {/* Recommendations */}
-      <div className="glass" style={{ padding: "20px 24px" }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 16 }}>
-          Prioritized Recommendations
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {recommendations.length === 0 ? (
+      {(() => {
+        const renderRecommendationRow = (r: Recommendation, i: number) => {
+          const tagClasses = {
+            Critical: "tag-red",
+            High: "tag-amber",
+            Medium: "tag-cyan",
+            Low: "tag-green",
+          };
+          const tc = tagClasses[r.priority as keyof typeof tagClasses] || "tag-purple";
+          return (
             <div
+              key={`${r.priority}-${i}`}
               style={{
-                padding: "16px 20px",
-                borderRadius: 10,
-                background: "rgba(16, 185, 129, 0.05)",
-                border: "1px solid rgba(16, 185, 129, 0.2)",
-                fontSize: 13,
-                color: "#6ee7b7",
                 display: "flex",
                 alignItems: "center",
-                gap: 10,
+                gap: 16,
+                padding: "13px 16px",
+                borderRadius: 10,
+                background: "rgba(255,255,255,0.03)",
+                border: "1px solid rgba(255,255,255,0.06)",
+                flexWrap: "wrap",
               }}
             >
-              <span>✓</span>
-              <span>No critical ATS issues detected. Your resume matches key criteria for this target role!</span>
+              <span className={`tag ${tc}`} style={{ padding: "4px 10px", fontSize: 11 }}>
+                {r.priority}
+              </span>
+              <span style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,0.8)", minWidth: 200 }}>
+                {r.text}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
+                onClick={() => handleNav("resume-editor")}
+              >
+                {r.fix}
+              </button>
             </div>
-          ) : (
-            recommendations.map((r, i) => {
-              const tagClasses = {
-                Critical: "tag-red",
-                High: "tag-amber",
-                Medium: "tag-cyan",
-                Low: "tag-green",
-              };
-              const tc = tagClasses[r.priority as keyof typeof tagClasses] || "tag-purple";
-              return (
+          );
+        };
+        const visibleRecs = isSubActive ? recommendations : recommendations.slice(0, 2);
+        const lockedRecs = !isSubActive ? recommendations.slice(2) : [];
+
+        return (
+          <div className="glass" style={{ padding: "20px 24px" }}>
+            <div
+              style={{
+                fontSize: 14,
+                fontWeight: 700,
+                color: "white",
+                marginBottom: 16,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Prioritized Recommendations</span>
+              {!isSubActive && recommendations.length > 2 && (
+                <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
+                  2/{recommendations.length} Visible
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {recommendations.length === 0 ? (
                 <div
-                  key={i}
                   style={{
+                    padding: "16px 20px",
+                    borderRadius: 10,
+                    background: "rgba(16, 185, 129, 0.05)",
+                    border: "1px solid rgba(16, 185, 129, 0.2)",
+                    fontSize: 13,
+                    color: "#6ee7b7",
                     display: "flex",
                     alignItems: "center",
-                    gap: 16,
-                    padding: "13px 16px",
-                    borderRadius: 10,
-                    background: "rgba(255,255,255,0.03)",
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    flexWrap: "wrap",
+                    gap: 10,
                   }}
                 >
-                  <span className={`tag ${tc}`} style={{ padding: "4px 10px", fontSize: 11 }}>
-                    {r.priority}
-                  </span>
-                  <span style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,0.8)", minWidth: 200 }}>
-                    {r.text}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
-                    onClick={() => handleNav("resume-editor")}
-                  >
-                    {r.fix}
-                  </button>
+                  <span>✓</span>
+                  <span>No critical ATS issues detected. Your resume matches key criteria for this target role!</span>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+              ) : (
+                <>
+                  {visibleRecs.map((r, i) => renderRecommendationRow(r, i))}
+                  {lockedRecs.length > 0 && (
+                    <LockedBlurOverlay
+                      isLocked
+                      onOpenUpgradeModal={handleUpgradeClick}
+                      customText="to view remaining recommendations"
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {lockedRecs.map((r, i) => renderRecommendationRow(r, i + 2))}
+                      </div>
+                    </LockedBlurOverlay>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

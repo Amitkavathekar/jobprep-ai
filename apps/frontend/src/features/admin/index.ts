@@ -7,6 +7,7 @@ export { default as PlanModal } from "./components/PlanModal";
 export { default as UserDirectory } from "./components/UserDirectory";
 export { default as UserDetailView } from "./components/UserDetailView";
 export { default as EmptyState } from "./components/EmptyState";
+export { default as KpiDrilldownModal } from "./components/KpiDrilldownModal";
 export type {
   PlanData,
   PlanFeatureKey,
