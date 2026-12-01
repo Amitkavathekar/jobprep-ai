@@ -7,6 +7,7 @@ import { DashboardMetrics } from "./components/dashboard-metrics"
 import { DashboardHeader } from "./components/dashboard-header"
 import { RecentActivity } from "./components/recent-activity"
 import { ResumeTable } from "./components/resume-table"
+import { BillingInvoices } from "./components/billing-invoices"
 import type { DashboardUser } from "./types"
 
 function subscribeToUserChanges(onChange: () => void) {
@@ -76,6 +77,7 @@ export default function DashboardPage() {
         <ResumeTable />
         <RecentActivity />
       </div>
+      <BillingInvoices />
     </main>
   )
 }

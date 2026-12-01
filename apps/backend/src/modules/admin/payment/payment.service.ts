@@ -1,5 +1,6 @@
 import { TransactionModel } from "./payment.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
+import { syncInvoiceRefundStatus } from "../../user/payments/invoice.service";
 
 export const DEFAULT_TRANSACTIONS = [
   {
@@ -122,6 +123,10 @@ export async function refundPaymentService(id: string, reason: string = "Admin p
   (txn as any).status = "Refunded";
   (txn as any).reason = reason;
   await txn.save();
+
+  await syncInvoiceRefundStatus(txn._id).catch((err) => {
+    console.warn("Could not sync invoice refund status:", err);
+  });
 
   await logAdminActivity(
     `Processed refund of ₹${txn.amount} for transaction ${(txn as any).transactionId}`,

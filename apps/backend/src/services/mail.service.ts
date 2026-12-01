@@ -1,11 +1,18 @@
 import nodemailer, { Transporter } from "nodemailer";
 import { ENV } from "../config/env";
 
+interface MailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType?: string;
+}
+
 interface SendMailOptions {
   to: string;
   subject: string;
   text?: string;
   html?: string;
+  attachments?: MailAttachment[];
 }
 
 export class MailService {
@@ -66,6 +73,7 @@ export class MailService {
         subject: options.subject,
         text: options.text,
         html: options.html,
+        attachments: options.attachments,
       });
 
       console.log(`[MailService] Email sent successfully to ${options.to}. MessageId: ${info.messageId}`);
@@ -295,6 +303,163 @@ export class MailService {
       subject: mailSubject,
       text,
       html,
+    });
+  }
+
+  public static async sendPaymentConfirmationEmail(options: {
+    to: string;
+    customerName?: string;
+    invoiceNumber: string;
+    planName: string;
+    planDuration?: string;
+    amount: number;
+    currency?: string;
+    paymentId: string;
+    orderId: string;
+    paymentDate: Date;
+    transactionStatus: string;
+    gstDetails?: {
+      applicable: boolean;
+      rate: number;
+      taxableAmount: number;
+      totalTaxAmount: number;
+      companyGstin?: string;
+    };
+    pdfBuffer: Buffer;
+    pdfFileName: string;
+  }): Promise<{ success: boolean; messageId?: string }> {
+    const safeName = this.escapeHtml(options.customerName || "Candidate");
+    const safeInvoice = this.escapeHtml(options.invoiceNumber);
+    const safePlan = this.escapeHtml(options.planName);
+    const safeDuration = options.planDuration
+      ? this.escapeHtml(options.planDuration)
+      : "";
+    const safePaymentId = this.escapeHtml(options.paymentId);
+    const safeOrderId = this.escapeHtml(options.orderId);
+    const safeStatus = this.escapeHtml(options.transactionStatus || "Success");
+    const currency = (options.currency || "INR").toUpperCase();
+    const formattedAmount = `${currency === "INR" ? "₹" : `${currency} `}${Number(
+      options.amount || 0
+    ).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+    const formattedDate = new Date(options.paymentDate).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }) + " IST";
+    const dashboardUrl = `${ENV.FRONTEND_URL}/user/dashboard`;
+
+    const gstHtmlRow =
+      options.gstDetails?.applicable && options.gstDetails.totalTaxAmount > 0
+        ? `
+          <tr>
+            <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">GST (${options.gstDetails.rate}%${
+              options.gstDetails.companyGstin
+                ? ` · GSTIN ${this.escapeHtml(options.gstDetails.companyGstin)}`
+                : ""
+            })</td>
+            <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${
+              currency === "INR" ? "₹" : `${currency} `
+            }${Number(options.gstDetails.totalTaxAmount).toLocaleString("en-IN", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })} (included)</td>
+          </tr>
+        `
+        : "";
+
+    const gstText =
+      options.gstDetails?.applicable && options.gstDetails.totalTaxAmount > 0
+        ? `\nGST (${options.gstDetails.rate}%): ${options.gstDetails.totalTaxAmount.toFixed(2)} (included)`
+        : "";
+
+    const mailSubject = `JobPrep AI - Payment Confirmation & Invoice (${options.invoiceNumber})`;
+    const text = `Hi ${options.customerName || "Candidate"},\n\nThank you for upgrading to ${options.planName} on JobPrep AI! Your payment has been confirmed.\n\nInvoice Number: ${options.invoiceNumber}\nPlan: ${options.planName}${options.planDuration ? ` (${options.planDuration})` : ""}\nAmount Paid: ${formattedAmount}${gstText}\nPayment ID: ${options.paymentId}\nOrder ID: ${options.orderId}\nPayment Date: ${formattedDate}\nStatus: ${options.transactionStatus}\n\nYour PDF invoice is attached to this email. You can also view and download your invoices anytime from your dashboard: ${dashboardUrl}`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 26px; font-weight: 800; color: #a78bfa;">JobPrep AI</h1>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">Payment Confirmation &amp; Tax Receipt</p>
+        </div>
+
+        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px;">
+          <div style="display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 14px;">
+            Payment Confirmed
+          </div>
+
+          <p style="margin: 0 0 12px 0; font-size: 15px; color: #f8fafc;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin: 0 0 20px 0; font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+            Thank you for subscribing to <strong>${safePlan}</strong>${safeDuration ? ` (${safeDuration})` : ""} on JobPrep AI. Your subscription is now active, and your PDF invoice is attached to this email.
+          </p>
+
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px;">
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Invoice Number</td>
+              <td style="padding: 8px 0; color: #c4b5fd; font-size: 13px; font-weight: 700; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safeInvoice}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Plan</td>
+              <td style="padding: 8px 0; color: #ffffff; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safePlan}${safeDuration ? ` (${safeDuration})` : ""}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Amount Paid</td>
+              <td style="padding: 8px 0; color: #34d399; font-size: 14px; font-weight: 800; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${this.escapeHtml(formattedAmount)}</td>
+            </tr>
+            ${gstHtmlRow}
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Payment ID</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 12px; font-family: monospace; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safePaymentId}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Order ID</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 12px; font-family: monospace; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${safeOrderId}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">Payment Date</td>
+              <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${this.escapeHtml(formattedDate)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #94a3b8; font-size: 13px;">Status</td>
+              <td style="padding: 8px 0; color: #34d399; font-size: 13px; font-weight: 700; text-align: right;">${safeStatus}</td>
+            </tr>
+          </table>
+
+          <p style="margin: 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5;">
+            You can also view and download all your invoices anytime from the Billing &amp; Invoices section in your JobPrep AI dashboard.
+          </p>
+        </div>
+
+        <div style="text-align: center; margin-top: 22px;">
+          <a href="${dashboardUrl}" style="display: inline-block; padding: 11px 24px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+            Go to Dashboard &amp; Invoices
+          </a>
+        </div>
+
+        <div style="text-align: center; margin-top: 20px; font-size: 11px; color: rgba(148, 163, 184, 0.5); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 16px;">
+          JobPrep AI · AI-Powered Career Intelligence Platform
+        </div>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: mailSubject,
+      text,
+      html,
+      attachments: [
+        {
+          filename: options.pdfFileName,
+          content: options.pdfBuffer,
+          contentType: "application/pdf",
+        },
+      ],
     });
   }
 }

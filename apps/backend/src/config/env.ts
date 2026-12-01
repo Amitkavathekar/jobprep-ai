@@ -19,4 +19,17 @@ export const ENV = {
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || "",
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || "",
+  COMPANY_NAME: process.env.COMPANY_NAME || "JobPrep AI",
+  COMPANY_EMAIL:
+    process.env.COMPANY_EMAIL ||
+    process.env.SMTP_USER ||
+    "support@jobprep.ai",
+  COMPANY_WEBSITE:
+    process.env.COMPANY_WEBSITE ||
+    process.env.FRONTEND_URL ||
+    "https://jobprep.ai",
+  COMPANY_ADDRESS: process.env.COMPANY_ADDRESS || "",
+  COMPANY_GSTIN: process.env.COMPANY_GSTIN || "",
+  GST_ENABLED: process.env.GST_ENABLED === "true",
+  GST_RATE: Number(process.env.GST_RATE) || 0,
 };
