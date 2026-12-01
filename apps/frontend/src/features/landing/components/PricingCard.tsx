@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 export interface PricingPlan {
   name: string;
+  description?: string;
   badge: string;
   tag?: string;
   priceINR: number;
@@ -61,6 +62,12 @@ export function PricingCard({ plan, className }: PricingCardProps) {
             {plan.badge}
           </span>
         </div>
+
+        {plan.description && (
+          <p className="mb-3 text-xs leading-relaxed text-slate-400">
+            {plan.description}
+          </p>
+        )}
 
         <div className="mb-1 flex items-baseline gap-1.5">
           <span className="font-mono text-3xl font-extrabold text-white">

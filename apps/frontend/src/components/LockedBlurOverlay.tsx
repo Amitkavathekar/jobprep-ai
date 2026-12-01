@@ -33,24 +33,28 @@ export default function LockedBlurOverlay({
     e.stopPropagation();
     if (onOpenUpgradeModal) {
       onOpenUpgradeModal();
-    }
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("open-membership-modal"));
+    } else if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("open-membership-modal", {
+          detail: {
+            message: customText
+              ? `Upgrade your plan ${customText}.`
+              : "Your plan limit has been reached. Upgrade your plan to continue.",
+          },
+        })
+      );
     }
   };
 
   return (
     <div
-      className={`group relative overflow-hidden transition-all duration-200 cursor-pointer ${className}`}
+      className={`group relative overflow-hidden transition-all duration-200 ${className}`}
       style={{
         position: "relative",
         overflow: "hidden",
         borderRadius: 12,
-        cursor: "pointer",
         ...style,
       }}
-      onClick={handleOpen}
-      title="Click to unlock with Membership Plan"
     >
       <div
         style={{
@@ -74,9 +78,7 @@ export default function LockedBlurOverlay({
           backdropFilter: "blur(3px)",
           padding: 8,
           zIndex: 10,
-          cursor: "pointer",
         }}
-        onClick={handleOpen}
       >
         <div
           style={{
@@ -89,11 +91,8 @@ export default function LockedBlurOverlay({
             display: "inline-flex",
             alignItems: "center",
             gap: 10,
-            cursor: "pointer",
             transition: "transform 0.15s ease, border-color 0.15s ease",
           }}
-          className="hover:scale-105 hover:border-violet-400"
-          onClick={handleOpen}
         >
           <div
             style={{

@@ -2,6 +2,11 @@ import type { Request, Response, NextFunction } from "express";
 import { analyzeJdAndResume, getLatestAnalysis } from "./ai-analysis.service";
 import { generateInterviewPrep } from "../interview-prep/interview-prep.service";
 import { logUserActivity } from "../users/user-activity.service";
+import {
+  checkFeatureLimit,
+  incrementFeatureUsage,
+  getUserSubscriptionAndUsage,
+} from "../subscriptions/subscription-limit.service";
 
 export async function analyzeController(
   req: Request,
@@ -27,7 +32,7 @@ export async function analyzeController(
       return;
     }
 
-    const userId = (req as any).user?.id;
+    const userId = (req as any).user?.id || (req as any).user?._id;
     if (!userId) {
       res.status(401).json({
         success: false,
@@ -36,7 +41,32 @@ export async function analyzeController(
       return;
     }
 
+    // Backend validation of subscription expiry & feature limit
+    const limitCheck = await checkFeatureLimit(userId, "ai_analysis");
+    if (!limitCheck.allowed) {
+      res.status(403).json({
+        success: false,
+        limitReached: true,
+        isExpired: limitCheck.isExpired,
+        feature: "ai_analysis",
+        message:
+          limitCheck.message ||
+          "Your plan limit has been reached. Upgrade your plan to continue.",
+        data: limitCheck.details,
+      });
+      return;
+    }
+
     const result = await analyzeJdAndResume(file, jobDescription.trim(), userId);
+
+    try {
+      await incrementFeatureUsage(userId, "ai_analysis", {
+        type: "ai_analysis",
+        score: typeof result.score === "number" ? result.score : 0,
+      });
+    } catch (usageErr) {
+      console.warn("Could not increment AI Analysis feature usage:", usageErr);
+    }
 
     try {
       const fileName = file.originalname || "Resume";
@@ -50,24 +80,43 @@ export async function analyzeController(
       );
     } catch {}
 
-    // Automatically generate tailored Interview Prep questions & answers during Step 2
+    // Automatically generate tailored Interview Prep questions & answers during Step 2 (if permitted by plan)
     try {
-      await generateInterviewPrep(userId);
-      await logUserActivity(
-        userId,
-        "interview_prep",
-        `Generated Tailored Interview Question Bank`,
-        `Curated domain-specific Q&As and personalized study plan`,
-        { role: (result as any).targetJobRole }
-      );
+      const prepCheck = await checkFeatureLimit(userId, "question_bank");
+      if (prepCheck.allowed) {
+        const prepResult = await generateInterviewPrep(userId);
+        if (prepResult) {
+          await incrementFeatureUsage(userId, "question_bank", {
+            source: "ai_analysis_step2",
+            role: (result as any).targetJobRole,
+          });
+        }
+        await logUserActivity(
+          userId,
+          "interview_prep",
+          `Generated Tailored Interview Question Bank`,
+          `Curated domain-specific Q&As and personalized study plan`,
+          { role: (result as any).targetJobRole }
+        );
+      }
     } catch (prepErr) {
       console.warn("Interview prep generation warning during Step 2 validation:", prepErr);
     }
 
+    let userSubscriptionData: any = null;
+    try {
+      userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+    } catch {}
+
     res.status(200).json({
       success: true,
       message: "Resume & Job Description analyzed and Interview Prep generated successfully.",
-      data: result,
+      data: {
+        ...result,
+        subscription: userSubscriptionData,
+        usage: userSubscriptionData?.usage,
+        remaining: userSubscriptionData?.usage?.aiAnalyses?.remaining,
+      },
     });
   } catch (error) {
     next(error);
@@ -80,11 +129,26 @@ export async function getLatestAnalysisController(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const userId = (req as any).user?.id;
+    const userId = (req as any).user?.id || (req as any).user?._id;
     if (!userId) {
       res.status(401).json({
         success: false,
         message: "Authentication required to retrieve analysis.",
+      });
+      return;
+    }
+
+    const details = await getUserSubscriptionAndUsage(userId);
+    if (details.isExpired || !details.featurePermissions?.aiAnalysis || details.usage?.aiAnalyses?.isDisabled) {
+      res.status(403).json({
+        success: false,
+        limitReached: true,
+        isExpired: details.isExpired,
+        feature: "ai_analysis",
+        message: details.isExpired
+          ? "Your subscription has expired. Upgrade your plan to continue."
+          : "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access.",
+        data: details,
       });
       return;
     }

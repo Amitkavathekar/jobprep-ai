@@ -5,3 +5,6 @@ export * from "./notificationService";
 export * from "./planService";
 export * from "./supportTickets";
 export * from "./userService";
+export * from "./adminUserService";
+export * from "./dashboardService";
+export * from "./paymentService";

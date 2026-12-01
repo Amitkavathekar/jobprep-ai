@@ -2,19 +2,14 @@
 
 import React, { useState } from "react";
 import { PlanData } from "@/components/admin/PlanModal";
-import { Coupon } from "@/types";
-import {
-  validateCouponApi,
-  isCouponApplicableToPlan,
-  calculateCouponPrice,
-} from "@/services/couponService";
 
 export interface UserMembershipModalProps {
   isOpen: boolean;
   onClose: () => void;
   plans: PlanData[];
   currentPlanId?: string | null;
-  onSubscribe: (plan: PlanData) => void;
+  upgradeMessage?: string | null;
+  onSubscribe: (plan: PlanData) => Promise<void> | void;
 }
 
 export default function UserMembershipModal({
@@ -22,46 +17,12 @@ export default function UserMembershipModal({
   onClose,
   plans,
   currentPlanId = null,
+  upgradeMessage = null,
   onSubscribe,
 }: UserMembershipModalProps) {
-  const [couponCode, setCouponCode] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
-  const [couponMsg, setCouponMsg] = useState<{ type: "success" | "error" | "warning"; text: string } | null>(null);
+  const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
 
   if (!isOpen) return null;
-
-  const handleApplyCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanCode = couponCode.trim().toUpperCase();
-    if (!cleanCode) return;
-
-    try {
-      const result = await validateCouponApi(cleanCode);
-
-      if (!result.valid || !result.coupon) {
-        setAppliedCoupon(null);
-        setCouponMsg({ type: "error", text: result.message || `Invalid coupon code "${cleanCode}".` });
-        return;
-      }
-
-      const found = result.coupon;
-      if (found.status === "Expired") {
-        setAppliedCoupon(null);
-        setCouponMsg({ type: "error", text: `Coupon "${found.code}" has expired.` });
-        return;
-      }
-
-      setAppliedCoupon(found);
-      const plansLabel = found.applicablePlans?.join(", ") || "All Plans";
-      setCouponMsg({
-        type: "success",
-        text: `Coupon "${found.code}" applied! (${found.discountType === "Percentage" ? found.discountValue + "% OFF" : "₹" + found.discountValue + " OFF"}). Valid for: ${plansLabel}.`,
-      });
-    } catch {
-      setAppliedCoupon(null);
-      setCouponMsg({ type: "error", text: `Error validating coupon "${cleanCode}".` });
-    }
-  };
 
   return (
     <div
@@ -95,7 +56,7 @@ export default function UserMembershipModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28 }}>
           <div>
             <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", borderRadius: 20, background: "rgba(124,58,237,0.15)", border: "1px solid rgba(124,58,237,0.3)", color: "#c4b5fd", fontSize: 12, fontWeight: 700, marginBottom: 8, fontFamily: "JetBrains Mono" }}>
               ⚡ UNLOCK ALL PREMIUM FEATURES
@@ -104,7 +65,7 @@ export default function UserMembershipModal({
               Upgrade Your <span className="gradient-text">Membership Plan</span>
             </h2>
             <p style={{ color: "rgba(148,163,184,0.7)", fontSize: 14, margin: "6px 0 0" }}>
-              Unlock complete AI analysis, all ATS checks, unlimited mock interview questions & full model answers.
+              Unlock complete AI analysis, all ATS checks, unlimited mock interview questions &amp; full model answers.
             </p>
           </div>
           <button
@@ -129,82 +90,45 @@ export default function UserMembershipModal({
           </button>
         </div>
 
-        {/* Coupon Bar */}
-        <div
-          style={{
-            background: "rgba(124, 58, 237, 0.08)",
-            border: "1px solid rgba(124, 58, 237, 0.2)",
-            borderRadius: 14,
-            padding: "12px 18px",
-            marginBottom: 24,
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 18 }}>🎟️</span>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "white" }}>Have a Discount Coupon?</div>
-              <div style={{ fontSize: 11, color: "rgba(148,163,184,0.6)" }}>Use code FESTIVE25 for 25% OFF or STUDENT50 for 50% OFF (Pro & Elite)</div>
-            </div>
-          </div>
-          <form onSubmit={handleApplyCoupon} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
-              type="text"
-              placeholder="Enter Coupon Code"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
-              style={{
-                background: "rgba(0, 0, 0, 0.4)",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                borderRadius: 8,
-                padding: "7px 12px",
-                color: "white",
-                fontSize: 13,
-                fontFamily: "JetBrains Mono",
-                width: 160,
-                outline: "none",
-              }}
-            />
-            <button
-              type="submit"
-              className="btn-primary"
-              style={{ padding: "7px 16px", fontSize: 12, borderRadius: 8, flexShrink: 0 }}
-            >
-              Apply Code
-            </button>
-          </form>
-        </div>
-
-        {couponMsg && (
+        {/* Upgrade alert notification if limit reached or subscription expired */}
+        {upgradeMessage && (
           <div
             style={{
-              marginBottom: 20,
-              padding: "8px 14px",
-              borderRadius: 8,
-              fontSize: 12,
+              marginBottom: 24,
+              padding: "14px 20px",
+              borderRadius: 14,
+              background: "linear-gradient(135deg, rgba(239, 68, 68, 0.18), rgba(220, 38, 38, 0.08))",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              color: "#fecaca",
+              fontSize: 14,
               fontWeight: 600,
-              background: couponMsg.type === "success" ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
-              color: couponMsg.type === "success" ? "#10b981" : "#fca5a5",
-              border: `1px solid ${couponMsg.type === "success" ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+              boxShadow: "0 4px 16px rgba(239, 68, 68, 0.15)",
             }}
           >
-            {couponMsg.text}
+            <span style={{ fontSize: 20 }}>⚠️</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ color: "#ffffff", fontWeight: 700, fontSize: 14 }}>
+                {upgradeMessage}
+              </div>
+              <div style={{ color: "rgba(254, 202, 202, 0.8)", fontSize: 12, marginTop: 2 }}>
+                Upgrade your subscription to unlock uninterrupted access and continue seamlessly.
+              </div>
+            </div>
           </div>
         )}
 
         {/* Plans Grid */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20, marginBottom: 24 }}>
           {plans.map((plan) => {
-            const isCurrent = currentPlanId === plan.id;
+            const isCurrent = Boolean(
+              currentPlanId &&
+                (currentPlanId === plan.id ||
+                  currentPlanId.toLowerCase() === plan.name.toLowerCase())
+            );
             const isPopular = plan.popular || plan.badge?.toLowerCase().includes("popular");
-            const isEligible = appliedCoupon ? isCouponApplicableToPlan(appliedCoupon, plan.name) : false;
-            const finalPrice = (appliedCoupon && isEligible)
-              ? calculateCouponPrice(plan.priceINR, appliedCoupon)
-              : plan.priceINR;
 
             return (
               <div
@@ -214,9 +138,7 @@ export default function UserMembershipModal({
                   background: isPopular
                     ? "linear-gradient(160deg, rgba(124, 58, 237, 0.2), rgba(15, 15, 42, 0.9))"
                     : "rgba(255, 255, 255, 0.03)",
-                  border: isEligible && appliedCoupon
-                    ? "2px solid #10b981"
-                    : isPopular
+                  border: isPopular
                     ? "2px solid rgba(124, 58, 237, 0.7)"
                     : "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: 18,
@@ -224,9 +146,7 @@ export default function UserMembershipModal({
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  boxShadow: isEligible && appliedCoupon
-                    ? "0 8px 25px rgba(16, 185, 129, 0.25)"
-                    : isPopular
+                  boxShadow: isPopular
                     ? "0 12px 30px rgba(124, 58, 237, 0.3)"
                     : undefined,
                   transition: "transform 0.2s ease, border-color 0.2s ease",
@@ -257,33 +177,27 @@ export default function UserMembershipModal({
                   <div style={{ fontSize: 13, fontWeight: 700, color: "rgba(148,163,184,0.8)", marginBottom: 4, fontFamily: "JetBrains Mono" }}>
                     {plan.duration}
                   </div>
-                  <h3 style={{ fontSize: 18, fontWeight: 800, color: "white", margin: "0 0 12px 0" }}>
+                  <h3 style={{ fontSize: 18, fontWeight: 800, color: "white", margin: "0 0 6px 0" }}>
                     {plan.name}
                   </h3>
+                  {plan.description && (
+                    <p style={{ fontSize: 12, color: "rgba(148,163,184,0.8)", margin: "0 0 10px 0", lineHeight: 1.4 }}>
+                      {plan.description}
+                    </p>
+                  )}
 
                   {/* Price display */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 16 }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                       <span style={{ fontSize: 28, fontWeight: 900, color: "white", letterSpacing: "-0.03em" }}>
-                        ₹{finalPrice.toLocaleString()}
+                        ₹{plan.priceINR.toLocaleString()}
                       </span>
-                      {(isEligible || (plan.originalPriceINR && plan.originalPriceINR > plan.priceINR)) && (
+                      {plan.originalPriceINR && plan.originalPriceINR > plan.priceINR && (
                         <span style={{ fontSize: 14, color: "rgba(148,163,184,0.5)", textDecoration: "line-through" }}>
-                          ₹{(isEligible ? plan.priceINR : plan.originalPriceINR || plan.priceINR).toLocaleString()}
-                        </span>
-                      )}
-                      {appliedCoupon && isEligible && (
-                        <span style={{ fontSize: 11, color: "#10b981", fontWeight: 700, fontFamily: "JetBrains Mono" }}>
-                          ({appliedCoupon.discountType === "Percentage" ? `${appliedCoupon.discountValue}% OFF` : `₹${appliedCoupon.discountValue} OFF`})
+                          ₹{plan.originalPriceINR.toLocaleString()}
                         </span>
                       )}
                     </div>
-
-                    {appliedCoupon && !isEligible && (
-                      <div style={{ fontSize: 11, color: "#f59e0b", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                        ⚠️ Coupon {appliedCoupon.code} not valid for {plan.name}
-                      </div>
-                    )}
                   </div>
 
                   {/* Limits summary */}
@@ -308,7 +222,7 @@ export default function UserMembershipModal({
 
                   {/* Features list */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
-                    {plan.features.slice(0, 5).map((feat: string, idx: number) => (
+                    {plan.features.map((feat: string, idx: number) => (
                       <div key={idx} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: "rgba(226, 232, 240, 0.85)" }}>
                         <span style={{ color: "#10b981", fontSize: 12, fontWeight: 800 }}>✓</span>
                         <span>{feat}</span>
@@ -331,13 +245,27 @@ export default function UserMembershipModal({
                     background: isCurrent ? "rgba(16, 185, 129, 0.2)" : undefined,
                     borderColor: isCurrent ? "#10b981" : undefined,
                     color: isCurrent ? "#10b981" : undefined,
+                    opacity: processingPlanId === plan.id ? 0.7 : 1,
+                    cursor: isCurrent || processingPlanId ? "not-allowed" : "pointer",
                   }}
-                  onClick={() => {
-                    onSubscribe(plan);
-                    onClose();
+                  disabled={Boolean(isCurrent || processingPlanId)}
+                  onClick={async () => {
+                    if (isCurrent || processingPlanId) return;
+                    try {
+                      setProcessingPlanId(plan.id);
+                      await onSubscribe(plan);
+                    } catch (err: any) {
+                      alert(err?.response?.data?.message || err?.message || "Failed to initiate payment");
+                    } finally {
+                      setProcessingPlanId(null);
+                    }
                   }}
                 >
-                  {isCurrent ? "✓ Currently Active" : "Subscribe & Unlock All →"}
+                  {isCurrent
+                    ? "✓ Currently Active"
+                    : processingPlanId === plan.id
+                    ? "Processing Payment..."
+                    : "Upgrade Now →"}
                 </button>
               </div>
             );

@@ -2,9 +2,15 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export interface ATSAnalysisProps {
   onNavigate?: (s: Screen) => void;
@@ -235,7 +241,53 @@ export default function ATSAnalysis({
 }: ATSAnalysisProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [hasSubscription, setHasSubscription] = useState(Boolean(hasActiveSubscription));
+
+  // Dynamic live subscription & accurate feature limits from MongoDB Admin plans
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+
+  useEffect(() => {
+    fetchMySubscriptionApi().then((data) => {
+      if (data) {
+        setSubInfo(data);
+        setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+      }
+    });
+
+    const handleSync = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+        }
+      });
+    };
+
+    window.addEventListener("subscription-updated", handleSync);
+    window.addEventListener("subscription-usage-updated", handleSync);
+    return () => {
+      window.removeEventListener("subscription-updated", handleSync);
+      window.removeEventListener("subscription-usage-updated", handleSync);
+    };
+  }, []);
+
+  const [hasSubscription, setHasSubscription] = useState<boolean>(() => {
+    if (Boolean(hasActiveSubscription)) return true;
+    if (typeof window !== "undefined") {
+      try {
+        const u = JSON.parse(localStorage.getItem("user") || "{}");
+        return Boolean(
+          u?.hasActiveSubscription === true ||
+          u?.isSubscribed === true ||
+          (typeof u?.plan === "string" &&
+            u.plan.trim() !== "" &&
+            u.plan.toLowerCase() !== "none" &&
+            u.plan.toLowerCase() !== "free" &&
+            (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+        );
+      } catch {}
+    }
+    return false;
+  });
   const [score, setScore] = useState<number>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -275,6 +327,8 @@ export default function ATSAnalysis({
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
   const [finalResumeRawText, setFinalResumeRawText] = useState("");
   const [analyzedResumeName, setAnalyzedResumeName] = useState<string>("");
+  const [limitError, setLimitError] = useState<string | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(true);
 
   useEffect(() => {
     if (isResumeModalOpen) {
@@ -302,9 +356,16 @@ export default function ATSAnalysis({
         const raw = localStorage.getItem("user");
         if (raw) {
           const u = JSON.parse(raw);
-          if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-            setHasSubscription(true);
-          }
+          const isPaid = Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
+          setHasSubscription(isPaid);
         }
       } catch {}
     };
@@ -371,12 +432,41 @@ export default function ATSAnalysis({
     setRecommendations(dynamicRecs);
   };
 
+  const isSubActive = Boolean(subInfo?.hasActiveSubscription ?? hasSubscription);
+  const atsUsage = subInfo?.usage?.atsScans;
+  const isUnlimitedAts = Boolean(atsUsage?.isUnlimited);
+  const isAtsDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.atsResumeAnalysis === false ||
+        atsUsage?.isDisabled)
+  );
+  const remainingAtsScans = atsUsage
+    ? isUnlimitedAts
+      ? "Unlimited"
+      : atsUsage.remaining
+    : "...";
+  const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled);
+  const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
+
   const analyzeResumeContent = async (
     textOrFile: string | File,
     roleOverride?: string,
     fileNameOverride?: string,
     jdOverride?: string
   ) => {
+    if (isLimitReached || (subInfo && !isUnlimitedAts && typeof atsUsage?.remaining === "number" && atsUsage.remaining <= 0)) {
+      const msg = subInfo?.isExpired
+        ? "Your subscription has expired. Upgrade your plan to continue."
+        : isAtsDisabled
+        ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+        : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
+      setLimitError(msg);
+      openUpgradeModal(msg);
+      return;
+    }
+
+    setLimitError(null);
     setAnalyzing(true);
     try {
       let userId = "";
@@ -417,6 +507,9 @@ export default function ATSAnalysis({
 
       if (res?.data?.success && res.data?.data) {
         const d = res.data.data;
+        if (d.subscription) {
+          setSubInfo(d.subscription);
+        }
         const textForChecks = typeof textOrFile === "string" ? textOrFile : "";
         d._sourceText = textForChecks;
         d._analyzedAt = Date.now();
@@ -427,9 +520,26 @@ export default function ATSAnalysis({
           localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(d));
         }
         localStorage.setItem("jobprep_latest_ats_result", JSON.stringify(d));
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("subscription-usage-updated"));
+          window.dispatchEvent(new Event("activity-updated"));
+        }
       }
-    } catch (err) {
-      console.warn("Real ATS Analysis error, keeping previous score:", err);
+    } catch (err: any) {
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        const msg =
+          err?.response?.data?.message ||
+          "Your ATS Analysis plan limit has been reached. Upgrade your plan to continue.";
+        setLimitError(msg);
+        if (err?.response?.data?.data) {
+          setSubInfo(err.response.data.data);
+        } else {
+          fetchMySubscriptionApi().then((data) => data && setSubInfo(data));
+        }
+        openUpgradeModal(msg);
+      } else {
+        console.warn("Real ATS Analysis error, keeping previous score:", err);
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -445,9 +555,16 @@ export default function ATSAnalysis({
           if (userRaw) {
             const u = JSON.parse(userRaw);
             userId = u?.id || u?._id || "";
-            if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-              setHasSubscription(true);
-            }
+            const isPaid = Boolean(
+              u?.hasActiveSubscription === true ||
+              u?.isSubscribed === true ||
+              (typeof u?.plan === "string" &&
+                u.plan.trim() !== "" &&
+                u.plan.toLowerCase() !== "none" &&
+                u.plan.toLowerCase() !== "free" &&
+                (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+            );
+            setHasSubscription(isPaid);
           }
         } catch {}
 
@@ -569,6 +686,17 @@ export default function ATSAnalysis({
           } catch {}
         }
 
+        const isAnalysisUnlocked = userId
+          ? localStorage.getItem(`jobprep_analysis_unlocked_${userId}`) === "true"
+          : localStorage.getItem("jobprep_analysis_unlocked") === "true";
+
+        if (!data && !parsedATS && !isAnalysisUnlocked) {
+          router.replace("/user/resume");
+          return;
+        }
+
+        setCheckingAccess(false);
+
         // If we have final resume text from Resume Editor, check if it's stale or needs scan
         if (finalResumeText && finalResumeText.trim().length >= 15) {
           const isStale =
@@ -663,6 +791,7 @@ export default function ATSAnalysis({
         }
       } catch (e) {
         console.warn("Could not load latest ATS analysis data:", e);
+        setCheckingAccess(false);
       }
     }
 
@@ -717,6 +846,16 @@ export default function ATSAnalysis({
     if (finalResumeText && finalResumeText.trim().length >= 15) {
       await analyzeResumeContent(finalResumeText, targetRole, uploadedFileName || undefined, targetJd);
     } else {
+      if (isLimitReached) {
+        const msg = subInfo?.isExpired
+          ? "Your subscription has expired. Upgrade your plan to continue."
+          : isAtsDisabled
+          ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+          : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
+        setLimitError(msg);
+        openUpgradeModal(msg);
+        return;
+      }
       setAnalyzing(true);
       try {
         const res = await api.post("/ats/analyze", {
@@ -725,10 +864,19 @@ export default function ATSAnalysis({
           resumeText: "Candidate Professional Experience and Technical Skills",
         });
         if (res?.data?.success && res.data?.data) {
+          if (res.data.data.subscription) setSubInfo(res.data.data.subscription);
           applyATSData(res.data.data);
+          window.dispatchEvent(new Event("subscription-usage-updated"));
         }
-      } catch {
-        setScore((prev) => Math.min(95, Math.max(prev, 82)));
+      } catch (err: any) {
+        if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+          const msg =
+            err?.response?.data?.message ||
+            "Your ATS Analysis plan limit has been reached. Upgrade your plan to continue.";
+          setLimitError(msg);
+          if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+          openUpgradeModal(msg);
+        }
       } finally {
         setAnalyzing(false);
       }
@@ -798,6 +946,46 @@ export default function ATSAnalysis({
   const matchCategoryColor =
     score >= 80 ? "#10b981" : score >= 65 ? "#f59e0b" : score > 0 ? "#ef4444" : "rgba(148,163,184,0.6)";
 
+  if (checkingAccess) {
+    return (
+      <div className="flex h-full min-h-[480px] flex-col items-center justify-center gap-3 text-slate-300">
+        <Loader2 className="size-8 animate-spin text-violet-400" />
+        <p className="text-sm font-medium">Loading ATS Analysis...</p>
+      </div>
+    );
+  }
+
+  if (isAtsDisabled) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {subInfo?.isExpired ? "Subscription Expired" : "ATS Analysis Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">
+            {subInfo?.isExpired
+              ? "Your membership plan has expired. Upgrade or renew your plan to continue running ATS Analysis Scans."
+              : "ATS Analysis Scans are not enabled on your current membership plan. Upgrade your plan to unlock access."}
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() =>
+              openUpgradeModal(
+                subInfo?.isExpired
+                  ? "Your subscription has expired. Upgrade your plan to continue."
+                  : "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+              )
+            }
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fade-in page-container"
@@ -855,6 +1043,39 @@ export default function ATSAnalysis({
             flexShrink: 0,
           }}
         >
+          <span
+            style={{
+              fontSize: 11,
+              padding: "5px 14px",
+              borderRadius: 16,
+              background: isUnlimitedAts
+                ? "rgba(16, 185, 129, 0.18)"
+                : isLimitReached
+                ? "rgba(239, 68, 68, 0.2)"
+                : "rgba(124, 58, 237, 0.18)",
+              border: isUnlimitedAts
+                ? "1px solid rgba(16, 185, 129, 0.4)"
+                : isLimitReached
+                ? "1px solid rgba(239, 68, 68, 0.4)"
+                : "1px solid rgba(124, 58, 237, 0.35)",
+              color: isUnlimitedAts ? "#34d399" : isLimitReached ? "#fca5a5" : "#c4b5fd",
+              fontWeight: 700,
+              fontFamily: "Outfit",
+              cursor: isLimitReached ? "pointer" : "default",
+            }}
+            onClick={() => {
+              if (isLimitReached) {
+                openUpgradeModal("Your plan limit has been reached. Upgrade your plan to continue.");
+              }
+            }}
+            title={isLimitReached ? "Click to Upgrade Plan" : undefined}
+          >
+            {isUnlimitedAts
+              ? `⚡ Plan: ${currentPlanName} · ATS Scans: Unlimited`
+              : isLimitReached
+              ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
+              : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAtsScans} Scans`}
+          </span>
           <button
             type="button"
             className="btn-primary"
@@ -885,11 +1106,18 @@ export default function ATSAnalysis({
               gap: 6,
               whiteSpace: "nowrap",
               flexShrink: 0,
+              background: isLimitReached ? "rgba(239, 68, 68, 0.25)" : undefined,
+              border: isLimitReached ? "1px solid rgba(239, 68, 68, 0.45)" : undefined,
+              color: isLimitReached ? "#fca5a5" : undefined,
             }}
             onClick={handleCheckATS}
             disabled={analyzing}
           >
-            {analyzing ? "⚡ Scanning..." : "🎯 Refresh ATS Score"}
+            {analyzing
+              ? "⚡ Scanning..."
+              : isLimitReached
+              ? "🔒 ATS Limit Reached · Upgrade"
+              : "🎯 Refresh ATS Score"}
           </button>
           <button
             type="button"
@@ -1141,6 +1369,43 @@ export default function ATSAnalysis({
         </div>
       )}
 
+      {(isLimitReached || limitError) && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 16px",
+            borderRadius: 12,
+            background: "rgba(239, 68, 68, 0.14)",
+            border: "1px solid rgba(239, 68, 68, 0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <span style={{ fontSize: 13, color: "#fecaca", fontWeight: 600 }}>
+            ⚠️ {limitError || `Your ${currentPlanName} ATS Analysis limit (${atsUsage?.limit ?? 0} scans) has been reached. Upgrade your plan to run more scans.`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              openUpgradeModal(
+                limitError || "Your ATS Analysis limit has been reached. Upgrade your plan to continue."
+              )
+            }
+            className="btn-primary"
+            style={{
+              padding: "6px 14px",
+              fontSize: 12,
+              background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Upgrade Plan →
+          </button>
+        </div>
+      )}
+
       <div className="grid-responsive-3col" style={{ gap: 16, marginBottom: 20 }}>
         {/* Card 1: Score Gauge */}
         <div
@@ -1179,7 +1444,7 @@ export default function ATSAnalysis({
             <span>Formatting Checks</span>
             {!hasSubscription && (
               <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
-                2 Visible
+                3 Visible
               </span>
             )}
           </div>
@@ -1194,8 +1459,8 @@ export default function ATSAnalysis({
             {passCount}/{checks.length} passing
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            {/* Visible Checks (Top 2) */}
-            {checks.slice(0, 2).map((c) => (
+            {/* Visible Checks (Top 3) */}
+            {checks.slice(0, 3).map((c) => (
               <div
                 key={c.label}
                 style={{
@@ -1237,14 +1502,14 @@ export default function ATSAnalysis({
             ))}
 
             {/* Locked/Unlocked Checks */}
-            {checks.length > 2 && (
+            {checks.length > 3 && (
               <LockedBlurOverlay
                 isLocked={!hasSubscription}
                 onOpenUpgradeModal={handleUpgradeClick}
                 customText="to view remaining checks"
               >
                 <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 0" }}>
-                  {checks.slice(2).map((c) => (
+                  {checks.slice(3).map((c) => (
                     <div
                       key={c.label}
                       style={{

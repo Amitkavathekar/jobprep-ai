@@ -1,1 +1,2 @@
-export type { Screen } from "@/types";
+export type { Screen, AdminUser } from "@/types";
+export type { AdminUser as default } from "@/types";

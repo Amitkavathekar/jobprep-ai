@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import AdminSidebar from "@/components/admin-sidebar";
+import { ConfirmModal } from "@/components/common";
 import { usePathname, useRouter } from "next/navigation";
 import { AdminScreen } from "@/types";
 
@@ -9,6 +10,7 @@ export default function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const [isOpen, setIsOpen] = useState(true);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -39,6 +41,7 @@ export default function AdminLayout({
   };
 
   const handleLogout = () => {
+    setIsLogoutConfirmOpen(false);
     try {
       localStorage.clear();
       sessionStorage.clear();
@@ -54,13 +57,23 @@ export default function AdminLayout({
       <AdminSidebar
         active={getActiveScreen()}
         onNavigate={handleNavigate}
-        onLogout={handleLogout}
+        onLogout={() => setIsLogoutConfirmOpen(true)}
         isOpen={isOpen}
         onToggle={() => setIsOpen(!isOpen)}
       />
       <div style={{ flex: 1, height: "100vh", overflowY: "auto" }}>
         {children}
       </div>
+
+      <ConfirmModal
+        isOpen={isLogoutConfirmOpen}
+        title="Sign Out Admin?"
+        message="Are you sure you want to sign out of the Admin Portal?"
+        confirmText="Sign Out"
+        cancelText="Cancel"
+        onCancel={() => setIsLogoutConfirmOpen(false)}
+        onConfirm={handleLogout}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   deleteSupportTicketService,
 } from "./support-ticket.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
+import { getUserSubscriptionAndUsage } from "../../user/subscriptions/subscription-limit.service";
 
 // GET /api/admin/support-tickets
 export const getSupportTickets = async (
@@ -71,11 +72,27 @@ export const createSupportTicket = async (
       email: (req as any).user?.email,
     };
 
+    let effectivePriority = priority || "Medium";
+    const resolvedUserId = (req as any).user?._id || (req as any).user?.id || ticketUser?.id;
+    if (
+      resolvedUserId &&
+      typeof resolvedUserId === "string" &&
+      /^[0-9a-fA-F]{24}$/.test(resolvedUserId) &&
+      (effectivePriority === "High" || effectivePriority === "Urgent" || effectivePriority === "Critical")
+    ) {
+      try {
+        const subDetails = await getUserSubscriptionAndUsage(resolvedUserId);
+        if (!subDetails.featurePermissions?.prioritySupport) {
+          effectivePriority = "Medium";
+        }
+      } catch {}
+    }
+
     const result = await createSupportTicketService({
       category,
       subject,
       description,
-      priority,
+      priority: effectivePriority,
       user: ticketUser,
     });
 

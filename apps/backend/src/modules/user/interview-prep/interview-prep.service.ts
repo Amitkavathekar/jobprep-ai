@@ -5,6 +5,7 @@ import { QuestionCategory } from "./question-category.model";
 import { Question } from "./question.model";
 import { StudyPlan } from "./study-plan.model";
 import { SubscriptionModel } from "../subscriptions/subscription.model";
+import { UserModel } from "../users/user.model";
 
 export interface QuestionItem {
   id: string;
@@ -115,7 +116,14 @@ export async function getExistingInterviewPrep(
       userId: userObjectId,
       expiryDate: { $gte: new Date() },
     });
-    hasActiveSubscription = Boolean(activeSub);
+    const userDoc = await UserModel.findById(userObjectId);
+    const hasPaidPlan = Boolean(
+      userDoc?.plan &&
+      userDoc.plan !== "None" &&
+      userDoc.plan !== "Free" &&
+      (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date())
+    );
+    hasActiveSubscription = Boolean(activeSub || hasPaidPlan);
   } catch (err) {
     console.warn("Could not check subscription status:", err);
   }
@@ -238,7 +246,14 @@ export async function generateInterviewPrep(
       userId: userObjectId,
       expiryDate: { $gte: new Date() },
     });
-    hasActiveSubscription = Boolean(activeSub);
+    const userDoc = await UserModel.findById(userObjectId);
+    const hasPaidPlan = Boolean(
+      userDoc?.plan &&
+      userDoc.plan !== "None" &&
+      userDoc.plan !== "Free" &&
+      (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date())
+    );
+    hasActiveSubscription = Boolean(activeSub || hasPaidPlan);
   } catch (err) {
     console.warn("Could not check subscription status:", err);
   }

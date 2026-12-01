@@ -2,12 +2,37 @@
 
 import { useEffect, useState } from "react"
 import api from "@/lib/axios"
+import {
+  fetchMySubscriptionApi,
+  UserSubscriptionInfo,
+  openUpgradeModal,
+} from "@/services/subscriptionService"
 
 export function DashboardMetrics() {
   const [atsScore, setAtsScore] = useState<number | null>(null)
   const [targetRole, setTargetRole] = useState<string>("")
   const [resumesCount, setResumesCount] = useState<number>(0)
   const [interviewsCount, setInterviewsCount] = useState<number>(0)
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+
+  useEffect(() => {
+    fetchMySubscriptionApi().then((data) => {
+      if (data) setSubInfo(data)
+    })
+
+    const handleSyncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) setSubInfo(data)
+      })
+    }
+
+    window.addEventListener("subscription-updated", handleSyncSub)
+    window.addEventListener("subscription-usage-updated", handleSyncSub)
+    return () => {
+      window.removeEventListener("subscription-updated", handleSyncSub)
+      window.removeEventListener("subscription-usage-updated", handleSyncSub)
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -116,6 +141,26 @@ export function DashboardMetrics() {
     }
   }, [])
 
+  const currentPlan = subInfo?.plan?.name || "Free";
+  const isUnlimitedMock = Boolean(subInfo?.usage?.mockInterviews?.isUnlimited);
+  const isDisabledMock = Boolean(subInfo?.usage?.mockInterviews?.isDisabled);
+  const remainingMock = subInfo?.usage?.mockInterviews
+    ? isDisabledMock
+      ? "Disabled"
+      : isUnlimitedMock
+      ? "Unlimited"
+      : `${subInfo.usage.mockInterviews.remaining} left`
+    : "...";
+  const isUnlimitedAts = Boolean(subInfo?.usage?.atsScans?.isUnlimited);
+  const isDisabledAts = Boolean(subInfo?.usage?.atsScans?.isDisabled);
+  const remainingAts = subInfo?.usage?.atsScans
+    ? isDisabledAts
+      ? "Disabled"
+      : isUnlimitedAts
+      ? "Unlimited"
+      : `${subInfo.usage.atsScans.remaining} left`
+    : "...";
+
   const metrics = [
     {
       label: "ATS Match",
@@ -125,34 +170,44 @@ export function DashboardMetrics() {
       color: "text-cyan-400",
     },
     {
-      label: "Interviews Completed",
+      label: "Mock Interviews",
       value: String(interviewsCount),
-      description: interviewsCount > 0 ? (interviewsCount === 1 ? "1 completed interview" : `${interviewsCount} completed interviews`) : "No interviews yet",
+      description: `Remaining: ${remainingMock}`,
       color: "text-emerald-400",
     },
     {
-      label: "Total Resumes",
-      value: String(resumesCount),
-      unit: "",
-      description: resumesCount > 0 ? `${resumesCount} active resume` : "No resumes uploaded",
-      color: "text-amber-400",
+      label: "ATS Scans Quota",
+      value: isUnlimitedAts ? "∞" : String(subInfo?.usage?.atsScans?.used || 0),
+      description: `Remaining: ${remainingAts}`,
+      color: "text-violet-400",
     },
-  ]
+    {
+      label: "Membership Plan",
+      value: currentPlan,
+      unit: "",
+      description: subInfo?.hasActiveSubscription ? "Active Plan · Manage" : "Free Plan · Upgrade",
+      color: "text-amber-400",
+      onClick: () => openUpgradeModal(),
+    },
+  ];
 
   return (
     <section
       aria-label="Dashboard metrics"
-      className="grid gap-4 sm:grid-cols-3"
+      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
     >
-      {metrics.map(({ label, value, unit, description, color }) => (
+      {metrics.map(({ label, value, unit, description, color, onClick }: any) => (
         <article
-          className="flex min-h-36 flex-col items-center justify-center rounded-2xl border border-white/10 bg-linear-to-br from-violet-300/10 to-slate-900/70 px-5 py-5 text-center shadow-lg shadow-black/10 transition hover:border-white/15 hover:from-violet-300/15"
+          className={`flex min-h-36 flex-col items-center justify-center rounded-2xl border border-white/10 bg-linear-to-br from-violet-300/10 to-slate-900/70 px-5 py-5 text-center shadow-lg shadow-black/10 transition hover:border-white/15 hover:from-violet-300/15 ${
+            onClick ? "cursor-pointer hover:border-violet-500/40" : ""
+          }`}
           key={label}
+          onClick={onClick}
         >
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400/70">
             {label}
           </div>
-          <p className={`mt-3 text-4xl font-extrabold tracking-tight ${color}`}>
+          <p className={`mt-3 text-3xl font-extrabold tracking-tight ${color}`}>
             {value}
             <span className="ml-0.5 text-base font-medium text-slate-400/70">
               {unit}

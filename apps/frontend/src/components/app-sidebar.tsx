@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useMemo, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import api from "@/lib/axios"
 import { fetchCurrentUserApi } from "@/services/userService"
 
@@ -60,6 +60,7 @@ function getStoredUser() {
 const GATED_HREFS = new Set([
   "/user/ai-analysis",
   "/user/resume-editor",
+  "/user/ats-analysis",
   "/user/interview-prep",
   "/user/mock-interview",
 ])
@@ -214,7 +215,9 @@ export function AppSidebar() {
     getIsAnalysisUnlocked,
     () => false
   )
+  const [checkedUserId, setCheckedUserId] = useState<string | null>(null)
   const user = useMemo(() => parseSidebarUser(storedUser), [storedUser])
+  const unlockCheckDone = Boolean(user?.id && checkedUserId === user.id)
 
   useEffect(() => {
     // Fetch live user information directly from MongoDB database
@@ -222,19 +225,22 @@ export function AppSidebar() {
   }, [])
 
   useEffect(() => {
-    if (!user?.id) return
+    const currentUserId = user?.id
+    if (!currentUserId) return
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
     if (!token) return
+
+    let cancelled = false
 
     api.get("/ai-analysis/latest")
       .then((res) => {
         if (res?.data?.success && res.data.data) {
-          localStorage.setItem(`jobprep_analysis_unlocked_${user.id}`, "true")
-          localStorage.setItem(`jobprep_latest_analysis_${user.id}`, JSON.stringify(res.data.data))
+          localStorage.setItem(`jobprep_analysis_unlocked_${currentUserId}`, "true")
+          localStorage.setItem(`jobprep_latest_analysis_${currentUserId}`, JSON.stringify(res.data.data))
           window.dispatchEvent(new Event("jobprep_unlocked"))
         } else {
-          localStorage.removeItem(`jobprep_analysis_unlocked_${user.id}`)
-          localStorage.removeItem(`jobprep_latest_analysis_${user.id}`)
+          localStorage.removeItem(`jobprep_analysis_unlocked_${currentUserId}`)
+          localStorage.removeItem(`jobprep_latest_analysis_${currentUserId}`)
           localStorage.removeItem("jobprep_analysis_unlocked")
           localStorage.removeItem("jobprep_latest_analysis")
           window.dispatchEvent(new Event("jobprep_unlocked"))
@@ -242,14 +248,27 @@ export function AppSidebar() {
       })
       .catch((err) => {
         if (err?.response?.status === 404) {
-          localStorage.removeItem(`jobprep_analysis_unlocked_${user.id}`)
-          localStorage.removeItem(`jobprep_latest_analysis_${user.id}`)
+          localStorage.removeItem(`jobprep_analysis_unlocked_${currentUserId}`)
+          localStorage.removeItem(`jobprep_latest_analysis_${currentUserId}`)
           localStorage.removeItem("jobprep_analysis_unlocked")
           localStorage.removeItem("jobprep_latest_analysis")
           window.dispatchEvent(new Event("jobprep_unlocked"))
         }
       })
+      .finally(() => {
+        if (!cancelled) setCheckedUserId(currentUserId)
+      })
+
+    return () => {
+      cancelled = true
+    }
   }, [user?.id])
+
+  useEffect(() => {
+    if (unlockCheckDone && !isUnlocked && GATED_HREFS.has(pathname)) {
+      router.replace("/user/resume")
+    }
+  }, [unlockCheckDone, isUnlocked, pathname, router])
 
   const initials =
     user?.fullName

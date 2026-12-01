@@ -13,6 +13,11 @@ import {
   Upload,
 } from "lucide-react"
 import api from "@/lib/axios"
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService"
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = [".pdf", ".docx", ".txt"]
@@ -51,6 +56,22 @@ export default function ResumePage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [userId, setUserId] = useState("")
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+
+  useEffect(() => {
+    const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) setSubInfo(data)
+      })
+    }
+    syncSub()
+    window.addEventListener("subscription-updated", syncSub)
+    window.addEventListener("subscription-usage-updated", syncSub)
+    return () => {
+      window.removeEventListener("subscription-updated", syncSub)
+      window.removeEventListener("subscription-usage-updated", syncSub)
+    }
+  }, [])
 
   useEffect(() => {
     const uid = getStoredUserId()
@@ -137,6 +158,22 @@ export default function ResumePage() {
     }
   }, [])
 
+  const aiUsage = subInfo?.usage?.aiAnalyses
+  const isUnlimitedAi = Boolean(aiUsage?.isUnlimited)
+  const isAiDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.aiAnalysis === false ||
+        aiUsage?.isDisabled)
+  )
+  const isAiLimitReached = Boolean(aiUsage?.limitReached || isAiDisabled)
+  const currentPlanName = subInfo?.plan?.name || "Free"
+  const remainingAiAnalyses = aiUsage
+    ? isUnlimitedAi
+      ? "Unlimited"
+      : aiUsage.remaining
+    : "..."
+
   const isJobDescriptionValid = jobDescription.trim().length >= 10
   const canContinue =
     isJobDescriptionValid &&
@@ -216,6 +253,16 @@ export default function ResumePage() {
 
   const continueToAnalysis = async () => {
     if (!canContinue || isAnalyzing) return
+    if (isAiLimitReached) {
+      const msg = subInfo?.isExpired
+        ? "Your subscription has expired. Upgrade your plan to continue."
+        : isAiDisabled
+        ? "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+        : `Your AI Analysis limit (${aiUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+      setAnalysisError(msg)
+      openUpgradeModal(msg)
+      return
+    }
     setIsAnalyzing(true)
     setAnalysisError("")
     setFileError("")
@@ -269,6 +316,7 @@ export default function ResumePage() {
 
           window.dispatchEvent(new Event("jobprep_unlocked"))
           window.dispatchEvent(new Event("storage"))
+          window.dispatchEvent(new Event("subscription-usage-updated"))
           router.push("/user/ai-analysis")
           return
         } else {
@@ -281,10 +329,13 @@ export default function ResumePage() {
           localStorage.getItem("jobprep_latest_analysis")
 
         if (existingStored) {
-          try {
-            await api.post("/interview-prep/generate")
-          } catch (e) {
-            console.warn("Could not generate interview prep on Step 2 reuse:", e)
+          if (subInfo?.featurePermissions?.technicalQuestionBank && !subInfo?.usage?.questionBank?.limitReached) {
+            try {
+              await api.post("/interview-prep/generate")
+              window.dispatchEvent(new Event("subscription-usage-updated"))
+            } catch (e) {
+              console.warn("Could not generate interview prep on Step 2 reuse:", e)
+            }
           }
           router.push("/user/ai-analysis")
           return
@@ -299,6 +350,12 @@ export default function ResumePage() {
         err?.message ||
         "Failed to connect to AI analysis service. Please try again."
       setAnalysisError(msg)
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        fetchMySubscriptionApi().then((data) => {
+          if (data) setSubInfo(data)
+        })
+        openUpgradeModal(msg)
+      }
     } finally {
       setIsAnalyzing(false)
     }
@@ -306,21 +363,46 @@ export default function ResumePage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl pb-8">
-      <header className="mb-7">
-        <div className="mb-2 flex items-center gap-2">
-          <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
-            Step 1 of 2
-          </span>
+      <header className="mb-7 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="mb-2 flex items-center gap-2">
+            <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
+              Step 1 of 2
+            </span>
+          </div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
+            Step 1:{" "}
+            <span className="bg-linear-to-r from-violet-400 to-cyan-300 bg-clip-text text-transparent">
+              Job Description &amp; Resume
+            </span>
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-400">
+            Paste the target job description and upload your resume to unlock Step 2 AI analysis.
+          </p>
         </div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
-          Step 1:{" "}
-          <span className="bg-linear-to-r from-violet-400 to-cyan-300 bg-clip-text text-transparent">
-            Job Description &amp; Resume
-          </span>
-        </h1>
-        <p className="mt-1.5 text-sm text-slate-400">
-          Paste the target job description and upload your resume to unlock Step 2 AI analysis.
-        </p>
+        {subInfo && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isAiLimitReached) {
+                openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.")
+              }
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
+              isUnlimitedAi
+                ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                : isAiLimitReached
+                ? "cursor-pointer border border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
+                : "border border-violet-400/35 bg-violet-500/15 text-violet-200"
+            }`}
+          >
+            {isUnlimitedAi
+              ? `⚡ Plan: ${currentPlanName} · AI Analyses: Unlimited`
+              : isAiLimitReached
+              ? `⚠️ Plan Limit Reached (0 remaining) · Upgrade Now`
+              : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAiAnalyses} AI Analyses`}
+          </button>
+        )}
       </header>
 
       <input
@@ -478,6 +560,28 @@ export default function ResumePage() {
               </p>
             )}
           </section>
+
+          {isAiLimitReached && (
+            <div
+              className="flex items-center justify-between gap-3 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3 text-xs text-rose-200"
+              role="alert"
+            >
+              <span>
+                {subInfo?.isExpired
+                  ? "Your subscription has expired. Upgrade your plan to run AI Analyses."
+                  : isAiDisabled
+                  ? "AI Analysis is disabled on your current plan. Upgrade your plan to unlock it."
+                  : `You have reached your ${currentPlanName} limit (${aiUsage?.limit ?? 0} AI Analyses). Upgrade to continue.`}
+              </span>
+              <button
+                type="button"
+                onClick={() => openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.")}
+                className="shrink-0 rounded-lg bg-linear-to-r from-violet-600 to-pink-500 px-3 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+              >
+                Upgrade Plan →
+              </button>
+            </div>
+          )}
 
           {analysisError && (
             <div

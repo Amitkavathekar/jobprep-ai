@@ -108,6 +108,21 @@ const UserSchema = new Schema({
       type: Boolean,
       default: false,
     },
+
+    status: {
+      type: String,
+      enum: ["Active", "Suspended", "Expired"],
+      default: "Active",
+    },
+
+    plan: {
+      type: String,
+      default: "None",
+    },
+
+    planExpiry: {
+      type: Date,
+    },
   },
   {
     timestamps: true,

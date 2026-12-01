@@ -6,6 +6,12 @@ import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
+import {
+  fetchMySubscriptionApi,
+  consumeFeatureLimitApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export interface ResumeEditorProps {
   onNavigate?: (s: Screen) => void;
@@ -315,12 +321,23 @@ export default function ResumeEditor({
   const [resumeFileName, setResumeFileName] = useState("My_Resume.pdf");
   const [candidateName, setCandidateName] = useState("Candidate");
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+  const [applyingId, setApplyingId] = useState<number | null>(null);
   const [hasSubscription, setHasSubscription] = useState(() => {
     if (Boolean(hasActiveSubscription)) return true;
     if (typeof window !== "undefined") {
       try {
         const u = JSON.parse(localStorage.getItem("user") || "{}");
-        if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) return true;
+        const isPaid = Boolean(
+          u?.hasActiveSubscription === true ||
+          u?.isSubscribed === true ||
+          (typeof u?.plan === "string" &&
+            u.plan.trim() !== "" &&
+            u.plan.toLowerCase() !== "none" &&
+            u.plan.toLowerCase() !== "free" &&
+            (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+        );
+        if (isPaid) return true;
       } catch { }
     }
     return false;
@@ -328,18 +345,36 @@ export default function ResumeEditor({
 
   useEffect(() => {
     const handleSubUpdated = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+        }
+      });
       try {
         const raw = localStorage.getItem("user");
         if (raw) {
           const u = JSON.parse(raw);
-          if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-            setHasSubscription(true);
-          }
+          const isPaid = Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
+          setHasSubscription((prev) => prev || isPaid);
         }
       } catch { }
     };
+    handleSubUpdated();
     window.addEventListener("subscription-updated", handleSubUpdated);
-    return () => window.removeEventListener("subscription-updated", handleSubUpdated);
+    window.addEventListener("subscription-usage-updated", handleSubUpdated);
+    return () => {
+      window.removeEventListener("subscription-updated", handleSubUpdated);
+      window.removeEventListener("subscription-usage-updated", handleSubUpdated);
+    };
   }, []);
 
   const handleNav = (s: Screen) => {
@@ -596,7 +631,57 @@ export default function ResumeEditor({
     setEditorSections(updatedSecs);
   };
 
-  const updateStatus = (id: number, status: Status) => {
+  const optUsage = subInfo?.usage?.resumeOptimizations;
+  const isUnlimitedOpt = Boolean(optUsage?.isUnlimited);
+  const isOptDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.resumeOptimization === false ||
+        optUsage?.isDisabled)
+  );
+  const isOptLimitReached = Boolean(optUsage?.limitReached || isOptDisabled);
+  const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
+  const remainingOptimizations = optUsage
+    ? isUnlimitedOpt
+      ? "Unlimited"
+      : optUsage.remaining
+    : "...";
+
+  const updateStatus = async (id: number, status: Status) => {
+    if (status === "accepted") {
+      if (isOptLimitReached) {
+        openUpgradeModal(
+          subInfo?.isExpired
+            ? "Your subscription has expired. Upgrade your plan to continue."
+            : isOptDisabled
+            ? "Resume Editor optimization is not enabled on your current plan. Upgrade your plan to unlock access."
+            : `Your Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+        );
+        return;
+      }
+
+      setApplyingId(id);
+      try {
+        const targetS = suggestions.find((s) => s.id === id);
+        const res = await consumeFeatureLimitApi("resume_optimization", {
+          suggestionId: id,
+          section: targetS?.section,
+          type: targetS?.type,
+        });
+        if (res.data) {
+          setSubInfo(res.data);
+        }
+        if (!res.allowed) {
+          openUpgradeModal(
+            res.message || "Your Resume Editor limit has been reached. Upgrade your plan to continue."
+          );
+          return;
+        }
+      } finally {
+        setApplyingId(null);
+      }
+    }
+
     const updated = suggestions.map((s) => (s.id === id ? { ...s, status } : s));
     setSuggestions(updated);
     applySuggestionsToSections(updated);
@@ -604,11 +689,41 @@ export default function ResumeEditor({
   };
 
   const startEdit = (s: Suggestion) => {
+    if (isOptLimitReached) {
+      openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
+      return;
+    }
     setEditing(s.id);
     setEditText(s.suggested);
   };
 
-  const saveEdit = (id: number) => {
+  const saveEdit = async (id: number) => {
+    if (isOptLimitReached) {
+      openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
+      return;
+    }
+
+    setApplyingId(id);
+    try {
+      const targetS = suggestions.find((s) => s.id === id);
+      const res = await consumeFeatureLimitApi("resume_optimization", {
+        suggestionId: id,
+        section: targetS?.section,
+        type: "manual_edit_apply",
+      });
+      if (res.data) {
+        setSubInfo(res.data);
+      }
+      if (!res.allowed) {
+        openUpgradeModal(
+          res.message || "Your Resume Editor limit has been reached. Upgrade your plan to continue."
+        );
+        return;
+      }
+    } finally {
+      setApplyingId(null);
+    }
+
     const updated = suggestions.map((s) =>
       s.id === id ? { ...s, suggested: editText, status: "accepted" as Status } : s
     );
@@ -839,6 +954,37 @@ export default function ResumeEditor({
     );
   }
 
+  if (isOptDisabled) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {subInfo?.isExpired ? "Subscription Expired" : "Resume Editor Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">
+            {subInfo?.isExpired
+              ? "Your membership plan has expired. Upgrade or renew your plan to continue using Resume Editor Optimizations."
+              : "Resume Editor Optimization is not enabled on your current membership plan. Upgrade your plan to unlock access."}
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() =>
+              openUpgradeModal(
+                subInfo?.isExpired
+                  ? "Your subscription has expired. Upgrade your plan to continue."
+                  : "Resume Editor is not enabled on your current plan. Upgrade your plan to unlock access."
+              )
+            }
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fade-in page-container"
@@ -873,6 +1019,41 @@ export default function ResumeEditor({
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          {subInfo && (
+            <span
+              style={{
+                fontSize: 11,
+                padding: "5px 14px",
+                borderRadius: 16,
+                background: isUnlimitedOpt
+                  ? "rgba(16, 185, 129, 0.18)"
+                  : isOptLimitReached
+                  ? "rgba(239, 68, 68, 0.2)"
+                  : "rgba(124, 58, 237, 0.18)",
+                border: isUnlimitedOpt
+                  ? "1px solid rgba(16, 185, 129, 0.4)"
+                  : isOptLimitReached
+                  ? "1px solid rgba(239, 68, 68, 0.4)"
+                  : "1px solid rgba(124, 58, 237, 0.35)",
+                color: isUnlimitedOpt ? "#34d399" : isOptLimitReached ? "#fca5a5" : "#c4b5fd",
+                fontWeight: 700,
+                fontFamily: "Outfit",
+                cursor: isOptLimitReached ? "pointer" : "default",
+              }}
+              onClick={() => {
+                if (isOptLimitReached) {
+                  openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
+                }
+              }}
+              title={isOptLimitReached ? "Click to Upgrade Plan" : undefined}
+            >
+              {isUnlimitedOpt
+                ? `✨ Plan: ${currentPlanName} · Optimizations: Unlimited`
+                : isOptLimitReached
+                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
+                : `✨ Plan: ${currentPlanName} · Remaining: ${remainingOptimizations} Optimizations`}
+            </span>
+          )}
           <button
             className="btn-primary"
             style={{ padding: "9px 18px", fontSize: 13 }}
@@ -1244,6 +1425,45 @@ export default function ResumeEditor({
               </button>
             </div>
 
+            {/* Limit Reached Banner */}
+            {isOptLimitReached && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  background: "rgba(239, 68, 68, 0.14)",
+                  border: "1px solid rgba(239, 68, 68, 0.4)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <span style={{ fontSize: 12, color: "#fecaca", fontWeight: 600 }}>
+                  ⚠️ Your {currentPlanName} Resume Editor optimization limit ({optUsage?.limit ?? 0}) has been reached.
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openUpgradeModal("Your Resume Editor limit has been reached. Upgrade your plan to continue.")
+                  }
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 8,
+                    background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+                    border: "none",
+                    color: "white",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Upgrade Plan →
+                </button>
+              </div>
+            )}
+
             {/* AI Suggestions List */}
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {suggestions.length === 0 ? (
@@ -1447,14 +1667,23 @@ export default function ResumeEditor({
                                 <button
                                   type="button"
                                   className="btn-primary"
+                                  disabled={applyingId === s.id}
                                   style={{
                                     padding: "7px 16px",
                                     fontSize: 13,
-                                    background: "linear-gradient(135deg, #10b981, #059669)",
+                                    background: isOptLimitReached
+                                      ? "rgba(239, 68, 68, 0.2)"
+                                      : "linear-gradient(135deg, #10b981, #059669)",
+                                    border: isOptLimitReached ? "1px solid rgba(239,68,68,0.4)" : undefined,
+                                    color: isOptLimitReached ? "#fca5a5" : undefined,
                                   }}
                                   onClick={() => updateStatus(s.id, "accepted")}
                                 >
-                                  ✓ Apply
+                                  {applyingId === s.id
+                                    ? "Applying..."
+                                    : isOptLimitReached
+                                    ? "🔒 Limit Reached"
+                                    : "✓ Apply"}
                                 </button>
                                 <button
                                   type="button"

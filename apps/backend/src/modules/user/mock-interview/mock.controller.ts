@@ -12,6 +12,11 @@ import { MockInterviewsReport } from "../reports/mock-interview-report.model";
 import { UserActivity } from "../users/user-activity.model";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { verifyToken } from "../../../shared/utils/jwt.utils";
+import {
+  checkFeatureLimit,
+  incrementFeatureUsage,
+  getUserSubscriptionAndUsage,
+} from "../subscriptions/subscription-limit.service";
 
 function extractUserId(req: Request): string | undefined {
   if ((req as any).user?.id || (req as any).user?._id) {
@@ -54,6 +59,24 @@ export async function chatWithAlexController(
   next: NextFunction
 ): Promise<void> {
   try {
+    const userId = extractUserId(req);
+    if (userId) {
+      const limitCheck = await checkFeatureLimit(userId, "mock_interview");
+      if (!limitCheck.allowed) {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          limitReached: true,
+          isExpired: limitCheck.isExpired,
+          feature: "mock_interview",
+          message:
+            limitCheck.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue.",
+          data: limitCheck.details,
+        });
+        return;
+      }
+    }
+
     const { message, history, targetRole, category } = req.body;
     if (!message || typeof message !== "string") {
       res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: "A message string is required." });
@@ -74,6 +97,25 @@ export async function evaluateAnswerController(
 ): Promise<void> {
   try {
     const userId = extractUserId(req);
+
+    // If candidate has reached limit, enforce plan upgrade
+    if (userId) {
+      const limitCheck = await checkFeatureLimit(userId, "mock_interview");
+      if (!limitCheck.allowed) {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          limitReached: true,
+          isExpired: limitCheck.isExpired,
+          feature: "mock_interview",
+          message:
+            limitCheck.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue.",
+          data: limitCheck.details,
+        });
+        return;
+      }
+    }
+
     const { question, category, hint, answer, difficulty, roleTitle } = req.body;
     if (!question) {
       res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: "Question is required." });
@@ -103,6 +145,24 @@ export async function generateQuestionsController(
 ): Promise<void> {
   try {
     const userId = extractUserId(req);
+
+    if (userId) {
+      const limitCheck = await checkFeatureLimit(userId, "mock_interview");
+      if (!limitCheck.allowed) {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          limitReached: true,
+          isExpired: limitCheck.isExpired,
+          feature: "mock_interview",
+          message:
+            limitCheck.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue.",
+          data: limitCheck.details,
+        });
+        return;
+      }
+    }
+
     const { category, count = 10, difficulty = "Medium", roleTitle, jdText, resumeId, resumeText, localJd } = req.body;
 
     const result = await generateDynamicQuestionsWithGroq({
@@ -137,7 +197,26 @@ export async function generateScorecardController(
       (req as any).user?.id ||
       (req as any).user?._id ||
       req.body?.userId ||
-      req.body?.user_id;
+      req.body?.user_id ||
+      extractUserId(req);
+
+    if (userId) {
+      const limitCheck = await checkFeatureLimit(userId, "mock_interview");
+      if (!limitCheck.allowed) {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          limitReached: true,
+          isExpired: limitCheck.isExpired,
+          feature: "mock_interview",
+          message:
+            limitCheck.message ||
+            "Your plan limit has been reached. Upgrade your plan to continue.",
+          data: limitCheck.details,
+        });
+        return;
+      }
+    }
+
     const { interviewType, difficulty, questions, answers, roleTitle } = req.body;
 
     const data = await generateMockScorecardWithGroq({
@@ -150,8 +229,8 @@ export async function generateScorecardController(
     });
 
     if (userId) {
+      const score = (data as any)?.overallScore || (data as any)?.score || 0;
       try {
-        const score = (data as any)?.overallScore || (data as any)?.score || 0;
         await logUserActivity(
           userId,
           "mock_interview",
@@ -160,9 +239,35 @@ export async function generateScorecardController(
           { score, interviewType, roleTitle }
         );
       } catch {}
+
+      // Automatically record successful mock interview usage (failed operations do not reach here)
+      try {
+        await incrementFeatureUsage(userId, "mock_interview", {
+          interviewType,
+          score,
+          roleTitle,
+        });
+      } catch (usageErr) {
+        console.error("Failed to update Mock Interview feature usage:", usageErr);
+      }
     }
 
-    res.status(HTTP_STATUS.OK).json({ success: true, data });
+    let userSubscriptionData: any = null;
+    if (userId) {
+      try {
+        userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+      } catch {}
+    }
+
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      data: {
+        ...(data as any),
+        subscription: userSubscriptionData,
+        usage: userSubscriptionData?.usage,
+        remaining: userSubscriptionData?.usage?.mockInterviews?.remaining,
+      },
+    });
   } catch (error) {
     next(error);
   }

@@ -1,0 +1,520 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { AdminUser } from '../../types';
+import { PlanData } from './PlanModal';
+import { fetchPlansApi } from '@/services/planService';
+import EmptyState from './EmptyState';
+import UserDetailView from './UserDetailView';
+
+interface UserDirectoryProps {
+  users: AdminUser[];
+  plans?: PlanData[];
+  onSuspendUser: (user: AdminUser) => void;
+  onChangePlan: (user: AdminUser, newPlan: string) => void;
+  onIssueRefund?: (user: AdminUser, amount: string) => void;
+  onResetPassword?: (user: AdminUser) => void;
+}
+
+export default function UserDirectory({
+  users,
+  plans,
+  onSuspendUser,
+  onChangePlan,
+  onIssueRefund = () => {},
+  onResetPassword = () => {},
+}: UserDirectoryProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlPlan = searchParams.get('plan');
+  const urlFilter = searchParams.get('filter');
+
+  const [availablePlans, setAvailablePlans] = useState<PlanData[]>(plans || []);
+
+  // Directory Filters & Navigation State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [planFilter, setPlanFilter] = useState(() => {
+    if (urlPlan) return urlPlan;
+    if (urlFilter === 'active') return '__active__';
+    if (urlFilter === 'non-plan') return '__non_plan__';
+    return 'All';
+  });
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
+
+  const pageSize = 5;
+
+  // Load plans from database if not passed or when updated
+  useEffect(() => {
+    if (plans && plans.length > 0) {
+      setAvailablePlans(plans);
+    } else {
+      fetchPlansApi().then((data) => {
+        if (data && data.length > 0) {
+          setAvailablePlans(data);
+        }
+      });
+    }
+  }, [plans]);
+
+  // Synchronize URL query parameters when navigating from dashboard KPI cards or plan cards
+  useEffect(() => {
+    if (urlPlan) {
+      setPlanFilter(urlPlan);
+      setCurrentPage(1);
+    } else if (urlFilter === 'active') {
+      setPlanFilter('__active__');
+      setCurrentPage(1);
+    } else if (urlFilter === 'non-plan') {
+      setPlanFilter('__non_plan__');
+      setCurrentPage(1);
+    }
+  }, [urlPlan, urlFilter]);
+
+  // Dynamic plan options populated from database and active candidate records
+  const planOptions = useMemo(() => {
+    const map = new Map<string, string>(); // planName -> displayName
+
+    // 1. Add all plans defined in database
+    availablePlans.forEach((p) => {
+      const label = p.duration
+        ? (p.name.toLowerCase().includes(p.duration.toLowerCase())
+            ? p.name
+            : `${p.name} (${p.duration})`)
+        : p.name;
+      map.set(p.name, label);
+    });
+
+    // 2. Add any active plans present on registered candidates (e.g. custom or legacy)
+    users.forEach((u) => {
+      if (u.plan && u.plan !== 'None' && !map.has(u.plan)) {
+        map.set(u.plan, u.plan);
+      }
+    });
+
+    // 3. Fallbacks if no plans loaded yet
+    if (map.size === 0) {
+      map.set('Basic', 'Basic (1 Month)');
+      map.set('Plus', 'Plus (3 Months)');
+      map.set('Pro', 'Pro (6 Months)');
+      map.set('Elite', 'Elite (1 Year)');
+    }
+
+    return Array.from(map.entries()).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [availablePlans, users]);
+
+  // Multi-field search & filtering with dynamic plan matching
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    const filterNorm = planFilter.trim().toLowerCase();
+
+    return users.filter((usr) => {
+      // 1. Candidate search query matching
+      const matchesSearch =
+        !q ||
+        usr.name.toLowerCase().includes(q) ||
+        usr.email.toLowerCase().includes(q) ||
+        usr.id.toLowerCase().includes(q);
+
+      // 2. Status matching
+      const matchesStatus = statusFilter === 'All' || usr.status === statusFilter;
+
+      // 3. Plan matching
+      let matchesPlan = true;
+      if (planFilter === '__active__') {
+        const userPlanNorm = (usr.plan || 'None').trim().toLowerCase();
+        matchesPlan = userPlanNorm !== 'none' && usr.status === 'Active';
+      } else if (planFilter === '__non_plan__') {
+        const userPlanNorm = (usr.plan || 'None').trim().toLowerCase();
+        matchesPlan = userPlanNorm === 'none' || usr.status === 'Expired';
+      } else if (planFilter !== 'All') {
+        const userPlan = (usr.plan || 'None').trim();
+        const userPlanNorm = userPlan.toLowerCase();
+
+        if (userPlanNorm === 'none') {
+          matchesPlan = false;
+        } else if (userPlanNorm === filterNorm) {
+          // Direct exact match (e.g. "rohan" === "rohan", "Plus" === "plus")
+          matchesPlan = true;
+        } else {
+          // Check if filter corresponds to a duration (e.g. "1 Month", "3 Months", "6 Months", "1 Year")
+          const matchedByDuration = availablePlans.filter(
+            (p) =>
+              p.duration.toLowerCase() === filterNorm ||
+              `${p.months} month`.toLowerCase() === filterNorm ||
+              `${p.months} months`.toLowerCase() === filterNorm
+          );
+          if (matchedByDuration.some((p) => p.name.toLowerCase() === userPlanNorm)) {
+            matchesPlan = true;
+          } else if (
+            filterNorm.includes(userPlanNorm) ||
+            userPlanNorm.includes(filterNorm)
+          ) {
+            // Label contains match
+            matchesPlan = true;
+          } else {
+            matchesPlan = false;
+          }
+        }
+      }
+
+      return matchesSearch && matchesPlan && matchesStatus;
+    });
+  }, [users, searchQuery, planFilter, statusFilter, availablePlans]);
+
+  // Pagination calculation
+  const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
+  const paginatedUsers = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredUsers.slice(start, start + pageSize);
+  }, [filteredUsers, currentPage, pageSize]);
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setPlanFilter('All');
+    setStatusFilter('All');
+    setCurrentPage(1);
+    if (urlPlan || urlFilter) {
+      router.replace('/admin/users');
+    }
+  };
+
+  // If a candidate is selected, display their full Detail View
+  if (selectedUserDetail) {
+    return (
+      <UserDetailView
+        user={selectedUserDetail}
+        plans={availablePlans}
+        onBack={() => setSelectedUserDetail(null)}
+        onSuspend={onSuspendUser}
+        onChangePlan={onChangePlan}
+        onIssueRefund={onIssueRefund}
+        onResetPassword={onResetPassword}
+      />
+    );
+  }
+
+  return (
+    <div className="glass-card" style={{ padding: 22 }}>
+      {/* Header & Search Bar */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 16,
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <div>
+          <h3 style={{ margin: 0, fontSize: 18, color: 'white', fontWeight: 700 }}>
+            Registered Candidates Directory
+          </h3>
+          <p style={{ margin: '2px 0 0', fontSize: 12, color: '#94a3b8' }}>
+            Search, filter, and manage candidate accounts &amp; subscriptions
+          </p>
+        </div>
+
+        <input
+          type="text"
+          placeholder="Search name, email, or ID..."
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="glass-input"
+          style={{
+            padding: '8px 14px',
+            fontSize: 13,
+            width: 260,
+            background: 'rgba(255, 255, 255, 0.05)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: 8,
+            color: 'white',
+          }}
+        />
+      </div>
+
+      {/* Filter Controls Bar */}
+      <div
+        style={{
+          display: 'flex',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginBottom: 16,
+          background: 'rgba(255,255,255,0.03)',
+          padding: 12,
+          borderRadius: 10,
+          alignItems: 'center',
+        }}
+      >
+        {/* Plan Filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <label style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>
+            Plan:
+          </label>
+          <select
+            value={
+              planOptions.some((o) => o.value.toLowerCase() === planFilter.toLowerCase())
+                ? planOptions.find((o) => o.value.toLowerCase() === planFilter.toLowerCase())?.value
+                : planFilter
+            }
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setPlanFilter(nextVal);
+              setCurrentPage(1);
+              if (nextVal === 'All' && (urlPlan || urlFilter)) {
+                router.replace('/admin/users');
+              }
+            }}
+            style={{
+              background: 'rgba(255,255,255,0.06)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              color: 'white',
+              padding: '6px 10px',
+              borderRadius: 6,
+              fontSize: 12,
+            }}
+          >
+            <option value="All">All Plans</option>
+            <option value="__active__">Active Plan Members</option>
+            <option value="__non_plan__">Non-Plan (Free &amp; Expired)</option>
+            {planOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Status Filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <label style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>
+            Status:
+          </label>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            style={{
+              background: 'rgba(255,255,255,0.06)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              color: 'white',
+              padding: '6px 10px',
+              borderRadius: 6,
+              fontSize: 12,
+            }}
+          >
+            <option value="All">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Suspended">Suspended</option>
+            <option value="Expired">Expired</option>
+          </select>
+        </div>
+
+        {/* Reset Button */}
+        {(searchQuery || planFilter !== 'All' || statusFilter !== 'All') && (
+          <button
+            onClick={resetFilters}
+            style={{
+              fontSize: 11,
+              background: 'none',
+              border: 'none',
+              color: '#ec4899',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              fontWeight: 600,
+            }}
+          >
+            Reset Filters
+          </button>
+        )}
+      </div>
+
+      {/* Candidates Table or Empty State */}
+      {paginatedUsers.length === 0 ? (
+        <EmptyState
+          icon="🔍"
+          title="No Candidates Found"
+          description="No candidates match your current search query or active filter criteria."
+          actionLabel="Reset Search & Filters"
+          onAction={resetFilters}
+        />
+      ) : (
+        <>
+          <div style={{ overflowX: 'auto' }}>
+            <table
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                fontSize: 13,
+                textAlign: 'left',
+              }}
+            >
+              <thead>
+                <tr
+                  style={{
+                    borderBottom: '1px solid rgba(255,255,255,0.1)',
+                    color: '#94a3b8',
+                  }}
+                >
+                  <th style={{ padding: 10 }}>Candidate</th>
+                  <th style={{ padding: 10 }}>Active Plan</th>
+                  <th style={{ padding: 10 }}>Plan Expiry</th>
+                  <th style={{ padding: 10 }}>Status</th>
+                  <th style={{ padding: 10 }}>Joined Date</th>
+                  <th style={{ padding: 10 }}>Total Spent</th>
+                  <th style={{ padding: 10 }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedUsers.map((usr) => (
+                  <tr
+                    key={usr.id}
+                    style={{
+                      borderBottom: '1px solid rgba(255,255,255,0.04)',
+                    }}
+                  >
+                    {/* Name & Email */}
+                    <td style={{ padding: 10 }}>
+                      <div style={{ fontWeight: 600, color: 'white' }}>{usr.name}</div>
+                      <div style={{ fontSize: 11, color: '#64748b' }}>{usr.email}</div>
+                    </td>
+
+                    {/* Plan Badge */}
+                    <td style={{ padding: 10, color: '#ec4899', fontWeight: 600 }}>
+                      {usr.plan}
+                    </td>
+
+                    {/* Plan Expiry */}
+                    <td
+                      style={{
+                        padding: 10,
+                        color: '#fde047',
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      }}
+                    >
+                      {usr.planExpiry || '2027-02-12'}
+                    </td>
+
+                    {/* Status Badge */}
+                    <td style={{ padding: 10 }}>
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 4,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background:
+                            usr.status === 'Active'
+                              ? 'rgba(16, 185, 129, 0.15)'
+                              : usr.status === 'Suspended'
+                              ? 'rgba(239, 68, 68, 0.15)'
+                              : 'rgba(234, 179, 8, 0.15)',
+                          color:
+                            usr.status === 'Active'
+                              ? '#34d399'
+                              : usr.status === 'Suspended'
+                              ? '#f87171'
+                              : '#facc15',
+                        }}
+                      >
+                        {usr.status}
+                      </span>
+                    </td>
+
+                    {/* Joined Date */}
+                    <td style={{ padding: 10, color: '#94a3b8' }}>{usr.joined}</td>
+
+                    {/* Total Spent */}
+                    <td style={{ padding: 10, fontWeight: 700, color: 'white' }}>
+                      {usr.spent}
+                    </td>
+
+                    {/* Manage Button */}
+                    <td style={{ padding: 10 }}>
+                      <button
+                        onClick={() => setSelectedUserDetail(usr)}
+                        style={{
+                          padding: '4px 12px',
+                          fontSize: 11,
+                          borderRadius: 6,
+                          background: 'rgba(236, 72, 153, 0.15)',
+                          border: '1px solid rgba(236, 72, 153, 0.3)',
+                          color: '#f472b6',
+                          cursor: 'pointer',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Manage
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Controls */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginTop: 18,
+              borderTop: '1px solid rgba(255,255,255,0.06)',
+              paddingTop: 12,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#94a3b8' }}>
+              Showing Page {currentPage} of {totalPages} ({filteredUsers.length} total candidates)
+            </span>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                style={{
+                  padding: '4px 12px',
+                  fontSize: 12,
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: 6,
+                  color: 'white',
+                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                  opacity: currentPage === 1 ? 0.4 : 1,
+                }}
+              >
+                Previous
+              </button>
+              <button
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                style={{
+                  padding: '4px 12px',
+                  fontSize: 12,
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: 6,
+                  color: 'white',
+                  cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                  opacity: currentPage >= totalPages ? 0.4 : 1,
+                }}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

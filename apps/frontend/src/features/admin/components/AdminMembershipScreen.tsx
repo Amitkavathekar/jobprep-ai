@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Coupon } from "@/types";
 import { DEFAULT_COUPONS } from "@/services/couponService";
 import { PlanData } from "./PlanModal";
@@ -11,7 +12,19 @@ interface AdminMembershipScreenProps {
   onAddPlan: () => void;
   onEditPlan: (plan: PlanData) => void;
   onToggleStatus: (plan: PlanData) => void;
+  onDeletePlan: (plan: PlanData) => void;
 }
+
+const ACCENT_COLORS = [
+  "#38bdf8", // cyan
+  "#a855f7", // purple
+  "#ec4899", // pink
+  "#34d399", // emerald
+  "#f59e0b", // amber
+  "#06b6d4", // sky
+  "#8b5cf6", // violet
+  "#f43f5e", // rose
+];
 
 export default function AdminMembershipScreen({
   plans,
@@ -19,64 +32,127 @@ export default function AdminMembershipScreen({
   onAddPlan,
   onEditPlan,
   onToggleStatus,
+  onDeletePlan,
 }: AdminMembershipScreenProps) {
+  const router = useRouter();
+  const displayPlans = plans || [];
+
   return (
     <div>
-      <h4
-        style={{
-          margin: "0 0 12px",
-          fontSize: 14,
-          fontWeight: 700,
-          color: "#ec4899",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          fontFamily: "JetBrains Mono",
-        }}
-      >
-        Financial Analytics &amp; Plan Revenue Overview
-      </h4>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <h4
+          style={{
+            margin: 0,
+            fontSize: 14,
+            fontWeight: 700,
+            color: "#ec4899",
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+            fontFamily: "JetBrains Mono",
+          }}
+        >
+          Financial Analytics &amp; Plan Revenue Overview
+        </h4>
+        <span style={{ fontSize: 11, color: "#64748b" }}>
+          💡 Click any plan card to view filtered candidates
+        </span>
+      </div>
 
       <div
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
           gap: 16,
           marginBottom: 24,
         }}
       >
-        {[
-          ["1 Month (Basic)", "₹1,70,658", "342 Active Subscribers", "#38bdf8"],
-          ["3 Months (Plus)", "₹11,11,944", "856 Active Subscribers", "#a855f7"],
-          ["6 Months (Pro)", "₹32,64,580", "1,420 Active Subscribers (43% volume)", "#ec4899"],
-          ["1 Year (Elite)", "₹27,19,320", "680 Active Subscribers (High LTV)", "#34d399"],
-        ].map(([label, revenue, subscribers, color]) => (
-          <div
-            key={label}
-            className="glass-card"
-            style={{
-              padding: 18,
-              borderLeft: `4px solid ${color}`,
-              background: label.includes("Pro")
-                ? "rgba(236,72,153,0.08)"
-                : "rgba(255,255,255,0.025)",
-            }}
-          >
-            <div style={{ fontSize: 12, color: "#94a3b8" }}>{label}</div>
+        {displayPlans.map((plan, idx) => {
+          const color = ACCENT_COLORS[idx % ACCENT_COLORS.length];
+          const isPro = Boolean(plan.popular || plan.name.toLowerCase().includes("pro"));
+          const displayLabel = plan.duration
+            ? (plan.name.toLowerCase().includes(plan.duration.toLowerCase())
+                ? plan.name
+                : `${plan.duration} (${plan.name})`)
+            : plan.name;
+          const activeCount = plan.subscribersCount || 0;
+          const revenue = (plan.priceINR || 0) * activeCount;
+          const revenueText = `₹${revenue.toLocaleString("en-IN")}`;
+          const subscribersText = `${activeCount.toLocaleString("en-IN")} Active Subscriber${activeCount === 1 ? "" : "s"}${
+            plan.popular ? " (Popular)" : ""
+          }`;
+
+          return (
             <div
+              key={plan.id || plan.name || idx}
+              className="glass-card"
+              onClick={() => {
+                router.push(`/admin/users?plan=${encodeURIComponent(plan.name)}`);
+              }}
+              title={`Click to filter candidates directory by "${plan.name}" plan`}
               style={{
-                fontSize: 22,
-                fontWeight: 800,
-                color: "white",
-                marginTop: 4,
+                padding: 18,
+                borderLeft: `4px solid ${color}`,
+                background: isPro
+                  ? "rgba(236,72,153,0.08)"
+                  : "rgba(255,255,255,0.025)",
+                cursor: "pointer",
+                transition: "transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "translateY(-3px)";
+                e.currentTarget.style.background = isPro
+                  ? "rgba(236,72,153,0.16)"
+                  : "rgba(255,255,255,0.06)";
+                e.currentTarget.style.boxShadow = `0 8px 24px ${color}25`;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "none";
+                e.currentTarget.style.background = isPro
+                  ? "rgba(236,72,153,0.08)"
+                  : "rgba(255,255,255,0.025)";
+                e.currentTarget.style.boxShadow = "none";
               }}
             >
-              {revenue}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 12, color: "#94a3b8", fontWeight: 600 }}>
+                  {displayLabel}
+                </div>
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: color,
+                    background: "rgba(255,255,255,0.06)",
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  View &rarr;
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: 22,
+                  fontWeight: 800,
+                  color: "white",
+                  marginTop: 4,
+                }}
+              >
+                {revenueText}
+              </div>
+              <div style={{ fontSize: 11, color, marginTop: 2 }}>
+                {subscribersText}
+              </div>
             </div>
-            <div style={{ fontSize: 11, color, marginTop: 2 }}>
-              {subscribers}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div
@@ -122,6 +198,7 @@ export default function AdminMembershipScreen({
             coupons={coupons}
             onEditPlan={onEditPlan}
             onToggleStatus={onToggleStatus}
+            onDeletePlan={onDeletePlan}
           />
         ))}
       </div>
@@ -134,6 +211,7 @@ interface MembershipPlanCardProps {
   coupons: Coupon[];
   onEditPlan: (plan: PlanData) => void;
   onToggleStatus: (plan: PlanData) => void;
+  onDeletePlan: (plan: PlanData) => void;
 }
 
 function MembershipPlanCard({
@@ -141,6 +219,7 @@ function MembershipPlanCard({
   coupons,
   onEditPlan,
   onToggleStatus,
+  onDeletePlan,
 }: MembershipPlanCardProps) {
   const [couponCode, setCouponCode] = useState("");
   const [testResult, setTestResult] = useState<{
@@ -270,6 +349,19 @@ function MembershipPlanCard({
           {plan.name}
         </h4>
 
+        {plan.description && (
+          <p
+            style={{
+              fontSize: 12,
+              color: "#94a3b8",
+              margin: "0 0 6px",
+              lineHeight: 1.4,
+            }}
+          >
+            {plan.description}
+          </p>
+        )}
+
         <div style={{ display: "flex", alignItems: "baseline", margin: "8px 0" }}>
           <span style={{ fontSize: 25, fontWeight: 800, color: "white" }}>
             ₹
@@ -364,7 +456,7 @@ function MembershipPlanCard({
           </button>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
           <button
             type="button"
             onClick={() => onToggleStatus(plan)}
@@ -373,9 +465,10 @@ function MembershipPlanCard({
               border: "1px solid rgba(255,255,255,0.12)",
               color: "white",
               borderRadius: 8,
-              padding: "8px",
+              padding: "8px 6px",
               cursor: "pointer",
               fontSize: 12,
+              whiteSpace: "nowrap",
             }}
           >
             {plan.status === "Active" ? "Deactivate" : "Activate"}
@@ -388,13 +481,31 @@ function MembershipPlanCard({
               border: "none",
               color: "white",
               borderRadius: 8,
-              padding: "8px",
+              padding: "8px 6px",
               cursor: "pointer",
               fontSize: 12,
               fontWeight: 700,
+              whiteSpace: "nowrap",
             }}
           >
             Edit Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeletePlan(plan)}
+            style={{
+              background: "rgba(239, 68, 68, 0.1)",
+              border: "1px solid rgba(239, 68, 68, 0.25)",
+              color: "#f87171",
+              borderRadius: 8,
+              padding: "8px 6px",
+              cursor: "pointer",
+              fontSize: 12,
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Delete Plan
           </button>
         </div>
       </div>

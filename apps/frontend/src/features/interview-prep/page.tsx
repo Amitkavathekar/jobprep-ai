@@ -6,6 +6,11 @@ import { FileText, Loader2, Sparkles, RefreshCw } from "lucide-react";
 import api from "@/lib/axios";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export interface InterviewPrepProps {
   onNavigate?: (s: Screen) => void;
@@ -54,12 +59,23 @@ export default function InterviewPrep({
   const [questionBanks, setQuestionBanks] = useState<QuestionBankCategory[]>([]);
   const [studyPlan, setStudyPlan] = useState<StudyPlanItem[]>([]);
   const [expandedBank, setExpandedBank] = useState<string | null>(null);
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+  const [blockedByPlan, setBlockedByPlan] = useState<{ message: string; isExpired?: boolean } | null>(null);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
   const [hasSubscription, setHasSubscription] = useState(() => {
     if (Boolean(propHasSub)) return true;
     if (typeof window !== "undefined") {
       try {
         const u = JSON.parse(localStorage.getItem("user") || "{}");
-        if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) return true;
+        const isPaid =
+          u?.hasActiveSubscription === true ||
+          u?.isSubscribed === true ||
+          (typeof u?.plan === "string" &&
+            u.plan.trim() !== "" &&
+            u.plan.toLowerCase() !== "none" &&
+            u.plan.toLowerCase() !== "free" &&
+            (!u.planExpiry || new Date(u.planExpiry) > new Date()));
+        if (isPaid) return true;
       } catch {}
     }
     return false;
@@ -103,13 +119,49 @@ export default function InterviewPrep({
   }, [studyPlan, questionBanks]);
 
   useEffect(() => {
+    const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+          if (
+            data.isExpired ||
+            data.featurePermissions?.technicalQuestionBank === false ||
+            data.usage?.questionBank?.isDisabled
+          ) {
+            setBlockedByPlan({
+              message: data.isExpired
+                ? "Your subscription has expired. Upgrade your plan to continue."
+                : "Interview Prep is not enabled on your current plan. Upgrade your plan to unlock access.",
+              isExpired: data.isExpired,
+            });
+          } else {
+            setBlockedByPlan(null);
+          }
+        }
+      });
+    };
+    syncSub();
+    window.addEventListener("subscription-updated", syncSub);
+    window.addEventListener("subscription-usage-updated", syncSub);
+    return () => {
+      window.removeEventListener("subscription-updated", syncSub);
+      window.removeEventListener("subscription-usage-updated", syncSub);
+    };
+  }, []);
+
+  useEffect(() => {
     async function loadInterviewPrep() {
       setLoading(true);
       setError(null);
       try {
         const res = await api.get("/interview-prep");
         if (res.data?.success && res.data.data) {
-          const { jobTitle, questionBanks, studyPlan, hasActiveSubscription } = res.data.data;
+          const { jobTitle, questionBanks, studyPlan, hasActiveSubscription, subscription } = res.data.data;
+          if (subscription) {
+            setSubInfo(subscription);
+          }
+          setBlockedByPlan(null);
           setRoleTitle(jobTitle || "Target Role");
           setQuestionBanks(questionBanks || []);
           setStudyPlan(studyPlan || []);
@@ -119,12 +171,38 @@ export default function InterviewPrep({
           if (typeof propHasSub === "boolean") {
             setHasSubscription(propHasSub);
           } else {
-            setHasSubscription(Boolean(hasActiveSubscription));
+            let isPaid = Boolean(hasActiveSubscription);
+            if (!isPaid && typeof window !== "undefined") {
+              try {
+                const u = JSON.parse(localStorage.getItem("user") || "{}");
+                isPaid =
+                  u?.hasActiveSubscription === true ||
+                  u?.isSubscribed === true ||
+                  (typeof u?.plan === "string" &&
+                    u.plan.trim() !== "" &&
+                    u.plan.toLowerCase() !== "none" &&
+                    u.plan.toLowerCase() !== "free" &&
+                    (!u.planExpiry || new Date(u.planExpiry) > new Date()));
+              } catch {}
+            }
+            setHasSubscription(isPaid);
           }
         } else {
           setError(res.data?.message || "No interview prep found.");
         }
       } catch (err: any) {
+        if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+          if (err?.response?.data?.data) {
+            setSubInfo(err.response.data.data);
+          }
+          setBlockedByPlan({
+            message:
+              err?.response?.data?.message ||
+              "Interview Prep is not enabled on your current plan. Upgrade your plan to unlock access.",
+            isExpired: Boolean(err?.response?.data?.isExpired),
+          });
+          return;
+        }
         console.error("Failed to fetch interview prep:", err);
         const msg =
           err?.response?.data?.message ||
@@ -138,21 +216,50 @@ export default function InterviewPrep({
     loadInterviewPrep();
   }, [propHasSub]);
 
+  const prepUsage = subInfo?.usage?.questionBank;
+  const isUnlimitedPrep = Boolean(prepUsage?.isUnlimited);
+  const isPrepLimitReached = Boolean(prepUsage?.limitReached);
+  const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
+  const remainingPrepSets = prepUsage
+    ? isUnlimitedPrep
+      ? "Unlimited"
+      : prepUsage.remaining
+    : "...";
+
   const handleRegenerate = async () => {
+    if (isPrepLimitReached) {
+      const msg = `Your Interview Prep limit (${prepUsage?.limit ?? 0} Question Sets) has been reached. Upgrade your plan to continue.`;
+      setLimitNotice(msg);
+      openUpgradeModal(msg);
+      return;
+    }
+
+    setLimitNotice(null);
     setRegenerating(true);
     try {
       const res = await api.post("/interview-prep/generate");
       if (res.data?.success && res.data.data) {
-        const { jobTitle, questionBanks, studyPlan } = res.data.data;
+        const { jobTitle, questionBanks, studyPlan, subscription } = res.data.data;
+        if (subscription) setSubInfo(subscription);
         setRoleTitle(jobTitle || "Target Role");
         setQuestionBanks(questionBanks || []);
         setStudyPlan(studyPlan || []);
         if (questionBanks && questionBanks.length > 0) {
           setExpandedBank(questionBanks[0].category);
         }
+        window.dispatchEvent(new Event("subscription-usage-updated"));
       }
     } catch (err: any) {
-      console.error("Regeneration failed:", err);
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        const msg =
+          err?.response?.data?.message ||
+          "Your Interview Prep limit has been reached. Upgrade your plan to continue.";
+        setLimitNotice(msg);
+        if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+        openUpgradeModal(msg);
+      } else {
+        console.error("Regeneration failed:", err);
+      }
     } finally {
       setRegenerating(false);
     }
@@ -173,7 +280,14 @@ export default function InterviewPrep({
     if (onOpenUpgradeModal) {
       onOpenUpgradeModal();
     } else if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("open-membership-modal"));
+      window.dispatchEvent(
+        new CustomEvent("open-membership-modal", {
+          detail: {
+            message:
+              "Upgrade your plan to unlock Full Model Answers, full scoring, and complete technical question banks.",
+          },
+        })
+      );
     } else {
       router.push("/user/subscription");
     }
@@ -185,9 +299,16 @@ export default function InterviewPrep({
         const raw = localStorage.getItem("user");
         if (raw) {
           const u = JSON.parse(raw);
-          if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-            setHasSubscription(true);
-          }
+          const isPaid = Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
+          setHasSubscription(isPaid);
         }
       } catch {}
     };
@@ -214,6 +335,27 @@ export default function InterviewPrep({
         <p className="text-xs text-slate-400">
           Fetching tailored questions, answers, and study plan
         </p>
+      </div>
+    );
+  }
+
+  if (blockedByPlan) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {blockedByPlan.isExpired ? "Subscription Expired" : "Interview Prep Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">{blockedByPlan.message}</p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() => openUpgradeModal(blockedByPlan.message)}
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
       </div>
     );
   }
@@ -283,6 +425,43 @@ export default function InterviewPrep({
             flexShrink: 0,
           }}
         >
+          {subInfo && (
+            <span
+              style={{
+                fontSize: 11,
+                padding: "5px 14px",
+                borderRadius: 16,
+                background: isUnlimitedPrep
+                  ? "rgba(16, 185, 129, 0.18)"
+                  : isPrepLimitReached
+                  ? "rgba(239, 68, 68, 0.2)"
+                  : "rgba(124, 58, 237, 0.18)",
+                border: isUnlimitedPrep
+                  ? "1px solid rgba(16, 185, 129, 0.4)"
+                  : isPrepLimitReached
+                  ? "1px solid rgba(239, 68, 68, 0.4)"
+                  : "1px solid rgba(124, 58, 237, 0.35)",
+                color: isUnlimitedPrep ? "#34d399" : isPrepLimitReached ? "#fca5a5" : "#c4b5fd",
+                fontWeight: 700,
+                fontFamily: "Outfit",
+                cursor: isPrepLimitReached ? "pointer" : "default",
+                whiteSpace: "nowrap",
+              }}
+              onClick={() => {
+                if (isPrepLimitReached) {
+                  openUpgradeModal("Your Interview Prep limit has been reached. Upgrade your plan to continue.");
+                }
+              }}
+              title={isPrepLimitReached ? "Click to Upgrade Plan" : undefined}
+            >
+              {isUnlimitedPrep
+                ? `◈ Plan: ${currentPlanName} · Prep Sets: Unlimited`
+                : isPrepLimitReached
+                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
+                : `◈ Plan: ${currentPlanName} · Remaining: ${remainingPrepSets} Sets`}
+            </span>
+          )}
+
           <button
             type="button"
             onClick={handleRegenerate}
@@ -291,7 +470,13 @@ export default function InterviewPrep({
             title="Generate fresh questions for this JD"
           >
             <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
-            <span>{regenerating ? "Regenerating..." : "Regenerate Q&As"}</span>
+            <span>
+              {regenerating
+                ? "Regenerating..."
+                : isPrepLimitReached
+                ? "🔒 Limit Reached"
+                : "Regenerate Q&As"}
+            </span>
           </button>
 
           {!hasSubscription && (
@@ -312,6 +497,43 @@ export default function InterviewPrep({
         </div>
       </div>
 
+      {(isPrepLimitReached || limitNotice) && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 16px",
+            borderRadius: 12,
+            background: "rgba(239, 68, 68, 0.14)",
+            border: "1px solid rgba(239, 68, 68, 0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <span style={{ fontSize: 13, color: "#fecaca", fontWeight: 600 }}>
+            ⚠️ {limitNotice || `Your ${currentPlanName} Interview Prep limit (${prepUsage?.limit ?? 0} Question Sets) has been reached. Upgrade your plan to generate more sets.`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              openUpgradeModal(
+                limitNotice || "Your Interview Prep limit has been reached. Upgrade your plan to continue."
+              )
+            }
+            className="btn-primary"
+            style={{
+              padding: "6px 14px",
+              fontSize: 12,
+              background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Upgrade Plan →
+          </button>
+        </div>
+      )}
+
       <div className="grid-responsive-sidebar">
         {/* Question banks */}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -330,7 +552,7 @@ export default function InterviewPrep({
             <span style={{ fontSize: 12, color: "#06b6d4", fontFamily: "JetBrains Mono" }}>
               {hasSubscription
                 ? `${totalVisibleCount} Questions Total (Unlocked)`
-                : "2 Questions Visible Per Category"}
+                : "3 Questions Visible Per Category"}
             </span>
           </div>
 
@@ -419,8 +641,8 @@ export default function InterviewPrep({
                     }}
                   >
                     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                      {/* Visible Questions (Q1 & Q2) */}
-                      {bank.questions.slice(0, 2).map((item, i) => (
+                      {/* Visible Questions (Top 3) */}
+                      {bank.questions.slice(0, 3).map((item, i) => (
                         <div
                           key={item.id}
                           style={{
@@ -536,14 +758,14 @@ export default function InterviewPrep({
                       ))}
 
                       {/* Locked/Unlocked Questions */}
-                      {bank.questions.length > 2 && (
+                      {bank.questions.length > 3 && (
                         <LockedBlurOverlay
                           isLocked={!hasSubscription}
                           onOpenUpgradeModal={handleUpgradeClick}
                           customText="to view remaining questions & model answers"
                         >
                           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                            {bank.questions.slice(2).map((item, i) => (
+                            {bank.questions.slice(3).map((item, i) => (
                               <div
                                 key={item.id}
                                 style={{
@@ -574,7 +796,7 @@ export default function InterviewPrep({
                                       borderRadius: 4,
                                     }}
                                   >
-                                    {"Q" + (i + 3)}
+                                    {"Q" + (i + 4)}
                                   </span>
                                   <div
                                     style={{

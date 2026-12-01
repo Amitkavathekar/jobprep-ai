@@ -1,7 +1,8 @@
+"use client";
+
+import React from "react";
+import AdminPanel from "@/features/admin/components/AdminPanel";
+
 export default function AdminDashboardPage() {
-  return (
-    <div className="space-y-4">
-    
-    </div>
-  );
+  return <AdminPanel />;
 }

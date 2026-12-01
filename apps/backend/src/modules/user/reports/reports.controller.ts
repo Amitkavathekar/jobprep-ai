@@ -8,6 +8,7 @@ import {
   deleteReportById,
 } from "./reports.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
+import { checkFeaturePermission } from "../subscriptions/subscription-limit.service";
 
 
 interface AuthenticatedRequest extends Request {
@@ -16,6 +17,26 @@ interface AuthenticatedRequest extends Request {
     email: string;
     role: string;
   };
+}
+
+async function ensureDetailedReportsAccess(userId: string, res: Response): Promise<boolean> {
+  const permCheck = await checkFeaturePermission(
+    userId,
+    "detailedReports",
+    "Reports & History"
+  );
+  if (!permCheck.allowed) {
+    res.status(HTTP_STATUS.FORBIDDEN).json({
+      success: false,
+      limitReached: true,
+      isExpired: permCheck.isExpired,
+      feature: "detailed_reports",
+      message: permCheck.message,
+      data: permCheck.details,
+    });
+    return false;
+  }
+  return true;
 }
 
 export async function getATSReportsController(
@@ -29,6 +50,8 @@ export async function getATSReportsController(
       res.status(HTTP_STATUS.UNAUTHORIZED).json({ success: false, message: "Unauthorized" });
       return;
     }
+
+    if (!(await ensureDetailedReportsAccess(userId, res))) return;
 
     const page = parseInt(req.query.page as string, 10) || 1;
     const limit = parseInt(req.query.limit as string, 10) || 10;
@@ -66,6 +89,8 @@ export async function getInterviewReportsController(
       return;
     }
 
+    if (!(await ensureDetailedReportsAccess(userId, res))) return;
+
     const page = parseInt(req.query.page as string, 10) || 1;
     const limit = parseInt(req.query.limit as string, 10) || 10;
     const search = (req.query.search as string) || "";
@@ -102,6 +127,8 @@ export async function getReportStatsController(
       return;
     }
 
+    if (!(await ensureDetailedReportsAccess(userId, res))) return;
+
     const stats = await getUserReportStats(userId);
 
     res.status(HTTP_STATUS.OK).json({
@@ -125,6 +152,8 @@ export async function getReportDetailsController(
       res.status(HTTP_STATUS.UNAUTHORIZED).json({ success: false, message: "Unauthorized" });
       return;
     }
+
+    if (!(await ensureDetailedReportsAccess(userId, res))) return;
 
     const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const reportId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -165,6 +194,8 @@ export async function deleteReportController(
       res.status(HTTP_STATUS.UNAUTHORIZED).json({ success: false, message: "Unauthorized" });
       return;
     }
+
+    if (!(await ensureDetailedReportsAccess(userId, res))) return;
 
     const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const reportId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;

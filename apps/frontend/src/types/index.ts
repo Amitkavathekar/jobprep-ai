@@ -20,6 +20,21 @@ export type AdminScreen =
   | "admin-activity-log"
   | (string & {});
 
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  plan: string; // 'Basic' | 'Plus' | 'Pro' | 'Elite' | 'None'
+  planExpiry?: string;
+  status: 'Active' | 'Suspended' | 'Expired';
+  joined: string;
+  spent: string;
+  phone?: string;
+  location?: string;
+  mockCount?: number;
+  atsCount?: number;
+}
+
 export interface Coupon {
   id?: string;
   code: string;

@@ -6,9 +6,12 @@ import { FileText, Loader2 } from "lucide-react";
 import api from "@/lib/axios";
 import { Screen, AIAnalysisProps, ResumeSection, AnalysisData } from "./types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
-import UserMembershipModal from "@/components/UserMembershipModal";
-import { defaultPlans, PlanData } from "@/components/admin/PlanModal";
 import { LoadingSpinner } from "@/components/common";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 export default function AIAnalysis({
   onNavigate,
@@ -46,7 +49,7 @@ export default function AIAnalysis({
     return new Set();
   });
   const [previewSections, setPreviewSections] = useState<ResumeSection[]>([]);
-  const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
   const [hasSubscription, setHasSubscription] = useState<boolean>(() => {
     if (hasActiveSubscription) return true;
     if (typeof window !== "undefined") {
@@ -54,7 +57,15 @@ export default function AIAnalysis({
         const userRaw = localStorage.getItem("user");
         if (userRaw) {
           const u = JSON.parse(userRaw);
-          return Boolean(u?.hasActiveSubscription || u?.isSubscribed || u?.plan);
+          return Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
         }
       } catch { }
     }
@@ -63,44 +74,37 @@ export default function AIAnalysis({
 
   useEffect(() => {
     const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+        }
+      });
       try {
         const userRaw = localStorage.getItem("user");
         if (userRaw) {
           const u = JSON.parse(userRaw);
-          if (u?.hasActiveSubscription || u?.isSubscribed || u?.plan) {
-            setHasSubscription(true);
-          }
+          const isPaid = Boolean(
+            u?.hasActiveSubscription === true ||
+            u?.isSubscribed === true ||
+            (typeof u?.plan === "string" &&
+              u.plan.trim() !== "" &&
+              u.plan.toLowerCase() !== "none" &&
+              u.plan.toLowerCase() !== "free" &&
+              (!u.planExpiry || new Date(u.planExpiry) > new Date()))
+          );
+          setHasSubscription((prev) => prev || isPaid);
         }
       } catch { }
     };
     syncSub();
     window.addEventListener("subscription-updated", syncSub);
-    return () => window.removeEventListener("subscription-updated", syncSub);
+    window.addEventListener("subscription-usage-updated", syncSub);
+    return () => {
+      window.removeEventListener("subscription-updated", syncSub);
+      window.removeEventListener("subscription-usage-updated", syncSub);
+    };
   }, []);
-
-  const handleOpenUpgrade = () => {
-    if (onOpenUpgradeModal) {
-      onOpenUpgradeModal();
-    } else {
-      setIsUpgradeModalOpen(true);
-    }
-  };
-
-  const handleModalSubscribe = (plan: PlanData) => {
-    try {
-      const raw = localStorage.getItem("user");
-      const u = raw ? JSON.parse(raw) : {};
-      u.hasActiveSubscription = true;
-      u.isSubscribed = true;
-      u.plan = plan.name;
-      u.planId = plan.id;
-      localStorage.setItem("user", JSON.stringify(u));
-    } catch { }
-    setHasSubscription(true);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("subscription-updated", { detail: { plan } }));
-    }
-  };
 
   useEffect(() => {
     async function loadAnalysis() {
@@ -484,6 +488,22 @@ export default function AIAnalysis({
   };
 
 
+  const aiUsage = subInfo?.usage?.aiAnalyses;
+  const isUnlimitedAi = Boolean(aiUsage?.isUnlimited);
+  const isAiDisabled = Boolean(
+    subInfo &&
+      (subInfo.isExpired ||
+        subInfo.featurePermissions?.aiAnalysis === false ||
+        aiUsage?.isDisabled)
+  );
+  const isAiLimitReached = Boolean(aiUsage?.limitReached || isAiDisabled);
+  const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
+  const remainingAiAnalyses = aiUsage
+    ? isUnlimitedAi
+      ? "Unlimited"
+      : aiUsage.remaining
+    : "...";
+
   if (loading || !analysisData) {
     return (
       <LoadingSpinner
@@ -492,6 +512,37 @@ export default function AIAnalysis({
         minHeight={450}
         className="text-slate-300"
       />
+    );
+  }
+
+  if (isAiDisabled) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {subInfo?.isExpired ? "Subscription Expired" : "AI Analysis Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">
+            {subInfo?.isExpired
+              ? "Your membership plan has expired. Upgrade or renew your plan to continue accessing AI Analysis."
+              : "AI Analysis is not enabled on your current membership plan. Upgrade your plan to unlock full access."}
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() =>
+              openUpgradeModal(
+                subInfo?.isExpired
+                  ? "Your subscription has expired. Upgrade your plan to continue."
+                  : "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+              )
+            }
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -509,7 +560,42 @@ export default function AIAnalysis({
             Review real-time AI match score, detected keywords, skill gaps, and suggestions tailored to your target job.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          {subInfo && (
+            <span
+              style={{
+                fontSize: 11,
+                padding: "5px 14px",
+                borderRadius: 16,
+                background: isUnlimitedAi
+                  ? "rgba(16, 185, 129, 0.18)"
+                  : isAiLimitReached
+                  ? "rgba(239, 68, 68, 0.2)"
+                  : "rgba(124, 58, 237, 0.18)",
+                border: isUnlimitedAi
+                  ? "1px solid rgba(16, 185, 129, 0.4)"
+                  : isAiLimitReached
+                  ? "1px solid rgba(239, 68, 68, 0.4)"
+                  : "1px solid rgba(124, 58, 237, 0.35)",
+                color: isUnlimitedAi ? "#34d399" : isAiLimitReached ? "#fca5a5" : "#c4b5fd",
+                fontWeight: 700,
+                fontFamily: "Outfit",
+                cursor: isAiLimitReached ? "pointer" : "default",
+              }}
+              onClick={() => {
+                if (isAiLimitReached) {
+                  openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.");
+                }
+              }}
+              title={isAiLimitReached ? "Click to Upgrade Plan" : undefined}
+            >
+              {isUnlimitedAi
+                ? `⚡ Plan: ${currentPlanName} · AI Analyses: Unlimited`
+                : isAiLimitReached
+                ? "⚠️ Plan Limit Reached (0 remaining) · Upgrade Now"
+                : `⚡ Plan: ${currentPlanName} · Remaining: ${remainingAiAnalyses} Analyses`}
+            </span>
+          )}
           <button className="btn-ghost" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("job-resume")}>← Re-upload</button>
           <button className="btn-primary" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("resume-editor")}>Step 3: Apply Suggestions →</button>
         </div>
@@ -563,14 +649,14 @@ export default function AIAnalysis({
                 <div className="glass" style={{ padding: "20px 24px" }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>What's Working</span>
-                    {!hasSubscription && workingPoints.length > 2 && (
+                    {!hasSubscription && workingPoints.length > 3 && (
                       <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>
-                        2/{workingPoints.length} Points Visible
+                        3/{workingPoints.length} Points Visible
                       </span>
                     )}
                   </div>
-                  {/* Top 2 Visible Points */}
-                  {workingPoints.slice(0, 2).map((item, i) => (
+                  {/* Top 3 Visible Points */}
+                  {workingPoints.slice(0, 3).map((item, i) => (
                     <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, marginBottom: 10 }}>
                       <span style={{ color: "#10b981", fontSize: 14, marginTop: 1 }}>✓</span>
                       <span style={{ fontSize: 13, color: "rgba(226,232,240,0.85)" }}>
@@ -580,14 +666,13 @@ export default function AIAnalysis({
                   ))}
 
                   {/* Locked/Unlocked Remaining Points */}
-                  {workingPoints.length > 2 && (
+                  {workingPoints.length > 3 && (
                     <LockedBlurOverlay
                       isLocked={!hasSubscription}
-                      onOpenUpgradeModal={handleOpenUpgrade}
                       customText="to view remaining points"
                     >
                       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {workingPoints.slice(2).map((item, i) => (
+                        {workingPoints.slice(3).map((item, i) => (
                           <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8 }}>
                             <span style={{ color: "#10b981", fontSize: 14, marginTop: 1 }}>✓</span>
                             <span style={{ fontSize: 13, color: "rgba(226,232,240,0.85)" }}>
@@ -613,13 +698,13 @@ export default function AIAnalysis({
                 <div key={section.title} className="glass" style={{ padding: "20px 24px" }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: "white", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>{section.title}</span>
-                    {!hasSubscription && section.items.length > 2 && (
-                      <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>Top 2 Visible</span>
+                    {!hasSubscription && section.items.length > 3 && (
+                      <span style={{ fontSize: 11, color: "#c4b5fd", fontFamily: "JetBrains Mono" }}>Top 3 Visible</span>
                     )}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                    {/* Visible Keywords (Top 2) */}
-                    {section.items.slice(0, 2).map((item) => (
+                    {/* Visible Keywords (Top 3) */}
+                    {section.items.slice(0, 3).map((item) => (
                       <span
                         key={item}
                         className={`tag ${section.tagClass}`}
@@ -630,15 +715,14 @@ export default function AIAnalysis({
                     ))}
 
                     {/* Locked/Unlocked Keywords */}
-                    {section.items.length > 2 && (
+                    {section.items.length > 3 && (
                       <LockedBlurOverlay
                         isLocked={!hasSubscription}
-                        onOpenUpgradeModal={handleOpenUpgrade}
                         customText="to view remaining keywords"
                         style={{ display: "inline-flex" }}
                       >
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "2px 4px" }}>
-                          {section.items.slice(2).map((item) => (
+                          {section.items.slice(3).map((item) => (
                             <span
                               key={item}
                               className={`tag ${section.tagClass}`}
@@ -658,8 +742,8 @@ export default function AIAnalysis({
 
           {activeTab === "gaps" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Visible Gaps (Top 2) */}
-              {gaps.slice(0, 2).map((g, i) => {
+              {/* Visible Gaps (Top 3) */}
+              {gaps.slice(0, 3).map((g, i) => {
                 const colors = { high: "#ef4444", medium: "#f59e0b", low: "#06b6d4" };
                 const c = colors[g.severity as keyof typeof colors] || "#f59e0b";
                 return (
@@ -688,14 +772,13 @@ export default function AIAnalysis({
               })}
 
               {/* Locked/Unlocked Gaps */}
-              {gaps.length > 2 && (
+              {gaps.length > 3 && (
                 <LockedBlurOverlay
                   isLocked={!hasSubscription}
-                  onOpenUpgradeModal={handleOpenUpgrade}
                   customText="to view remaining skill gaps & recommendations"
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {gaps.slice(2).map((g, i) => {
+                    {gaps.slice(3).map((g, i) => {
                       const colors = { high: "#ef4444", medium: "#f59e0b", low: "#06b6d4" };
                       const c = colors[g.severity as keyof typeof colors] || "#f59e0b";
                       return (
@@ -730,8 +813,8 @@ export default function AIAnalysis({
 
           {activeTab === "suggestions" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Visible Suggestions (Top 2) */}
-              {suggestions.slice(0, 2).map((s) => {
+              {/* Visible Suggestions (Top 3) */}
+              {suggestions.slice(0, 3).map((s) => {
                 const isApplied = appliedSuggestionIds.has(s.id);
                 return (
                   <div
@@ -807,14 +890,13 @@ export default function AIAnalysis({
               })}
 
               {/* Locked/Unlocked Suggestions */}
-              {suggestions.length > 2 && (
+              {suggestions.length > 3 && (
                 <LockedBlurOverlay
                   isLocked={!hasSubscription}
-                  onOpenUpgradeModal={handleOpenUpgrade}
                   customText="to view remaining AI suggestions"
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {suggestions.slice(2).map((s) => {
+                    {suggestions.slice(3).map((s) => {
                       const isApplied = appliedSuggestionIds.has(s.id);
                       return (
                         <div
@@ -977,13 +1059,6 @@ export default function AIAnalysis({
           </div>
         </div>
       </div>
-
-      <UserMembershipModal
-        isOpen={isUpgradeModalOpen}
-        onClose={() => setIsUpgradeModalOpen(false)}
-        plans={defaultPlans}
-        onSubscribe={handleModalSubscribe}
-      />
     </div>
   );
 }

@@ -18,8 +18,10 @@ export default function LandingPage() {
     api.get("/admin/plans")
       .then((res) => {
         if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
-          const mapped: PricingPlan[] = res.data.data.map((p: any) => ({
+          const visiblePlans = res.data.data.filter((p: any) => p.status !== "Archived");
+          const mapped: PricingPlan[] = visiblePlans.map((p: any) => ({
             name: p.name,
+            description: p.description,
             badge: p.duration,
             tag: p.badge,
             priceINR: p.priceINR,

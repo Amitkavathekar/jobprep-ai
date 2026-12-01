@@ -4,6 +4,9 @@ export type { StatusBadgeProps, StatusVariant } from "./status-badge";
 export { default as Modal } from "./modal";
 export type { ModalProps } from "./modal";
 
+export { default as ConfirmModal } from "./confirm-modal";
+export type { ConfirmModalProps } from "./confirm-modal";
+
 export { default as LoadingSpinner } from "./loading-spinner";
 export type { LoadingSpinnerProps } from "./loading-spinner";
 

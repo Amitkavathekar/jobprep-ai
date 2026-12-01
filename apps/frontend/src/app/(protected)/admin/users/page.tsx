@@ -1,217 +1,246 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import api from "@/lib/axios";
-import { logAdminActivity } from "@/services/activityLogService";
+import React, { useState, useEffect, Suspense } from "react";
+import { AdminUser, AdminScreen } from "@/types";
 import {
-  SearchInput,
-  FilterDropdown,
-  StatusBadge,
-  EmptyState,
-} from "@/components/common";
-
-interface UserItem {
-  _id?: string;
-  id?: string;
-  name?: string;
-  fullName?: string;
-  email: string;
-  role?: string;
-  status?: "Active" | "Suspended";
-  createdAt?: string;
-}
-
-const STORAGE_KEY = "jobprep_admin_users";
+  fetchAdminUsersApi,
+  suspendUserApi,
+  changeUserPlanApi,
+  issueUserRefundApi,
+  resetUserPasswordApi,
+} from "@/services/adminUserService";
+import { fetchPlansApi } from "@/services/planService";
+import { PlanData } from "@/components/admin/PlanModal";
+import { logAdminActivity } from "@/services/activityLogService";
+import UserDirectory from "@/features/admin/components/UserDirectory";
+import UserDetailView from "@/features/admin/components/UserDetailView";
 
 export default function AdminUsersPage() {
-  const [users, setUsers] = useState<UserItem[]>([]);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [plans, setPlans] = useState<PlanData[]>([]);
+  const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [notification, setNotification] = useState<string | null>(null);
+  const activeAdminScreen: AdminScreen = "admin-users";
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+  const showNotification = (msg: string) => {
+    setNotification(msg);
+    setTimeout(() => {
+      setNotification((curr) => (curr === msg ? null : curr));
+    }, 3500);
+  };
+
+  const addAuditLog = (action: string, targetId: string, type: string = "User Action") => {
+    logAdminActivity({
+      action,
+      target: `User ID: ${targetId}`,
+      type,
+    });
   };
 
   useEffect(() => {
-    async function loadUsers() {
+    async function loadData() {
+      setIsLoading(true);
       try {
-        const res = await api.get("/users/getUsers");
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          const list = res.data.data.map((u: any) => ({
-            id: u._id || u.id,
-            name: u.fullName || u.name || "JobPrep Candidate",
-            email: u.email,
-            role: u.role || "User",
-            status: u.status || "Active",
-            createdAt: u.createdAt,
-          }));
-          setUsers(list);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-          return;
-        }
-      } catch {}
-
-      // Fallback to storage
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          setUsers(JSON.parse(raw));
-        }
-      } catch {}
+        const [userData, planData] = await Promise.all([
+          fetchAdminUsersApi(),
+          fetchPlansApi(),
+        ]);
+        setUsers(userData);
+        setPlans(planData);
+      } catch (err) {
+        console.error("Error loading users & plans from database:", err);
+      } finally {
+        setIsLoading(false);
+      }
     }
-    loadUsers();
+    loadData();
   }, []);
 
-  const handleToggleStatus = (user: UserItem) => {
-    const newStatus = user.status === "Suspended" ? "Active" : "Suspended";
-    const updated = users.map((u) =>
-      u.email === user.email ? { ...u, status: newStatus as "Active" | "Suspended" } : u
-    );
-    setUsers(updated);
+  const promptSuspendUser = async (user: AdminUser) => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
-
-    // Auto-sync admin action to activity log
-    logAdminActivity({
-      action: `${newStatus === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
-      target: `User: ${user.email}`,
-      type: "User Action",
-    });
-
-    showToast(`User ${user.email} status changed to ${newStatus}`);
+      showNotification(`Updating status for ${user.name}...`);
+      const updated = await suspendUserApi(user.id);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? updated : u))
+      );
+      if (selectedUserDetail && selectedUserDetail.id === user.id) {
+        setSelectedUserDetail(updated);
+      }
+      showNotification(`Account status for ${user.name} is now ${updated.status}`);
+      addAuditLog(
+        `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
+        user.id,
+        "User Action"
+      );
+    } catch (err: any) {
+      console.error("Failed to suspend user:", err);
+      showNotification(err?.message || "Failed to update user status in database");
+    }
   };
-
-  const filteredUsers = users.filter((u) => {
-    const matchesStatus = statusFilter === "All" || (u.status || "Active") === statusFilter;
-    const matchesSearch =
-      (u.name && u.name.toLowerCase().includes(search.toLowerCase())) ||
-      (u.email && u.email.toLowerCase().includes(search.toLowerCase()));
-    return matchesStatus && matchesSearch;
-  });
 
   return (
     <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      {toastMessage && (
+      {/* Toast Notification */}
+      {notification && (
         <div
           style={{
             position: "fixed",
-            bottom: 24,
+            top: 24,
             right: 24,
             background: "rgba(16, 185, 129, 0.95)",
             color: "white",
             padding: "10px 18px",
             borderRadius: 10,
             fontSize: 13,
+            fontWeight: 600,
             zIndex: 9999,
+            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
           }}
         >
-          ✅ {toastMessage}
+          <span>✅</span>
+          <span>{notification}</span>
         </div>
       )}
 
+      {/* Page Header */}
       <div style={{ marginBottom: 24 }}>
         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "white" }}>
-          👥 Candidate & User Directory
+          👥 Candidate &amp; User Directory
         </h2>
         <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-          Manage registered candidate accounts and security privileges. Account actions are auto-logged.
+          Manage registered candidate accounts, active subscriptions, payment adjustments, and security privileges.
         </p>
       </div>
 
-      {/* Filters Bar */}
-      <div
-        className="glass-card"
-        style={{ padding: "16px 20px", display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}
-      >
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <SearchInput
-            placeholder="Search candidate by name or email..."
-            value={search}
-            onChange={setSearch}
+      {isLoading ? (
+        <div
+          className="glass-card"
+          style={{
+            padding: 40,
+            textAlign: "center",
+            color: "#94a3b8",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 20,
+              height: 20,
+              border: "2px solid rgba(236, 72, 153, 0.3)",
+              borderTopColor: "#ec4899",
+              borderRadius: "50%",
+              animation: "spin 1s linear infinite",
+            }}
           />
+          <span>Loading candidates from MongoDB database...</span>
         </div>
-
-        <FilterDropdown
-          label="Status:"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { label: "All Users", value: "All" },
-            { label: "Active", value: "Active" },
-            { label: "Suspended", value: "Suspended" },
-          ]}
-        />
-      </div>
-
-      {/* Table */}
-      <div className="glass-card" style={{ padding: 22 }}>
-        {filteredUsers.length === 0 ? (
-          <EmptyState
-            icon="👥"
-            title="No candidate users found"
-            description="Registered platform candidates will appear here."
-          />
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8" }}>
-                  <th style={{ padding: 12 }}>Candidate Name</th>
-                  <th style={{ padding: 12 }}>Email Address</th>
-                  <th style={{ padding: 12 }}>Role</th>
-                  <th style={{ padding: 12 }}>Status</th>
-                  <th style={{ padding: 12 }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredUsers.map((u) => (
-                  <tr key={u.email} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
-                    <td style={{ padding: 12, fontWeight: 700, color: "white" }}>
-                      {u.name || "Candidate"}
-                    </td>
-                    <td style={{ padding: 12, color: "#94a3b8", fontFamily: "JetBrains Mono" }}>
-                      {u.email}
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <StatusBadge
-                        label={u.role || "User"}
-                        variant="purple"
-                        style={{ padding: "2px 8px", fontSize: 10, borderRadius: 4 }}
-                      />
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <StatusBadge
-                        status={u.status || "Active"}
-                        style={{ padding: "2px 8px", fontSize: 10, borderRadius: 4 }}
-                      />
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <button
-                        onClick={() => handleToggleStatus(u)}
-                        className="btn-ghost"
-                        style={{
-                          padding: "4px 10px",
-                          fontSize: 11,
-                          color: u.status === "Suspended" ? "#34d399" : "#f87171",
-                          borderColor:
-                            u.status === "Suspended"
-                              ? "rgba(16, 185, 129, 0.3)"
-                              : "rgba(239, 68, 68, 0.3)",
-                        }}
-                      >
-                        {u.status === "Suspended" ? "Reactivate" : "Suspend"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      ) : (
+        /* 4. USERS: USER DIRECTORY & USER DETAIL VIEW */
+        activeAdminScreen === 'admin-users' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {selectedUserDetail ? (
+              <UserDetailView
+                user={selectedUserDetail}
+                plans={plans}
+                onBack={() => setSelectedUserDetail(null)}
+                onSuspend={promptSuspendUser}
+                onChangePlan={async (usr, newPlan) => {
+                  try {
+                    const updated = await changeUserPlanApi(usr.id, newPlan);
+                    setUsers((prev) =>
+                      prev.map((u) => (u.id === usr.id ? updated : u))
+                    );
+                    setSelectedUserDetail({
+                      ...selectedUserDetail,
+                      ...updated,
+                      plan: newPlan,
+                    });
+                    showNotification(`Plan updated to ${newPlan}`);
+                    addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, 'User Action');
+                  } catch (err: any) {
+                    console.error("Failed to change plan:", err);
+                    showNotification(err?.message || "Failed to update plan in database");
+                  }
+                }}
+                onIssueRefund={async (usr, amt) => {
+                  try {
+                    await issueUserRefundApi(usr.id, amt);
+                    showNotification(`Refund of ${amt} issued to ${usr.name}`);
+                    addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, 'User Action');
+                  } catch (err: any) {
+                    console.error("Failed to issue refund:", err);
+                    showNotification(err?.message || "Failed to issue refund in database");
+                  }
+                }}
+                onResetPassword={async (usr) => {
+                  try {
+                    await resetUserPasswordApi(usr.id);
+                    showNotification(`Password reset link emailed to ${usr.email}`);
+                    addAuditLog(`Reset password for ${usr.name}`, usr.id, 'User Action');
+                  } catch (err: any) {
+                    console.error("Failed to reset password:", err);
+                    showNotification(err?.message || "Failed to send reset link");
+                  }
+                }}
+              />
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="glass-card" style={{ padding: 40, textAlign: "center", color: "#94a3b8" }}>
+                    Loading candidate directory...
+                  </div>
+                }
+              >
+                <UserDirectory
+                  users={users}
+                  plans={plans}
+                  onSuspendUser={promptSuspendUser}
+                  onChangePlan={async (usr, newPlan) => {
+                    try {
+                      const updated = await changeUserPlanApi(usr.id, newPlan);
+                      setUsers((prev) =>
+                        prev.map((u) => (u.id === usr.id ? updated : u))
+                      );
+                      showNotification(`Plan updated to ${newPlan}`);
+                      addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, 'User Action');
+                    } catch (err: any) {
+                      console.error("Failed to change plan:", err);
+                      showNotification(err?.message || "Failed to update plan in database");
+                    }
+                  }}
+                  onIssueRefund={async (usr, amt) => {
+                    try {
+                      await issueUserRefundApi(usr.id, amt);
+                      showNotification(`Refund of ${amt} issued to ${usr.name}`);
+                      addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, 'User Action');
+                    } catch (err: any) {
+                      console.error("Failed to issue refund:", err);
+                      showNotification(err?.message || "Failed to issue refund in database");
+                    }
+                  }}
+                  onResetPassword={async (usr) => {
+                    try {
+                      await resetUserPasswordApi(usr.id);
+                      showNotification(`Password reset link emailed to ${usr.email}`);
+                      addAuditLog(`Reset password for ${usr.name}`, usr.id, 'User Action');
+                    } catch (err: any) {
+                      console.error("Failed to reset password:", err);
+                      showNotification(err?.message || "Failed to send reset link");
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
           </div>
-        )}
-      </div>
+        )
+      )}
     </div>
   );
 }

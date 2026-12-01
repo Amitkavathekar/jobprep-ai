@@ -1,1 +1,1 @@
-export { default } from "@/features/admin/components/AdminStats";
+export { default } from "@/features/admin/components/AdminPanel";

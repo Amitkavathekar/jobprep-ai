@@ -6,6 +6,7 @@ import {
   fetchMySupportTicketsApi,
 } from "@/services/supportTickets";
 import { SupportTicket } from "@/types";
+import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
 
 export default function FloatingSupportWidget() {
   const [isOpen, setIsOpen] = useState(false);
@@ -21,6 +22,9 @@ export default function FloatingSupportWidget() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+
+  const hasPrioritySupport = Boolean(subInfo?.featurePermissions?.prioritySupport && !subInfo?.isExpired);
 
   // Load current candidate info
   const loadUser = () => {
@@ -37,14 +41,25 @@ export default function FloatingSupportWidget() {
 
   useEffect(() => {
     loadUser();
+    const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) setSubInfo(data);
+      });
+    };
+    syncSub();
 
-    const handleOpen = () => setIsOpen(true);
+    const handleOpen = () => {
+      syncSub();
+      setIsOpen(true);
+    };
     window.addEventListener("open_support_modal", handleOpen);
     window.addEventListener("user-profile-updated", loadUser);
+    window.addEventListener("subscription-updated", syncSub);
 
     return () => {
       window.removeEventListener("open_support_modal", handleOpen);
       window.removeEventListener("user-profile-updated", loadUser);
+      window.removeEventListener("subscription-updated", syncSub);
     };
   }, []);
 
@@ -282,8 +297,23 @@ export default function FloatingSupportWidget() {
                   </svg>
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "white" }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "white", display: "flex", alignItems: "center", gap: 6 }}>
                     Help & Support
+                    {hasPrioritySupport && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          padding: "2px 8px",
+                          borderRadius: 10,
+                          background: "rgba(16,185,129,0.2)",
+                          border: "1px solid rgba(16,185,129,0.4)",
+                          color: "#34d399",
+                          fontWeight: 700,
+                        }}
+                      >
+                        ⚡ Priority 24/7 Active
+                      </span>
+                    )}
                   </h3>
                   <p style={{ margin: 0, fontSize: 12, color: "#94a3b8" }}>
                     Raise an inquiry or report an issue directly to our team.
@@ -466,8 +496,12 @@ export default function FloatingSupportWidget() {
                       >
                         <option value="Low" style={{ background: "#0f172a" }}>Low</option>
                         <option value="Medium" style={{ background: "#0f172a" }}>Medium (Default)</option>
-                        <option value="High" style={{ background: "#0f172a" }}>High</option>
-                        <option value="Urgent" style={{ background: "#0f172a" }}>Urgent</option>
+                        <option value="High" disabled={!hasPrioritySupport} style={{ background: "#0f172a" }}>
+                          {hasPrioritySupport ? "High (Priority SLA)" : "High (Priority Support Plan)"}
+                        </option>
+                        <option value="Urgent" disabled={!hasPrioritySupport} style={{ background: "#0f172a" }}>
+                          {hasPrioritySupport ? "Urgent (Priority SLA)" : "Urgent (Priority Support Plan)"}
+                        </option>
                       </select>
                     </div>
                   </div>

@@ -16,4 +16,7 @@ export const ENV = {
   SMTP_USER: process.env.SMTP_USER || process.env.EMAIL_USER || "amitkavathekar123@gmail.com",
   SMTP_PASS: process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || "mtaj fbsx enas rmkv",
   EMAIL_FROM: process.env.EMAIL_FROM || `JobPrep AI <${process.env.SMTP_USER || "amitkavathekar123@gmail.com"}>`,
+  RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
+  RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || "",
+  RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || "",
 };

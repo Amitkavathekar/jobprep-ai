@@ -128,7 +128,7 @@ export async function updateResumeController(
       return;
     }
 
-    res.status(HTTP_STATUS.UNAUTHORIZED).json({
+    res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Resume updated successfully",
       data: updated,
