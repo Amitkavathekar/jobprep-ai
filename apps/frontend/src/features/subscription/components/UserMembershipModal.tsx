@@ -2,6 +2,11 @@
 
 import React, { useState } from "react";
 import { PlanData } from "@/components/admin/PlanModal";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export interface UserMembershipModalProps {
   isOpen: boolean;
@@ -68,26 +73,36 @@ export default function UserMembershipModal({
               Unlock complete AI analysis, all ATS checks, unlimited mock interview questions &amp; full model answers.
             </p>
           </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: "rgba(255, 255, 255, 0.08)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              color: "rgba(255, 255, 255, 0.7)",
-              borderRadius: "50%",
-              width: 36,
-              height: 36,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              fontSize: 18,
-              transition: "all 0.2s ease",
-            }}
-            title="Close Modal"
-          >
-            ✕
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Close Modal"
+                  onClick={onClose}
+                  style={{
+                    background: "rgba(255, 255, 255, 0.08)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    color: "rgba(255, 255, 255, 0.7)",
+                    borderRadius: "50%",
+                    width: 36,
+                    height: 36,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    fontSize: 18,
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Close Modal
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         {/* Upgrade alert notification if limit reached or subscription expired */}

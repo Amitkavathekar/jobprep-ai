@@ -52,7 +52,10 @@ export default function ResumePage() {
   const lastParsedSignatureRef = useRef<string>("")
   const preParsePromiseRef = useRef<Promise<string | null> | null>(null)
   const jdPrepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const jdSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastPrepJdRef = useRef<string>("")
+  const lastMockSyncedJdRef = useRef<string>("")
+  const latestValidJdRef = useRef<string>("")
   const [jobDescription, setJobDescription] = useState("")
   const [resumeFile, setResumeFile] = useState<ResumeFile | null>(null)
   const [uploadedRawFile, setUploadedRawFile] = useState<File | null>(null)
@@ -266,7 +269,13 @@ export default function ResumePage() {
       clearTimeout(jdPrepTimerRef.current)
       jdPrepTimerRef.current = null
     }
+    if (jdSyncTimerRef.current) {
+      clearTimeout(jdSyncTimerRef.current)
+      jdSyncTimerRef.current = null
+    }
     lastPrepJdRef.current = ""
+    lastMockSyncedJdRef.current = ""
+    latestValidJdRef.current = ""
     clearJobPrepWorkflowStorage(uid)
 
     try {
@@ -281,13 +290,58 @@ export default function ResumePage() {
     }
   }
 
+  const syncJdToMockBackend = async (trimmedJd: string, resumeIdOverride?: string) => {
+    if (trimmedJd.length < 10 || clearedRef.current) return
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+    if (!token) return
+    if (lastMockSyncedJdRef.current === trimmedJd && !resumeIdOverride) return
+
+    try {
+      await api.post("/mock-interview/sync-jd", {
+        jobDescription: trimmedJd,
+        resumeId: resumeIdOverride || preParsedResumeId || undefined,
+      })
+      if (!clearedRef.current) {
+        lastMockSyncedJdRef.current = trimmedJd
+        window.dispatchEvent(new Event("jobprep_jd_synced"))
+      }
+    } catch (err) {
+      console.warn("Background mock interview JD sync skipped:", err)
+    }
+  }
+
   useEffect(() => {
     return () => {
       if (jdPrepTimerRef.current) {
         clearTimeout(jdPrepTimerRef.current)
       }
+      if (jdSyncTimerRef.current) {
+        clearTimeout(jdSyncTimerRef.current)
+        if (latestValidJdRef.current && latestValidJdRef.current !== lastMockSyncedJdRef.current) {
+          syncJdToMockBackend(latestValidJdRef.current)
+        }
+      }
     }
   }, [])
+
+  const triggerJdMockSync = (rawJd: string) => {
+    const trimmedJd = rawJd.trim()
+    if (trimmedJd.length < 10 || clearedRef.current) {
+      latestValidJdRef.current = ""
+      return
+    }
+    latestValidJdRef.current = trimmedJd
+    if (lastMockSyncedJdRef.current === trimmedJd) return
+
+    if (jdSyncTimerRef.current) {
+      clearTimeout(jdSyncTimerRef.current)
+    }
+
+    jdSyncTimerRef.current = setTimeout(() => {
+      jdSyncTimerRef.current = null
+      syncJdToMockBackend(trimmedJd)
+    }, 400)
+  }
 
   const triggerJdInterviewPrep = (rawJd: string) => {
     const trimmedJd = rawJd.trim()
@@ -358,6 +412,7 @@ export default function ResumePage() {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("jobprep_jd_changed"))
     }
+    triggerJdMockSync(val)
     triggerJdInterviewPrep(val)
   }
 
@@ -393,6 +448,10 @@ export default function ResumePage() {
           if (savedId) localStorage.setItem("jobprep_resume_id", savedId)
           localStorage.setItem("jobprep_parsed_resume", JSON.stringify(savedDoc))
         } catch {}
+
+        if (savedId && latestValidJdRef.current) {
+          syncJdToMockBackend(latestValidJdRef.current, savedId)
+        }
 
         window.dispatchEvent(new Event("jobprep_resumes_updated"))
         return savedId || null

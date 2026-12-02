@@ -9,6 +9,11 @@ import {
   verifyRazorpayPaymentApi,
 } from "@/services/paymentService";
 import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -360,22 +365,31 @@ export default function MembershipModalProvider() {
               >
                 Upgrade Plan →
               </button>
-              <button
-                type="button"
-                onClick={() => setPlanToast(null)}
-                style={{
-                  marginLeft: "auto",
-                  background: "transparent",
-                  border: "none",
-                  color: "#94a3b8",
-                  fontSize: 12,
-                  cursor: "pointer",
-                  padding: "2px 6px",
-                }}
-                aria-label="Dismiss plan notification"
-              >
-                ✕
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={() => setPlanToast(null)}
+                      style={{
+                        marginLeft: "auto",
+                        background: "transparent",
+                        border: "none",
+                        color: "#94a3b8",
+                        fontSize: 12,
+                        cursor: "pointer",
+                        padding: "2px 6px",
+                      }}
+                      aria-label="Dismiss plan notification"
+                    >
+                      ✕
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Dismiss
+                </TooltipContent>
+              </Tooltip>
             </div>
           </div>
         </div>

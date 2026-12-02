@@ -67,6 +67,33 @@ export async function updateUserProfileApi(data: Record<string, any>): Promise<a
   }
 }
 
+export async function changeUserPasswordApi(payload: {
+  currentPassword?: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ success: boolean; message: string; data?: { hasPassword?: boolean } }> {
+  const res = await api.put("/users/change-password", payload);
+  if (res.data?.success && cachedUser) {
+    cachedUser = { ...cachedUser, hasPassword: true };
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("user", JSON.stringify(cachedUser));
+        window.dispatchEvent(new Event("user-profile-updated"));
+      } catch {}
+    }
+  }
+  return res.data;
+}
+
+export async function deleteUserAccountApi(): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  const res = await api.delete("/users/account");
+  cachedUser = null;
+  return res.data;
+}
+
 export function getCachedUser(): UserProfile | null {
   return cachedUser;
 }

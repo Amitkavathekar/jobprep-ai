@@ -13,6 +13,11 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { getApiBaseUrl } from "@/lib/axios"
 import {
   fetchMySubscriptionApi,
@@ -224,18 +229,27 @@ export function AtsScannerModal({
                 Upload a resume to analyze it against your target job role.
               </Dialog.Description>
             </div>
-            <Dialog.Close
-              render={
-                <Button
-                  aria-label="Close ATS scanner"
-                  className="size-8 rounded-full border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
-                  size="icon"
-                  variant="ghost"
-                />
-              }
-            >
-              <X aria-hidden="true" />
-            </Dialog.Close>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Dialog.Close
+                    render={
+                      <Button
+                        aria-label="Close ATS scanner"
+                        className="size-8 rounded-full border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                        size="icon"
+                        variant="ghost"
+                      />
+                    }
+                  >
+                    <X aria-hidden="true" />
+                  </Dialog.Close>
+                }
+              />
+              <TooltipContent side="left" sideOffset={6}>
+                Close
+              </TooltipContent>
+            </Tooltip>
           </header>
 
           <div className="mb-5 grid gap-3 sm:grid-cols-2">

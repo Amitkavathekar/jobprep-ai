@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface AiFeatureConfig {
   id: string;
@@ -508,21 +513,32 @@ export default function AiModelsPage() {
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
                 Register New AI Model
               </h3>
-              <button
-                onClick={() => setIsRegisterModalOpen(false)}
-                style={{
-                  background: "rgba(255, 255, 255, 0.06)",
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  color: "white",
-                  borderRadius: "50%",
-                  width: 30,
-                  height: 30,
-                  cursor: "pointer",
-                  fontSize: 14,
-                }}
-              >
-                ✕
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Close register AI model modal"
+                      onClick={() => setIsRegisterModalOpen(false)}
+                      style={{
+                        background: "rgba(255, 255, 255, 0.06)",
+                        border: "1px solid rgba(255, 255, 255, 0.1)",
+                        color: "white",
+                        borderRadius: "50%",
+                        width: 30,
+                        height: 30,
+                        cursor: "pointer",
+                        fontSize: 14,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Close
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             <form onSubmit={handleRegisterNewModel} style={{ display: "flex", flexDirection: "column", gap: 14 }}>

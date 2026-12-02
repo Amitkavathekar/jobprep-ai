@@ -2,6 +2,11 @@
 
 import React from "react";
 import { AdminScreen } from "@/types";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface AdminNavItem {
   id: AdminScreen;
@@ -126,45 +131,63 @@ export default function AdminSidebar({
             </div>
           </div>
         ) : (
-          <div
-            title="Super Admin Portal"
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: "50%",
-              background: "linear-gradient(135deg, #ec4899, #8b5cf6)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 12,
-              fontWeight: 800,
-              color: "white",
-            }}
-          >
-            SA
-          </div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <div
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: "50%",
+                    background: "linear-gradient(135deg, #ec4899, #8b5cf6)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    color: "white",
+                  }}
+                >
+                  SA
+                </div>
+              }
+            />
+            <TooltipContent side="right" sideOffset={8}>
+              Super Admin Portal
+            </TooltipContent>
+          </Tooltip>
         )}
-        <button
-          onClick={onToggle}
-          title={isOpen ? "Collapse admin sidebar" : "Expand admin sidebar"}
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 6,
-            border: "1px solid rgba(255,255,255,0.12)",
-            background: "rgba(255,255,255,0.06)",
-            color: "rgba(148,163,184,0.8)",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 12,
-            flexShrink: 0,
-            transition: "all 0.2s",
-          }}
-        >
-          {isOpen ? "‹" : "›"}
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={isOpen ? "Collapse admin sidebar" : "Expand admin sidebar"}
+                onClick={onToggle}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  background: "rgba(255,255,255,0.06)",
+                  color: "rgba(148,163,184,0.8)",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 12,
+                  flexShrink: 0,
+                  transition: "all 0.2s",
+                }}
+              >
+                {isOpen ? "‹" : "›"}
+              </button>
+            }
+          />
+          <TooltipContent side="right" sideOffset={8}>
+            {isOpen ? "Collapse admin sidebar" : "Expand admin sidebar"}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Admin Nav Sections */}
@@ -192,46 +215,53 @@ export default function AdminSidebar({
             {section.items.map((item) => {
               const isActive = active === item.id;
               return (
-                <div
-                  key={item.id}
-                  className={`nav-item${isActive ? " active" : ""}`}
-                  style={{
-                    justifyContent: isOpen ? "flex-start" : "center",
-                    padding: isOpen ? "9px 12px" : "9px 0",
-                    position: "relative",
-                    background: isActive ? "rgba(236, 72, 153, 0.15)" : undefined,
-                    borderLeft: isActive ? "3px solid #ec4899" : "3px solid transparent",
-                    borderRadius: isOpen ? "0 8px 8px 0" : "8px",
-                  }}
-                  onClick={() => onNavigate(item.id)}
-                  title={!isOpen ? item.label : undefined}
-                >
-                  <span style={{ fontSize: 16, width: 22, textAlign: "center", flexShrink: 0 }}>
-                    {item.icon}
-                  </span>
-                  {isOpen && (
-                    <>
-                      <span style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 13, fontWeight: isActive ? 700 : 500 }}>
-                        {item.label}
-                      </span>
-                      {item.tag && (
-                        <span
-                          style={{
-                            fontSize: 9,
-                            fontFamily: "JetBrains Mono",
-                            color: "#ec4899",
-                            background: "rgba(236, 72, 153, 0.15)",
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {item.tag}
+                <Tooltip key={item.id} disabled={isOpen}>
+                  <TooltipTrigger
+                    render={
+                      <div
+                        className={`nav-item${isActive ? " active" : ""}`}
+                        style={{
+                          justifyContent: isOpen ? "flex-start" : "center",
+                          padding: isOpen ? "9px 12px" : "9px 0",
+                          position: "relative",
+                          background: isActive ? "rgba(236, 72, 153, 0.15)" : undefined,
+                          borderLeft: isActive ? "3px solid #ec4899" : "3px solid transparent",
+                          borderRadius: isOpen ? "0 8px 8px 0" : "8px",
+                        }}
+                        onClick={() => onNavigate(item.id)}
+                      >
+                        <span style={{ fontSize: 16, width: 22, textAlign: "center", flexShrink: 0 }}>
+                          {item.icon}
                         </span>
-                      )}
-                    </>
-                  )}
-                </div>
+                        {isOpen && (
+                          <>
+                            <span style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 13, fontWeight: isActive ? 700 : 500 }}>
+                              {item.label}
+                            </span>
+                            {item.tag && (
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  fontFamily: "JetBrains Mono",
+                                  color: "#ec4899",
+                                  background: "rgba(236, 72, 153, 0.15)",
+                                  padding: "2px 6px",
+                                  borderRadius: 4,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {item.tag}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    }
+                  />
+                  <TooltipContent side="right" sideOffset={8}>
+                    {item.label}
+                  </TooltipContent>
+                </Tooltip>
               );
             })}
           </div>
@@ -245,9 +275,18 @@ export default function AdminSidebar({
           <span style={{ color: "#34d399", fontWeight: 700 }}>● LIVE</span>
         </div>
       ) : (
-        <div style={{ textAlign: "center", fontSize: 9, color: "#34d399", fontFamily: "JetBrains Mono", padding: "6px 0", borderTop: "1px solid rgba(255,255,255,0.06)" }} title="System Version 2.4.0 • Live">
-          v2.4
-        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <div style={{ textAlign: "center", fontSize: 9, color: "#34d399", fontFamily: "JetBrains Mono", padding: "6px 0", borderTop: "1px solid rgba(255,255,255,0.06)", cursor: "default" }}>
+                v2.4
+              </div>
+            }
+          />
+          <TooltipContent side="right" sideOffset={8}>
+            System Version 2.4.0 • Live
+          </TooltipContent>
+        </Tooltip>
       )}
 
       {/* Footer - Sign Out */}
@@ -275,27 +314,37 @@ export default function AdminSidebar({
             <span style={{ fontWeight: 600 }}>Sign Out Admin</span>
           </button>
         ) : (
-          <button
-            className="btn-ghost"
-            style={{
-              width: 36,
-              height: 36,
-              padding: 0,
-              fontSize: 16,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              margin: "0 auto",
-              background: "rgba(239, 68, 68, 0.1)",
-              color: "#f87171",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-            title="Sign Out Admin"
-            onClick={onLogout}
-          >
-            ⎋
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Sign Out Admin"
+                  className="btn-ghost"
+                  style={{
+                    width: 36,
+                    height: 36,
+                    padding: 0,
+                    fontSize: 16,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    margin: "0 auto",
+                    background: "rgba(239, 68, 68, 0.1)",
+                    color: "#f87171",
+                    borderRadius: 8,
+                    cursor: "pointer",
+                  }}
+                  onClick={onLogout}
+                >
+                  ⎋
+                </button>
+              }
+            />
+            <TooltipContent side="right" sideOffset={8}>
+              Sign Out Admin
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
     </aside>

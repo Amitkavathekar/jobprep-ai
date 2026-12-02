@@ -3,6 +3,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { AdminUser } from "@/types";
 import EmptyState from "./EmptyState";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export type KpiModalType = "total" | "active" | "unsubscribed" | "interviews";
 
@@ -147,28 +152,37 @@ export default function KpiDrilldownModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-label="Close modal"
-            onClick={onClose}
-            style={{
-              background: "rgba(255, 255, 255, 0.06)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              color: "#cbd5e1",
-              borderRadius: "50%",
-              width: 34,
-              height: 34,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              fontSize: 15,
-              flexShrink: 0,
-              transition: "all 0.15s ease",
-            }}
-          >
-            ✕
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={onClose}
+                  style={{
+                    background: "rgba(255, 255, 255, 0.06)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    color: "#cbd5e1",
+                    borderRadius: "50%",
+                    width: 34,
+                    height: 34,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    fontSize: 15,
+                    flexShrink: 0,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Close
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         {/* Table Body */}

@@ -3,6 +3,11 @@
 import React, { useState, useEffect } from "react";
 import { Modal, LoadingSpinner } from "@/components/common";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   fetchNotificationSettingsApi,
   updateNotificationSettingApi,
   createNotificationSettingApi,
@@ -365,29 +370,37 @@ export default function NotificationSettingsScreen() {
                     }}
                   >
                     {item.notificationId === "notif-sys-1" && (
-                      <button
-                        type="button"
-                        disabled={!item.enabled}
-                        onClick={() => handleOpenBroadcast(item)}
-                        title={
-                          item.enabled
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="inline-flex">
+                              <button
+                                type="button"
+                                disabled={!item.enabled}
+                                onClick={() => handleOpenBroadcast(item)}
+                                style={{
+                                  background: "rgba(124, 58, 237, 0.18)",
+                                  border: "1px solid rgba(124, 58, 237, 0.4)",
+                                  color: "#c4b5fd",
+                                  padding: "4px 10px",
+                                  borderRadius: 6,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  cursor: item.enabled ? "pointer" : "not-allowed",
+                                  opacity: item.enabled ? 1 : 0.45,
+                                }}
+                              >
+                                Broadcast
+                              </button>
+                            </span>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {item.enabled
                             ? "Send System Maintenance Window Alert"
-                            : "Enable this rule first to send alert"
-                        }
-                        style={{
-                          background: "rgba(124, 58, 237, 0.18)",
-                          border: "1px solid rgba(124, 58, 237, 0.4)",
-                          color: "#c4b5fd",
-                          padding: "4px 10px",
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          cursor: item.enabled ? "pointer" : "not-allowed",
-                          opacity: item.enabled ? 1 : 0.45,
-                        }}
-                      >
-                        Broadcast
-                      </button>
+                            : "Enable this rule first to send alert"}
+                        </TooltipContent>
+                      </Tooltip>
                     )}
                     <span style={{ fontSize: 11, color: "#64748b" }}>Channel:</span>
                     <span

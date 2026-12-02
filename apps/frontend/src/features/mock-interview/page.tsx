@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Screen } from "@/types";
 import api from "@/lib/axios";
+import { getStoredUserId } from "@/utils/user";
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -455,6 +456,11 @@ interface ChatMessage {
   completeCard?: boolean;
   upgradeCard?: boolean;
   nextQNum?: number;
+  answerQIndex?: number;
+  evalForQIndex?: number;
+  edited?: boolean;
+  askedQuestion?: QuestionData;
+  askedQIndex?: number;
 }
 
 export default function MockInterview({
@@ -539,6 +545,8 @@ export default function MockInterview({
 
   // Dynamic Questions - strictly from JD!
   const [sessionQuestions, setSessionQuestions] = useState<QuestionData[]>([]);
+  // Snapshot of questions locked when an interview starts so background syncs cannot alter active Qs
+  const [lockedInterviewQuestions, setLockedInterviewQuestions] = useState<QuestionData[]>([]);
 
   // Selection configurations
   const [selectedType, setSelectedType] = useState<InterviewType>("all-50");
@@ -551,7 +559,11 @@ export default function MockInterview({
   // Chat message state
   const [chatInputText, setChatInputText] = useState("");
   const [isBotTyping, setIsBotTyping] = useState(false);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState<string>("");
+  const [isReEvaluatingEdit, setIsReEvaluatingEdit] = useState<boolean>(false);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Dynamic Chat Messages state
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
@@ -574,8 +586,12 @@ export default function MockInterview({
   const [chatInterviewActive, setChatInterviewActive] = useState(false);
   const [chatQIndex, setChatQIndex] = useState(0);
   const [chatAnswers, setChatAnswers] = useState<string[]>([]);
+  const chatEvaluationsRef = useRef<any[]>([]);
   const chatScorecardPromiseRef = useRef<Promise<any> | null>(null);
   const chatScorecardResultRef = useRef<any>(null);
+  const lastSyncedJdRef = useRef<string>("");
+  const generationReqIdRef = useRef<number>(0);
+  const syncTargetRoleRef = useRef<() => void>(() => {});
 
   // Live session state
   const [currentQIndex, setCurrentQIndex] = useState(0);
@@ -592,35 +608,48 @@ export default function MockInterview({
     recommendation: string;
     aspects: { aspect: string; score: number; note: string }[];
   }>({
-    overallScore: 90,
-    recommendation: "Strong Hire Recommendation",
-    aspects: [
-      {
-        aspect: "Theoretical & Architectural Accuracy",
-        score: 92,
-        note: "Exceptional mastery of core runtime mechanics and engineering trade-offs.",
-      },
-      {
-        aspect: "Coding & Output Logic",
-        score: 94,
-        note: "Precise understanding of event loop execution order, closures, and state batching.",
-      },
-      {
-        aspect: "System Architecture",
-        score: 88,
-        note: "Thoughtfully addressed state synchronization and client-side performance.",
-      },
-      {
-        aspect: "STAR Delivery & Communication",
-        score: 90,
-        note: "Clear business impact metrics and structured technical communication.",
-      },
-    ],
+    overallScore: 0,
+    recommendation: "Evaluating Performance...",
+    aspects: [],
   });
 
   const selectedOptionInfo = interviewTypeOptions.find(
     (o) => o.id === selectedType
   );
+
+  const formatChatQuestionText = (
+    qObj: QuestionData,
+    index: number,
+    total: number,
+    fallbackCategory?: string
+  ) => {
+    const snippetBlock = qObj.codeSnippet
+      ? `\n\n\`\`\`\n${qObj.codeSnippet}\n\`\`\``
+      : "";
+    return `❓ **Question ${index + 1} of ${total}** (${fallbackCategory || qObj.category}):\n\n"${qObj.q}"${snippetBlock}\n\n• **Category**: ${qObj.category || fallbackCategory}\n• **Difficulty**: ${difficulty}\n• **Key Focus**: ${qObj.hint || "Detail step-by-step approach and edge cases."}`;
+  };
+
+  const formatEvaluationMessageText = (evalData: any) => {
+    const strengthsText =
+      Array.isArray(evalData.strengths) && evalData.strengths.length > 0
+        ? evalData.strengths.map((s: string) => `• **Strength**: ${s}`).join("\n")
+        : "";
+
+    const improvementsText =
+      Array.isArray(evalData.improvements) && evalData.improvements.length > 0
+        ? evalData.improvements.map((i: string) => `• **Improvement**: ${i}`).join("\n")
+        : "";
+
+    return [
+      `🎯 **${evalData.verdict || "Evaluated"}** · **AI Accuracy Score: ${evalData.score}/100**`,
+      evalData.accuracyNote || evalData.feedbackSummary || "",
+      strengthsText,
+      improvementsText,
+      evalData.modelAnswer ? `• **Verified Model Answer**: "${evalData.modelAnswer}"` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  };
 
   const getClientStoredJd = (uid?: string): string => {
     if (typeof window === "undefined") return "";
@@ -648,28 +677,42 @@ export default function MockInterview({
   const fetchJdQuestions = async (
     type: InterviewType = selectedType,
     count: number = targetQuestionCount,
-    diff: "Easy" | "Medium" | "Hard" = difficulty
+    diff: "Easy" | "Medium" | "Hard" = difficulty,
+    overrides?: { localJd?: string; roleTitle?: string; resumeId?: string }
   ) => {
+    const reqId = ++generationReqIdRef.current;
     setIsGeneratingQuestions(true);
     setGenerationError(null);
 
     const categoryTitle =
       interviewTypeOptions.find((o) => o.id === type)?.title || "Theory & Core Concepts";
 
-    const uid = currentUser?.id && currentUser.id !== "usr_guest" ? currentUser.id : "";
+    const uid = getStoredUserId();
     const localJd =
+      overrides?.localJd ||
       getClientStoredJd(uid) ||
       targetRoleInfo.jobDescription ||
       "";
+
+    const storedResumeId =
+      overrides?.resumeId ||
+      (typeof window !== "undefined"
+        ? (uid ? localStorage.getItem(`jobprep_resume_id_${uid}`) : null) ||
+          localStorage.getItem("jobprep_resume_id") ||
+          ""
+        : "");
 
     try {
       const res = await api.post("/mock-interview/generate-questions", {
         category: categoryTitle,
         count: count,
         difficulty: diff,
-        roleTitle: targetRoleInfo.jobTitle,
+        roleTitle: overrides?.roleTitle ?? targetRoleInfo.jobTitle,
         localJd: localJd || undefined,
+        resumeId: storedResumeId || undefined,
       });
+
+      if (reqId !== generationReqIdRef.current) return;
 
       if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
         setSessionQuestions(res.data.data);
@@ -680,6 +723,7 @@ export default function MockInterview({
         setSessionQuestions([]);
       }
     } catch (err: any) {
+      if (reqId !== generationReqIdRef.current) return;
       const msg =
         err.response?.data?.message ||
         "Could not generate questions. Please make sure you have uploaded a Job Description in Job & Resume or ATS section.";
@@ -689,17 +733,23 @@ export default function MockInterview({
         if (err.response?.data?.data) setSubInfo(err.response.data.data);
       }
     } finally {
-      setIsGeneratingQuestions(false);
+      if (reqId === generationReqIdRef.current) {
+        setIsGeneratingQuestions(false);
+      }
     }
   };
 
-  const syncTargetRole = async (targetType = selectedType, count = targetQuestionCount, diff = difficulty) => {
-    let uid = "";
+  const syncTargetRole = async (
+    targetType = selectedType,
+    count = targetQuestionCount,
+    diff = difficulty,
+    forceRegenerate = false
+  ) => {
+    const uid = getStoredUserId();
     try {
       const raw = localStorage.getItem("user");
       if (raw) {
         const u = JSON.parse(raw);
-        uid = u?.id || u?._id || "";
         setCurrentUser({
           id: uid || "usr_guest",
           name: u?.name || u?.fullName || "Candidate",
@@ -708,22 +758,43 @@ export default function MockInterview({
       }
     } catch {}
 
-    setIsLoadingTargetRole(true);
-    const localJd = getClientStoredJd(uid);
+    const localJd = getClientStoredJd(uid).trim();
+    const storedResumeId =
+      typeof window !== "undefined"
+        ? (uid ? localStorage.getItem(`jobprep_resume_id_${uid}`) : null) ||
+          localStorage.getItem("jobprep_resume_id") ||
+          ""
+        : "";
 
-    const url = localJd
-      ? `/mock-interview/target-role?localJd=${encodeURIComponent(localJd.slice(0, 1000))}`
-      : "/mock-interview/target-role";
+    setIsLoadingTargetRole(true);
 
     try {
-      const res = await api.get(url);
+      const res = await api.post("/mock-interview/target-role", {
+        localJd: localJd || undefined,
+        resumeId: storedResumeId || undefined,
+      });
       if (res.data?.success && res.data.data) {
         const info = res.data.data;
         setTargetRoleInfo(info);
-        if (info.hasJd) {
-          fetchJdQuestions(targetType, count, diff);
-        } else {
+        const effectiveJd = (info.jobDescription || localJd || "").trim();
+
+        if (!info.hasJd) {
+          lastSyncedJdRef.current = "";
           setSessionQuestions([]);
+          setLockedInterviewQuestions([]);
+          setChatInterviewActive(false);
+        } else if (forceRegenerate || effectiveJd !== lastSyncedJdRef.current) {
+          lastSyncedJdRef.current = effectiveJd;
+          setChatInterviewActive(false);
+          setLockedInterviewQuestions([]);
+          setChatQIndex(0);
+          setChatAnswers([]);
+          chatEvaluationsRef.current = [];
+          fetchJdQuestions(targetType, count, diff, {
+            localJd: effectiveJd,
+            roleTitle: info.jobTitle,
+            resumeId: info.resumeId || storedResumeId,
+          });
         }
       }
     } catch {
@@ -732,27 +803,50 @@ export default function MockInterview({
     }
   };
 
-  // Fetch candidate target role and latest JD from backend and sync automatically on upload
+  syncTargetRoleRef.current = () => {
+    syncTargetRole(selectedType, targetQuestionCount, difficulty, false);
+  };
+
+  // Fetch candidate target role and latest JD from backend and sync automatically on upload/paste
   useEffect(() => {
-    syncTargetRole();
+    syncTargetRole(selectedType, targetQuestionCount, difficulty, true);
 
     const handleSyncEvent = () => {
-      syncTargetRole();
+      syncTargetRoleRef.current();
     };
 
     window.addEventListener("storage", handleSyncEvent);
     window.addEventListener("jobprep_unlocked", handleSyncEvent);
+    window.addEventListener("jobprep_jd_changed", handleSyncEvent);
+    window.addEventListener("jobprep_jd_synced", handleSyncEvent);
     window.addEventListener("focus", handleSyncEvent);
 
     return () => {
       window.removeEventListener("storage", handleSyncEvent);
       window.removeEventListener("jobprep_unlocked", handleSyncEvent);
+      window.removeEventListener("jobprep_jd_changed", handleSyncEvent);
+      window.removeEventListener("jobprep_jd_synced", handleSyncEvent);
       window.removeEventListener("focus", handleSyncEvent);
     };
   }, []);
 
+  const resetChatProgressForNewConfig = () => {
+    if (chatInterviewActive) {
+      setChatInterviewActive(false);
+      setLockedInterviewQuestions([]);
+      setChatQIndex(0);
+      setChatAnswers([]);
+      setEditingMsgId(null);
+      setEditingText("");
+      chatEvaluationsRef.current = [];
+      chatScorecardPromiseRef.current = null;
+      chatScorecardResultRef.current = null;
+    }
+  };
+
   const handleSelectType = (typeId: InterviewType) => {
     setSelectedType(typeId);
+    resetChatProgressForNewConfig();
     if (targetRoleInfo.hasJd) {
       fetchJdQuestions(typeId, targetQuestionCount, difficulty);
     }
@@ -760,6 +854,7 @@ export default function MockInterview({
 
   const handleSelectDifficulty = (lvl: "Easy" | "Medium" | "Hard") => {
     setDifficulty(lvl);
+    resetChatProgressForNewConfig();
     if (targetRoleInfo.hasJd) {
       fetchJdQuestions(selectedType, targetQuestionCount, lvl);
     }
@@ -767,14 +862,17 @@ export default function MockInterview({
 
   const handleSelectCount = (count: number) => {
     setTargetQuestionCount(count);
+    resetChatProgressForNewConfig();
     if (targetRoleInfo.hasJd) {
       fetchJdQuestions(selectedType, count, difficulty);
     }
   };
 
-  // Active questions are strictly derived from JD (ZERO dummy questions)
+  // Active questions are strictly derived from JD (ZERO dummy questions); locked once interview starts
   const activeQuestions = sessionQuestions;
-  const currentQuestion = activeQuestions[currentQIndex] || activeQuestions[0] || null;
+  const interviewQuestions =
+    lockedInterviewQuestions.length > 0 ? lockedInterviewQuestions : activeQuestions;
+  const currentQuestion = interviewQuestions[currentQIndex] || interviewQuestions[0] || null;
 
   // Auto-scroll chat
   useEffect(() => {
@@ -821,53 +919,62 @@ export default function MockInterview({
       minute: "2-digit",
     });
 
+    const userMsgId = `user-${Date.now()}`;
     const newUserMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       sender: "user",
       text: userQueryText,
       time: nowTime,
+      answerQIndex: chatInterviewActive ? chatQIndex : undefined,
     };
 
     setChatMessages((prev) => [...prev, newUserMsg]);
     setIsBotTyping(true);
 
+    const uid = getStoredUserId();
+    const activeLocalJd =
+      getClientStoredJd(uid) || targetRoleInfo.jobDescription || "";
+
     // If an interactive chat interview is in progress, evaluate answer using Groq API
     if (chatInterviewActive) {
-      const questionsToUse = activeQuestions;
-      const currentQObj = questionsToUse[chatQIndex];
+      const questionsToUse = interviewQuestions;
+      const displayedQuestionMsg = [...chatMessages]
+        .reverse()
+        .find((m) => m.sender === "bot" && m.askedQIndex === chatQIndex && m.askedQuestion);
+      const currentQObj = displayedQuestionMsg?.askedQuestion || questionsToUse[chatQIndex];
       const isLast = chatQIndex >= questionsToUse.length - 1;
-      setChatAnswers((prev) => [...prev, userQueryText]);
 
       try {
         const evalRes = await api.post("/mock-interview/evaluate-answer", {
           question: currentQObj?.q || "Interview Question",
+          codeSnippet: currentQObj?.codeSnippet,
           category: currentQObj?.category || selectedOptionInfo?.title,
           hint: currentQObj?.hint,
           answer: userQueryText,
           difficulty,
           roleTitle: targetRoleInfo.jobTitle,
+          localJd: activeLocalJd || undefined,
         });
 
-        const evalData = evalRes.data?.data || {
-          score: 86,
-          strengths: ["Clear technical breakdown"],
-          improvements: ["Consider expanding on edge cases"],
-          modelAnswer: currentQObj?.hint || "Senior model answer.",
-        };
+        const evalData = evalRes.data?.data;
+        if (!evalRes.data?.success || !evalData || typeof evalData.score !== "number") {
+          throw new Error(evalRes.data?.message || "Invalid evaluation response received.");
+        }
 
-        const strengthsText = Array.isArray(evalData.strengths)
-          ? evalData.strengths.map((s: string) => `• **Strength**: ${s}`).join("\n")
-          : `• **Strengths**: Solid response matching Senior expectations.`;
+        const nextEvaluations = [...chatEvaluationsRef.current];
+        nextEvaluations[chatQIndex] = evalData;
+        chatEvaluationsRef.current = nextEvaluations;
 
-        const improvementsText = Array.isArray(evalData.improvements)
-          ? evalData.improvements.map((i: string) => `• **Improvement**: ${i}`).join("\n")
-          : `• **Improvements**: Can elaborate on memory management.`;
+        const nextChatAnswers = [...chatAnswers];
+        nextChatAnswers[chatQIndex] = userQueryText;
+        setChatAnswers(nextChatAnswers);
 
         const evalMsg: ChatMessage = {
           id: `bot-eval-${Date.now()}`,
           sender: "bot",
-          text: `🎯 **AI Match Rating (Evaluated by Groq)**: **${evalData.score}/100**\n\n${strengthsText}\n${improvementsText}\n• **Model Key Answer**: "${evalData.modelAnswer}"`,
+          text: formatEvaluationMessageText(evalData),
           time: nowTime,
+          evalForQIndex: chatQIndex,
         };
 
         if (!isLast) {
@@ -878,20 +985,30 @@ export default function MockInterview({
           const nextQMsg: ChatMessage = {
             id: `bot-auto-q-${Date.now() + 1}`,
             sender: "bot",
-            text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
+            text: formatChatQuestionText(
+              nextQ,
+              nextIdx,
+              questionsToUse.length,
+              selectedOptionInfo?.title
+            ),
             time: nowTime,
+            askedQuestion: nextQ,
+            askedQIndex: nextIdx,
           };
 
           setChatMessages((prev) => [...prev, evalMsg, nextQMsg]);
         } else {
-          const finalChatAnswers = [...chatAnswers, userQueryText];
           chatScorecardResultRef.current = null;
-          chatScorecardPromiseRef.current = submitScorecardToBackend(finalChatAnswers);
+          chatScorecardPromiseRef.current = submitScorecardToBackend(
+            nextChatAnswers,
+            nextEvaluations,
+            questionsToUse
+          );
 
           const completionMsg: ChatMessage = {
             id: `bot-complete-${Date.now() + 1}`,
             sender: "bot",
-            text: `🎉 **INTERVIEW SESSION COMPLETED!**\n\nOutstanding work! You completed all ${questionsToUse.length} questions for ${selectedOptionInfo?.title} (${difficulty}). Click below to generate your comprehensive Groq AI performance scorecard.`,
+            text: `🎉 **INTERVIEW SESSION COMPLETED!**\n\nYou completed all ${questionsToUse.length} questions for ${targetRoleInfo.jobTitle || selectedOptionInfo?.title} (${difficulty}). Click below to view your accurate AI performance scorecard.`,
             time: nowTime,
             completeCard: true,
           };
@@ -900,6 +1017,9 @@ export default function MockInterview({
         }
       } catch (err: any) {
         console.error("Evaluation error:", err);
+        setChatMessages((prev) =>
+          prev.map((m) => (m.id === userMsgId ? { ...m, answerQIndex: undefined } : m))
+        );
         if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
           const msg =
             err?.response?.data?.message ||
@@ -916,13 +1036,17 @@ export default function MockInterview({
           openUpgradeModal(msg);
           return;
         }
-        const fallbackEvalMsg: ChatMessage = {
-          id: `bot-eval-${Date.now()}`,
+        const errMessage =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Could not evaluate your answer accurately right now. Please resend your answer to retry.";
+        const errorEvalMsg: ChatMessage = {
+          id: `bot-eval-err-${Date.now()}`,
           sender: "bot",
-          text: `🎯 **AI Match Rating**: **88/100**\n\n• **Strengths**: Clear understanding of core concepts.\n• **Improvements**: Consider expanding on edge-case error recovery.\n• **Model Key Answer**: "${currentQObj?.hint || 'Ensure clean component boundaries.'}"`,
+          text: `⚠️ **Evaluation Error**: ${errMessage}\n\nPlease resubmit your answer for Question ${chatQIndex + 1} so we can evaluate it accurately.`,
           time: nowTime,
         };
-        setChatMessages((prev) => [...prev, fallbackEvalMsg]);
+        setChatMessages((prev) => [...prev, errorEvalMsg]);
       } finally {
         setIsBotTyping(false);
       }
@@ -936,13 +1060,14 @@ export default function MockInterview({
         history: chatMessages.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
         targetRole: targetRoleInfo.jobTitle,
         category: selectedOptionInfo?.title,
+        localJd: activeLocalJd || undefined,
       });
 
       const data = res.data?.data || {};
       const newBotMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
         sender: "bot",
-        text: data.text || "I have analyzed your query with Groq AI.",
+        text: data.text || "I have analyzed your query.",
         time: nowTime,
         bulletItems: Array.isArray(data.bulletItems) && data.bulletItems.length > 0 ? data.bulletItems : undefined,
       };
@@ -965,17 +1090,14 @@ export default function MockInterview({
         openUpgradeModal(msg);
         return;
       }
+      const errMsg =
+        err?.response?.data?.message ||
+        "Could not reach the AI interview coach right now. Please try again.";
       const newBotMsg: ChatMessage = {
-        id: `bot-${Date.now()}`,
+        id: `bot-err-${Date.now()}`,
         sender: "bot",
-        text: `Regarding "${userQueryText}":\n\n• **Core Principle**: Ensure deep understanding of underlying runtime mechanics and performance metrics.\n• **Interview Tip**: Quantify production impact (e.g. latency, memory footprint, bundle size reduction).`,
+        text: `⚠️ ${errMsg}`,
         time: nowTime,
-        bulletItems: [
-          "React Fiber & Concurrent Rendering",
-          "Event Loop: Microtasks vs Macrotasks",
-          "System Architecture & Scaling WebSockets",
-          "STAR Behavioral Scenarios",
-        ],
       };
       setChatMessages((prev) => [...prev, newBotMsg]);
     } finally {
@@ -983,10 +1105,105 @@ export default function MockInterview({
     }
   };
 
+  const handleSaveEditedAnswer = async (msg: ChatMessage) => {
+    const trimmed = editingText.trim();
+    if (!trimmed || typeof msg.answerQIndex !== "number" || isReEvaluatingEdit || isBotTyping) {
+      return;
+    }
+
+    const qIdx = msg.answerQIndex;
+    const questionsToUse = interviewQuestions;
+    const displayedQuestionMsg = [...chatMessages]
+      .reverse()
+      .find((m) => m.sender === "bot" && m.askedQIndex === qIdx && m.askedQuestion);
+    const qObj = displayedQuestionMsg?.askedQuestion || questionsToUse[qIdx];
+    if (!qObj) return;
+
+    const uid = getStoredUserId();
+    const activeLocalJd =
+      getClientStoredJd(uid) || targetRoleInfo.jobDescription || "";
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    setIsReEvaluatingEdit(true);
+    try {
+      const evalRes = await api.post("/mock-interview/evaluate-answer", {
+        question: qObj.q,
+        codeSnippet: qObj.codeSnippet,
+        category: qObj.category || selectedOptionInfo?.title,
+        hint: qObj.hint,
+        answer: trimmed,
+        difficulty,
+        roleTitle: targetRoleInfo.jobTitle,
+        localJd: activeLocalJd || undefined,
+      });
+
+      const evalData = evalRes.data?.data;
+      if (!evalRes.data?.success || !evalData || typeof evalData.score !== "number") {
+        throw new Error(evalRes.data?.message || "Invalid evaluation response received.");
+      }
+
+      const nextEvaluations = [...chatEvaluationsRef.current];
+      nextEvaluations[qIdx] = evalData;
+      chatEvaluationsRef.current = nextEvaluations;
+
+      const nextAnswers = [...chatAnswers];
+      nextAnswers[qIdx] = trimmed;
+      setChatAnswers(nextAnswers);
+
+      setChatMessages((prev) =>
+        prev.map((m) => {
+          if (m.id === msg.id) {
+            return { ...m, text: trimmed, time: nowTime, edited: true };
+          }
+          if (m.evalForQIndex === qIdx) {
+            return {
+              ...m,
+              text: formatEvaluationMessageText(evalData),
+              time: nowTime,
+            };
+          }
+          return m;
+        })
+      );
+
+      setEditingMsgId(null);
+      setEditingText("");
+
+      // Refresh scorecard if the session has already completed all questions
+      if (
+        questionsToUse.length > 0 &&
+        nextAnswers.length >= questionsToUse.length &&
+        nextEvaluations.filter(Boolean).length >= questionsToUse.length
+      ) {
+        chatScorecardResultRef.current = null;
+        chatScorecardPromiseRef.current = submitScorecardToBackend(
+          nextAnswers,
+          nextEvaluations,
+          questionsToUse
+        );
+      }
+    } catch (err: any) {
+      console.error("Re-evaluation error:", err);
+      const errMessage =
+        err?.response?.data?.message ||
+        err?.message ||
+        "Could not re-evaluate the edited answer right now.";
+      alert(errMessage);
+    } finally {
+      setIsReEvaluatingEdit(false);
+    }
+  };
+
   const handleSendMessage = () => {
-    if (!chatInputText.trim()) return;
+    if (!chatInputText.trim() || isBotTyping) return;
     const query = chatInputText.trim();
     setChatInputText("");
+    if (chatInputRef.current) {
+      chatInputRef.current.style.height = "auto";
+    }
     triggerUserQuery(query);
   };
 
@@ -1011,7 +1228,8 @@ export default function MockInterview({
       return;
     }
 
-    const questionsToUse = activeQuestions;
+    const questionsToUse = [...activeQuestions];
+    setLockedInterviewQuestions(questionsToUse);
     const firstQ = questionsToUse[0];
     const nowTime = new Date().toLocaleTimeString([], {
       hour: "2-digit",
@@ -1021,8 +1239,15 @@ export default function MockInterview({
     const questionMsg: ChatMessage = {
       id: `bot-q-${Date.now()}`,
       sender: "bot",
-      text: `❓ **Question 1 of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${firstQ.q}"\n\n• **Category**: ${firstQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${firstQ.hint || "Focus on architectural patterns and performance."}`,
+      text: formatChatQuestionText(
+        firstQ,
+        0,
+        questionsToUse.length,
+        selectedOptionInfo?.title
+      ),
       time: nowTime,
+      askedQuestion: firstQ,
+      askedQIndex: 0,
     };
 
     setChatMessages((prev) => {
@@ -1034,12 +1259,15 @@ export default function MockInterview({
     setChatInterviewActive(true);
     setChatQIndex(0);
     setChatAnswers([]);
+    setEditingMsgId(null);
+    setEditingText("");
+    chatEvaluationsRef.current = [];
     chatScorecardPromiseRef.current = null;
     chatScorecardResultRef.current = null;
   };
 
   const handleNextChatQuestion = () => {
-    const questionsToUse = activeQuestions;
+    const questionsToUse = interviewQuestions;
     const nextIdx = chatQIndex + 1;
 
     setChatQIndex(nextIdx);
@@ -1052,8 +1280,15 @@ export default function MockInterview({
     const questionMsg: ChatMessage = {
       id: `bot-q-${Date.now()}`,
       sender: "bot",
-      text: `❓ **Question ${nextIdx + 1} of ${questionsToUse.length}** (${selectedOptionInfo?.title}):\n\n"${nextQ.q}"\n\n• **Category**: ${nextQ.category || selectedOptionInfo?.title}\n• **Key Focus**: ${nextQ.hint || "Detail step-by-step approach and edge cases."}`,
+      text: formatChatQuestionText(
+        nextQ,
+        nextIdx,
+        questionsToUse.length,
+        selectedOptionInfo?.title
+      ),
       time: nowTime,
+      askedQuestion: nextQ,
+      askedQIndex: nextIdx,
     };
 
     setChatMessages((prev) => [...prev, questionMsg]);
@@ -1080,33 +1315,43 @@ export default function MockInterview({
       }
       return;
     }
+    setLockedInterviewQuestions([...activeQuestions]);
     setCurrentQIndex(0);
     setUserAnswers([]);
     setAnswer("");
     setTimer(0);
     setRecording(false);
+    chatEvaluationsRef.current = [];
     chatScorecardPromiseRef.current = null;
     chatScorecardResultRef.current = null;
     setPhase("interview");
   };
 
-  const submitScorecardToBackend = async (updatedAnswers: string[]) => {
+  const submitScorecardToBackend = async (
+    updatedAnswers: string[],
+    evaluations?: any[],
+    questionsSnapshot?: QuestionData[]
+  ) => {
     try {
-      const rawUser = typeof window !== "undefined" ? localStorage.getItem("user") : null;
-      let currentUserId = "";
-      if (rawUser) {
-        try {
-          const u = JSON.parse(rawUser);
-          currentUserId = u?.id || u?._id || "";
-        } catch {}
-      }
+      const currentUserId = getStoredUserId();
+      const activeLocalJd =
+        getClientStoredJd(currentUserId) || targetRoleInfo.jobDescription || "";
+      const questionsForScorecard = questionsSnapshot || interviewQuestions;
 
       const res = await api.post("/mock-interview/scorecard", {
         interviewType: selectedType,
         difficulty,
-        questions: activeQuestions.map((q) => ({ q: q.q, category: q.category })),
+        questions: questionsForScorecard.map((q) => ({
+          q: q.q,
+          category: q.category,
+          codeSnippet: q.codeSnippet,
+          hint: q.hint,
+        })),
         answers: updatedAnswers,
+        evaluations:
+          evaluations && evaluations.length > 0 ? evaluations : undefined,
         roleTitle: targetRoleInfo.jobTitle,
+        localJd: activeLocalJd || undefined,
         userId: currentUserId || undefined,
       });
 
@@ -1158,7 +1403,7 @@ export default function MockInterview({
     setTimer(0);
     setRecording(false);
 
-    if (currentQIndex < activeQuestions.length - 1) {
+    if (currentQIndex < interviewQuestions.length - 1) {
       setCurrentQIndex((q) => q + 1);
     } else {
       handleFinishRoundAndScorecard(nextAnswers);
@@ -1383,10 +1628,41 @@ export default function MockInterview({
                         color: isUser ? "#67e8f9" : "#a78bfa",
                         marginBottom: 4,
                         fontWeight: 700,
-                        textAlign: isUser ? "right" : "left",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: isUser ? "flex-end" : "flex-start",
+                        gap: 8,
                       }}
                     >
-                      {isUser ? "YOU" : "AI ASSISTANT"} · {msg.time}
+                      <span>
+                        {isUser ? "YOU" : "AI ASSISTANT"} · {msg.time}
+                        {msg.edited ? " (edited)" : ""}
+                      </span>
+                      {isUser &&
+                        typeof msg.answerQIndex === "number" &&
+                        editingMsgId !== msg.id &&
+                        !isBotTyping &&
+                        !isReEvaluatingEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMsgId(msg.id);
+                              setEditingText(msg.text);
+                            }}
+                            style={{
+                              background: "rgba(6, 182, 212, 0.14)",
+                              border: "1px solid rgba(6, 182, 212, 0.35)",
+                              color: "#67e8f9",
+                              borderRadius: 6,
+                              padding: "2px 8px",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            ✏️ Edit
+                          </button>
+                        )}
                     </div>
 
                     <div
@@ -1407,7 +1683,54 @@ export default function MockInterview({
                         whiteSpace: "pre-wrap",
                       }}
                     >
-                      <div>{msg.text}</div>
+                      {editingMsgId === msg.id ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 280 }}>
+                          <textarea
+                            className="glass-textarea"
+                            rows={5}
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.shiftKey) {
+                                e.preventDefault();
+                                handleSaveEditedAnswer(msg);
+                              }
+                            }}
+                            disabled={isReEvaluatingEdit}
+                            style={{
+                              fontSize: 13,
+                              lineHeight: 1.5,
+                              background: "rgba(7, 7, 26, 0.65)",
+                              border: "1px solid rgba(6, 182, 212, 0.4)",
+                            }}
+                          />
+                          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              disabled={isReEvaluatingEdit}
+                              onClick={() => {
+                                setEditingMsgId(null);
+                                setEditingText("");
+                              }}
+                              style={{ padding: "6px 12px", fontSize: 12 }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={isReEvaluatingEdit || !editingText.trim()}
+                              onClick={() => handleSaveEditedAnswer(msg)}
+                              style={{ padding: "6px 14px", fontSize: 12 }}
+                            >
+                              {isReEvaluatingEdit ? "Re-evaluating..." : "Save & Re-evaluate ↵"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div>{msg.text}</div>
+                      )}
 
                       {/* Bullet Items inside message (ChatGPT style) */}
                       {msg.bulletItems && msg.bulletItems.length > 0 && (
@@ -1623,7 +1946,9 @@ export default function MockInterview({
                                     >
                                       <span>TARGET UPLOADED JD:</span>
                                       <span style={{ color: "white" }}>
-                                        {targetRoleInfo.jobTitle || "Your Target Role"}
+                                        {isLoadingTargetRole && targetRoleInfo.hasJd === undefined
+                                          ? "Syncing JD..."
+                                          : targetRoleInfo.jobTitle || "Your Target Role"}
                                       </span>
                                     </div>
                                     <div
@@ -1633,9 +1958,20 @@ export default function MockInterview({
                                         marginTop: 2,
                                       }}
                                     >
-                                      {targetRoleInfo.company} · {targetRoleInfo.experience} · Match Score {targetRoleInfo.matchScore}%
-                                      {targetRoleInfo.skills?.length > 0 &&
-                                        ` · Key Focus: ${targetRoleInfo.skills.slice(0, 3).join(", ")}`}
+                                      {isLoadingTargetRole && targetRoleInfo.hasJd === undefined
+                                        ? "Loading target Job Description from your profile..."
+                                        : [
+                                            targetRoleInfo.company,
+                                            targetRoleInfo.experience,
+                                            targetRoleInfo.matchScore > 0
+                                              ? `Match Score ${targetRoleInfo.matchScore}%`
+                                              : null,
+                                            targetRoleInfo.skills?.length > 0
+                                              ? `Key Focus: ${targetRoleInfo.skills.slice(0, 3).join(", ")}`
+                                              : null,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" · ")}
                                     </div>
                                   </div>
                                 </div>
@@ -2158,24 +2494,51 @@ export default function MockInterview({
               borderTop: "1px solid rgba(255,255,255,0.08)",
               display: "flex",
               gap: 10,
-              alignItems: "center",
+              alignItems: "flex-end",
               flexShrink: 0,
             }}
           >
-            <input
+            <textarea
+              ref={chatInputRef}
               className="glass-input"
-              placeholder="Ask any interview question (e.g., 'JavaScript basic concepts', 'Explain React reconciliation', 'How to scale WebSockets')..."
+              rows={2}
+              placeholder={
+                chatInterviewActive
+                  ? "Type your answer here (Enter to send, Shift+Enter for new line)..."
+                  : "Ask any interview question (Enter to send, Shift+Enter for new line)..."
+              }
               value={chatInputText}
-              onChange={(e) => setChatInputText(e.target.value)}
+              onChange={(e) => {
+                setChatInputText(e.target.value);
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 160)}px`;
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
                   handleSendMessage();
                 }
               }}
-              style={{ flex: 1, fontSize: 13 }}
+              disabled={isBotTyping}
+              style={{
+                flex: 1,
+                fontSize: 13,
+                lineHeight: 1.5,
+                resize: "none",
+                minHeight: 42,
+                maxHeight: 160,
+                overflowY: "auto",
+                padding: "10px 14px",
+                borderRadius: 10,
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                color: "white",
+                outline: "none",
+              }}
             />
             <button
               className="btn-primary"
+              disabled={isBotTyping || !chatInputText.trim()}
               style={{ padding: "10px 22px", fontSize: 13, flexShrink: 0 }}
               onClick={handleSendMessage}
             >
@@ -2425,7 +2788,7 @@ export default function MockInterview({
             </div>
 
             <span className="tag tag-purple">
-              Q{currentQIndex + 1} / {activeQuestions.length}
+              Q{currentQIndex + 1} / {interviewQuestions.length}
             </span>
           </div>
         </div>
@@ -2613,7 +2976,7 @@ export default function MockInterview({
               const nextAnswers = [...userAnswers, "Skipped"];
               setUserAnswers(nextAnswers);
               setAnswer("");
-              if (currentQIndex < activeQuestions.length - 1) {
+              if (currentQIndex < interviewQuestions.length - 1) {
                 setCurrentQIndex((q) => q + 1);
               } else {
                 handleFinishRoundAndScorecard(nextAnswers);
@@ -2628,7 +2991,7 @@ export default function MockInterview({
             style={{ padding: "10px 24px", fontSize: 14 }}
             onClick={handleNextQuestion}
           >
-            {currentQIndex < activeQuestions.length - 1
+            {currentQIndex < interviewQuestions.length - 1
               ? "Next Question →"
               : "Finish Round & Generate Scorecard →"}
           </button>

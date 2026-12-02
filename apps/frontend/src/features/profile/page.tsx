@@ -13,6 +13,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import type { Education, UserProfile } from "@/types"
 import { fetchCurrentUserApi, updateUserProfileApi } from "@/services/userService"
+import { SecurityPasswordSection } from "./components/SecurityPasswordSection"
+import { DangerZoneSection } from "./components/DangerZoneSection"
 
 type ProfileTab = "general" | "security" | "danger"
 type StoredUser = Record<string, unknown>
@@ -92,6 +94,10 @@ function toProfile(value: StoredUser): UserProfile {
       typeof value.is_2fa_enabled === "boolean"
         ? value.is_2fa_enabled
         : false,
+    hasPassword:
+      typeof value.hasPassword === "boolean"
+        ? value.hasPassword
+        : undefined,
     educationList,
     degree,
     field_of_study: fieldOfStudy,
@@ -747,56 +753,19 @@ function ProfileSettings({
           )}
 
           {activeTab === "security" && (
-            <section className={panelClassName}>
-              <div className="flex items-start gap-3">
-                <ShieldCheck
-                  aria-hidden="true"
-                  className="mt-0.5 size-5 text-violet-300"
-                />
-                <div>
-                  <h2 className="font-semibold text-white">
-                    Login & account security
-                  </h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
-                    Password changes and two-factor authentication are not
-                    connected to a backend endpoint yet. This page will not
-                    claim that a password or security setting has changed until
-                    those account APIs are available.
-                  </p>
-                  <p className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-sm text-amber-100">
-                    Sign-in credentials are currently managed by the
-                    authentication flow. Contact support if you need help
-                    securing your account.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <SecurityPasswordSection
+              hasPassword={profile.hasPassword}
+              inputClassName={inputClassName}
+              labelClassName={labelClassName}
+              panelClassName={panelClassName}
+            />
           )}
 
           {activeTab === "danger" && (
-            <section className={`${panelClassName} border-rose-400/20`}>
-              <div className="flex items-start gap-3">
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="mt-0.5 size-5 text-rose-300"
-                />
-                <div>
-                  <h2 className="font-semibold text-rose-200">Danger zone</h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
-                    Account deactivation and deletion are permanent account
-                    operations. They are unavailable here until the server
-                    provides authenticated endpoints for these actions.
-                  </p>
-                  <button
-                    type="button"
-                    disabled
-                    className="mt-4 cursor-not-allowed rounded-lg border border-rose-400/20 px-3 py-2 text-sm text-rose-200 opacity-60"
-                  >
-                    Delete account unavailable
-                  </button>
-                </div>
-              </div>
-            </section>
+            <DangerZoneSection
+              userId={profile.id}
+              panelClassName={panelClassName}
+            />
           )}
         </div>
       </div>

@@ -3,6 +3,11 @@
 import React, { useState, useEffect } from "react";
 import { SupportTicket } from "@/types";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   fetchSupportTicketsApi,
   updateTicketStatusApi,
 } from "@/services/supportTickets";
@@ -404,25 +409,33 @@ export default function SupportTicketsScreen() {
 
                       {/* Quick Resolve Button */}
                       {ticket.status !== "Resolved" && (
-                        <button
-                          onClick={() => handleQuickResolve(ticket)}
-                          disabled={updatingId === ticket.id}
-                          title="Mark ticket status as Resolved"
-                          style={{
-                            padding: "7px 14px",
-                            borderRadius: 8,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: "rgba(16, 185, 129, 0.2)",
-                            border: "1px solid rgba(16, 185, 129, 0.4)",
-                            color: "#34d399",
-                            cursor: updatingId === ticket.id ? "not-allowed" : "pointer",
-                            opacity: updatingId === ticket.id ? 0.6 : 1,
-                            transition: "all 0.2s",
-                          }}
-                        >
-                          {updatingId === ticket.id ? "Updating..." : "✓ Mark Resolved"}
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                onClick={() => handleQuickResolve(ticket)}
+                                disabled={updatingId === ticket.id}
+                                style={{
+                                  padding: "7px 14px",
+                                  borderRadius: 8,
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  background: "rgba(16, 185, 129, 0.2)",
+                                  border: "1px solid rgba(16, 185, 129, 0.4)",
+                                  color: "#34d399",
+                                  cursor: updatingId === ticket.id ? "not-allowed" : "pointer",
+                                  opacity: updatingId === ticket.id ? 0.6 : 1,
+                                  transition: "all 0.2s",
+                                }}
+                              >
+                                {updatingId === ticket.id ? "Updating..." : "✓ Mark Resolved"}
+                              </button>
+                            }
+                          />
+                          <TooltipContent side="top" sideOffset={6}>
+                            Mark ticket status as Resolved
+                          </TooltipContent>
+                        </Tooltip>
                       )}
 
                       {/* View & Reply Button */}
@@ -557,20 +570,31 @@ export default function SupportTicketsScreen() {
                   Support Query Details & Reply
                 </h3>
               </div>
-              <button
-                onClick={() => setSelectedTicket(null)}
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: "50%",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  background: "rgba(255,255,255,0.05)",
-                  color: "#94a3b8",
-                  cursor: "pointer",
-                }}
-              >
-                ✕
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Close ticket details"
+                      onClick={() => setSelectedTicket(null)}
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: "50%",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        background: "rgba(255,255,255,0.05)",
+                        color: "#94a3b8",
+                        cursor: "pointer",
+                      }}
+                    >
+                      ✕
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Close
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             {/* Modal Body */}

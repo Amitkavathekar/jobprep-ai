@@ -6,6 +6,11 @@ import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   ParsedResumePreviewContent,
   getVisibleSectionKeys,
   type ParsedResumeRecord,
@@ -1901,22 +1906,30 @@ export default function ResumeEditor({
                                 ? "✓ Applied to Resume"
                                 : "✗ Rejected"}
                             </span>
-                            <button
-                              type="button"
-                              className="btn-ghost"
-                              style={{
-                                padding: "3px 8px",
-                                fontSize: 11,
-                                borderColor: "rgba(239, 68, 68, 0.4)",
-                                color: "#fca5a5",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                              }}
-                              onClick={() => updateStatus(s.id, "pending")}
-                              title="Undo and revert this suggestion"
-                            >
-                              ↩ Undo
-                            </button>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <button
+                                    type="button"
+                                    className="btn-ghost"
+                                    style={{
+                                      padding: "3px 8px",
+                                      fontSize: 11,
+                                      borderColor: "rgba(239, 68, 68, 0.4)",
+                                      color: "#fca5a5",
+                                      fontWeight: 600,
+                                      cursor: "pointer",
+                                    }}
+                                    onClick={() => updateStatus(s.id, "pending")}
+                                  >
+                                    ↩ Undo
+                                  </button>
+                                }
+                              />
+                              <TooltipContent side="top" sideOffset={6}>
+                                Undo and revert this suggestion
+                              </TooltipContent>
+                            </Tooltip>
                           </div>
                         )}
                       </div>

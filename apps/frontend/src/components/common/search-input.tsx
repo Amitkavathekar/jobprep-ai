@@ -1,5 +1,10 @@
 import React from "react";
 import { Search, X } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export interface SearchInputProps {
   value: string;
@@ -46,17 +51,26 @@ export default function SearchInput({
         }}
       />
       {value && (
-        <button
-          type="button"
-          onClick={() => {
-            onChange("");
-            onClear?.();
-          }}
-          className="absolute right-2.5 flex h-4 w-4 items-center justify-center rounded-full text-slate-400 transition hover:text-white"
-          aria-label="Clear search"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={() => {
+                  onChange("");
+                  onClear?.();
+                }}
+                className="absolute right-2.5 flex h-4 w-4 items-center justify-center rounded-full text-slate-400 transition hover:text-white"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent side="top" sideOffset={6}>
+            Clear search
+          </TooltipContent>
+        </Tooltip>
       )}
     </div>
   );

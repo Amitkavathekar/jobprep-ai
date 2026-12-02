@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Bell, Check, CheckCheck, Copy, Sparkles, Tag, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   fetchUserNotificationsApi,
   markAllUserNotificationsReadApi,
   markUserNotificationReadApi,
@@ -253,22 +258,31 @@ export default function UserNotificationsWidget() {
                 >
                   {popupStyle.label}
                 </span>
-                <button
-                  type="button"
-                  aria-label="Dismiss notification popup"
-                  onClick={() => handleMarkRead(latestUnreadPopup.id)}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "#94a3b8",
-                    cursor: "pointer",
-                    padding: 2,
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <X className="size-3.5" />
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Dismiss notification popup"
+                        onClick={() => handleMarkRead(latestUnreadPopup.id)}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "#94a3b8",
+                          cursor: "pointer",
+                          padding: 2,
+                          display: "flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    }
+                  />
+                  <TooltipContent side="left" sideOffset={6}>
+                    Dismiss notification
+                  </TooltipContent>
+                </Tooltip>
               </div>
 
               <div style={{ fontSize: 13, fontWeight: 700, color: "white", marginTop: 2 }}>
@@ -430,15 +444,23 @@ export default function UserNotificationsWidget() {
 
                           {!item.isRead && (
                             <div className="ml-auto flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleMarkRead(item.id)}
-                                title="Mark as read"
-                                className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
-                              >
-                                <Check className="size-3" />
-                                Read
-                              </button>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkRead(item.id)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
+                                    >
+                                      <Check className="size-3" />
+                                      Read
+                                    </button>
+                                  }
+                                />
+                                <TooltipContent side="top" sideOffset={6}>
+                                  Mark as read
+                                </TooltipContent>
+                              </Tooltip>
                             </div>
                           )}
                         </div>

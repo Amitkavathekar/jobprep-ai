@@ -3,6 +3,11 @@
 import type { ReactNode } from "react"
 import { Award, ExternalLink, FileText, Globe, Mail, MapPin, Phone, Trophy, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 export interface ParsedResumeRecord {
   _id?: string
@@ -380,71 +385,98 @@ export function ParsedResumePreviewContent({
       <div className={`${mb} flex items-center justify-between gap-2`}>
         {headingEl}
         <div className="inline-flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            title="Move Section Up"
-            disabled={isFirst}
-            onClick={() => onMoveSection?.(key, "up")}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              background: "rgba(255, 255, 255, 0.03)",
-              color: isFirst ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
-              cursor: isFirst ? "not-allowed" : "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            title="Move Section Down"
-            disabled={isLast}
-            onClick={() => onMoveSection?.(key, "down")}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              background: "rgba(255, 255, 255, 0.03)",
-              color: isLast ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
-              cursor: isLast ? "not-allowed" : "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            title="Remove Section"
-            onClick={() => onRemoveSection?.(key, displayTitle)}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(239, 68, 68, 0.35)",
-              background: "rgba(239, 68, 68, 0.08)",
-              color: "rgba(248, 113, 113, 0.95)",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ✕
-          </button>
+          <Tooltip disabled={isFirst}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Move Section Up"
+                  disabled={isFirst}
+                  onClick={() => onMoveSection?.(key, "up")}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    color: isFirst ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
+                    cursor: isFirst ? "not-allowed" : "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ↑
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Move Section Up
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip disabled={isLast}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Move Section Down"
+                  disabled={isLast}
+                  onClick={() => onMoveSection?.(key, "down")}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    color: isLast ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
+                    cursor: isLast ? "not-allowed" : "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ↓
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Move Section Down
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Remove Section"
+                  onClick={() => onRemoveSection?.(key, displayTitle)}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(239, 68, 68, 0.35)",
+                    background: "rgba(239, 68, 68, 0.08)",
+                    color: "rgba(248, 113, 113, 0.95)",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Remove Section
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
     )
@@ -1164,15 +1196,24 @@ export function ParsedResumePreviewModal({
             </div>
           </div>
 
-          <Button
-            aria-label="Close resume preview"
-            className="text-slate-300 hover:text-white"
-            onClick={onClose}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <X aria-hidden="true" className="size-4" />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label="Close resume preview"
+                  className="text-slate-300 hover:text-white"
+                  onClick={onClose}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </Button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Close
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         {/* Body */}

@@ -1,5 +1,10 @@
 import React, { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Upload, FileText, X, AlertTriangle } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export interface FileDropzoneProps {
   onFileSelect: (file: File | null) => void;
@@ -153,14 +158,23 @@ export default function FileDropzone({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleRemove}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
-            aria-label="Remove file"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={handleRemove}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  aria-label="Remove file"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Remove file
+            </TooltipContent>
+          </Tooltip>
         </div>
       )}
 

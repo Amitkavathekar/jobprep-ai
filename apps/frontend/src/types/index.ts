@@ -118,6 +118,7 @@ export interface UserProfile {
   language?: string;
   timezone?: string;
   is_2fa_enabled?: boolean;
+  hasPassword?: boolean;
   educationList?: Education[];
   degree?: string;
   field_of_study?: string;

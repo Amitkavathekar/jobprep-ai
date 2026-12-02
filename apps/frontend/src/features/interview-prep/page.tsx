@@ -7,6 +7,11 @@ import api from "@/lib/axios";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   fetchMySubscriptionApi,
   openUpgradeModal,
   UserSubscriptionInfo,
@@ -474,22 +479,30 @@ export default function InterviewPrep({
             flexShrink: 0,
           }}
         >
-          <button
-            type="button"
-            onClick={handleRegenerate}
-            disabled={regenerating}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Generate fresh questions for this JD"
-          >
-            <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
-            <span>
-              {regenerating
-                ? "Regenerating..."
-                : isPrepLimitReached
-                ? "🔒 Limit Reached"
-                : "Regenerate Q&As"}
-            </span>
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={handleRegenerate}
+                  disabled={regenerating}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
+                  <span>
+                    {regenerating
+                      ? "Regenerating..."
+                      : isPrepLimitReached
+                      ? "🔒 Limit Reached"
+                      : "Regenerate Q&As"}
+                  </span>
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Generate fresh questions for this JD
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
 

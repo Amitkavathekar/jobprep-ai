@@ -7,6 +7,11 @@ import {
 } from "@/services/supportTickets";
 import { SupportTicket } from "@/types";
 import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export default function FloatingSupportWidget() {
   const [isOpen, setIsOpen] = useState(false);
@@ -175,54 +180,62 @@ export default function FloatingSupportWidget() {
       )}
 
       {/* Floating Support Button across all user routes */}
-      <button
-        type="button"
-        onClick={openSupport}
-        aria-label="Open Help and Support"
-        title="Help & Support"
-        style={{
-          position: "fixed",
-          right: 24,
-          bottom: 24,
-          width: 64,
-          height: 64,
-          borderRadius: "50%",
-          border: "none",
-          background: "#3b82f6",
-          color: "#ffffff",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          boxShadow: "0 8px 24px rgba(59, 130, 246, 0.45)",
-          zIndex: 999,
-          transition: "transform 0.2s ease, box-shadow 0.2s ease",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = "scale(1.06)";
-          e.currentTarget.style.boxShadow = "0 10px 28px rgba(59, 130, 246, 0.6)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
-          e.currentTarget.style.boxShadow = "0 8px 24px rgba(59, 130, 246, 0.45)";
-        }}
-      >
-        <svg
-          width="28"
-          height="28"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
-          <path d="M18 19c0 1.1-.9 2-2 2h-2" />
-          <rect x="2" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
-          <rect x="18" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
-        </svg>
-      </button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={openSupport}
+              aria-label="Open Help and Support"
+              style={{
+                position: "fixed",
+                right: 24,
+                bottom: 24,
+                width: 64,
+                height: 64,
+                borderRadius: "50%",
+                border: "none",
+                background: "#3b82f6",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                boxShadow: "0 8px 24px rgba(59, 130, 246, 0.45)",
+                zIndex: 999,
+                transition: "transform 0.2s ease, box-shadow 0.2s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "scale(1.06)";
+                e.currentTarget.style.boxShadow = "0 10px 28px rgba(59, 130, 246, 0.6)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "scale(1)";
+                e.currentTarget.style.boxShadow = "0 8px 24px rgba(59, 130, 246, 0.45)";
+              }}
+            >
+              <svg
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+                <path d="M18 19c0 1.1-.9 2-2 2h-2" />
+                <rect x="2" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
+                <rect x="18" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
+              </svg>
+            </button>
+          }
+        />
+        <TooltipContent side="left" sideOffset={10}>
+          Help &amp; Support
+        </TooltipContent>
+      </Tooltip>
 
       {/* Help & Support Modal */}
       {isOpen && (
@@ -321,24 +334,34 @@ export default function FloatingSupportWidget() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={closeSupport}
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: "50%",
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  background: "rgba(255, 255, 255, 0.05)",
-                  color: "#94a3b8",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                ✕
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Close support modal"
+                      onClick={closeSupport}
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: "50%",
+                        border: "1px solid rgba(255, 255, 255, 0.1)",
+                        background: "rgba(255, 255, 255, 0.05)",
+                        color: "#94a3b8",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      ✕
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Close
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             {/* Navigation Tabs */}

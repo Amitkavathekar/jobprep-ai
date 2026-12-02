@@ -10,6 +10,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -291,18 +296,27 @@ export default function AuthCard({ type }: AuthCardProps) {
                         {...loginForm.register("password")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowLoginPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={showLoginPassword ? "Hide password" : "Show password"}
-                      >
-                        {showLoginPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowLoginPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={showLoginPassword ? "Hide password" : "Show password"}
+                            >
+                              {showLoginPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showLoginPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {loginForm.formState.errors.password && (
@@ -419,18 +433,27 @@ export default function AuthCard({ type }: AuthCardProps) {
                         {...registerForm.register("password")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegisterPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={showRegisterPassword ? "Hide password" : "Show password"}
-                      >
-                        {showRegisterPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowRegisterPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={showRegisterPassword ? "Hide password" : "Show password"}
+                            >
+                              {showRegisterPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showRegisterPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {registerForm.formState.errors.password && (
@@ -460,20 +483,29 @@ export default function AuthCard({ type }: AuthCardProps) {
                         {...registerForm.register("confirmPassword")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegisterConfirmPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={
-                          showRegisterConfirmPassword ? "Hide confirm password" : "Show confirm password"
-                        }
-                      >
-                        {showRegisterConfirmPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowRegisterConfirmPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={
+                                showRegisterConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                              }
+                            >
+                              {showRegisterConfirmPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showRegisterConfirmPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {registerForm.formState.errors.confirmPassword && (

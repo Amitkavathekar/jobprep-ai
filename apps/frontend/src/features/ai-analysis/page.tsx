@@ -7,6 +7,11 @@ import { Screen, AIAnalysisProps, ResumeSection, AnalysisData } from "./types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import { LoadingSpinner } from "@/components/common";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   ParsedResumePreviewContent,
   type ParsedResumeRecord,
 } from "@/components/ParsedResumePreviewModal";
@@ -1110,22 +1115,30 @@ export default function AIAnalysis({
                         >
                           ✓ Applied
                         </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{
-                            padding: "7px 12px",
-                            fontSize: 12,
-                            borderColor: "rgba(239, 68, 68, 0.4)",
-                            color: "#fca5a5",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                          onClick={() => handleUndoSuggestion(s)}
-                          title="Undo and revert this suggestion from live resume preview"
-                        >
-                          ↩ Undo
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                style={{
+                                  padding: "7px 12px",
+                                  fontSize: 12,
+                                  borderColor: "rgba(239, 68, 68, 0.4)",
+                                  color: "#fca5a5",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                }}
+                                onClick={() => handleUndoSuggestion(s)}
+                              >
+                                ↩ Undo
+                              </button>
+                            }
+                          />
+                          <TooltipContent side="top" sideOffset={6}>
+                            Undo and revert this suggestion from live resume preview
+                          </TooltipContent>
+                        </Tooltip>
                       </div>
                     ) : (
                       <button
@@ -1185,9 +1198,18 @@ export default function AIAnalysis({
                 {resumeFileName}
               </div>
             </div>
-            <span className="tag tag-purple" style={{ position: "absolute", right: 20, fontSize: 10, cursor: "default" }} title="Click any text in preview to edit directly">
-              ✎ Click text to edit
-            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="tag tag-purple" style={{ position: "absolute", right: 20, fontSize: 10, cursor: "default" }}>
+                    ✎ Click text to edit
+                  </span>
+                }
+              />
+              <TooltipContent side="left" sideOffset={6}>
+                Click any text in preview to edit directly
+              </TooltipContent>
+            </Tooltip>
           </div>
           <div className="resume-preview-body custom-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 18px" }}>
             {activeTab !== "score" && (

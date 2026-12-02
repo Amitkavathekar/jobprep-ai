@@ -3,6 +3,11 @@
 import { useState, useEffect, useContext } from "react";
 import type { UserProfile, Education } from "@/types";
 import { SidebarContext } from "@/components/ui/sidebar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Eye, EyeOff } from "lucide-react";
 
 export interface CompleteProfileModalProps {
@@ -240,27 +245,36 @@ export function CompleteProfileModal({
               Please review and update your profile details to personalize your AI job prep recommendations.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              background: "rgba(255, 255, 255, 0.08)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              color: "rgba(148, 163, 184, 0.8)",
-              fontSize: 16,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              transition: "all 0.2s",
-            }}
-            title="Close / Skip"
-          >
-            ✕
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Close / Skip"
+                  onClick={onClose}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    background: "rgba(255, 255, 255, 0.08)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    color: "rgba(148, 163, 184, 0.8)",
+                    fontSize: 16,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    transition: "all 0.2s",
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Close / Skip
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         {/* Form Body */}
@@ -414,26 +428,35 @@ export function CompleteProfileModal({
                   onChange={(e) => setPasswordValue(e.target.value)}
                   placeholder="••••••••••••••••"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  style={{
-                    position: "absolute",
-                    right: 12,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    background: "transparent",
-                    border: "none",
-                    color: "rgba(148, 163, 184, 0.8)",
-                    cursor: "pointer",
-                    padding: 0,
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                  title={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        onClick={() => setShowPassword(!showPassword)}
+                        style={{
+                          position: "absolute",
+                          right: 12,
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "transparent",
+                          border: "none",
+                          color: "rgba(148, 163, 184, 0.8)",
+                          cursor: "pointer",
+                          padding: 0,
+                          display: "flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    }
+                  />
+                  <TooltipContent side="top" sideOffset={6}>
+                    {showPassword ? "Hide password" : "Show password"}
+                  </TooltipContent>
+                </Tooltip>
               </div>
             </div>
           </div>

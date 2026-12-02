@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export type UsageAccessMode = "limited" | "unlimited" | "disabled";
 
@@ -623,22 +628,32 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              color: "#94a3b8",
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              cursor: "pointer",
-              fontSize: 16,
-            }}
-          >
-            ✕
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Close plan modal"
+                  onClick={onClose}
+                  style={{
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#94a3b8",
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    cursor: "pointer",
+                    fontSize: 16,
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Close
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         {/* Modal Body: Left Tabbed Configuration + Right Live Customer Preview */}
@@ -965,22 +980,32 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
                           }}
                         >
                           <span>✓ {item}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCustomHighlights((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            style={{
-                              background: "none",
-                              border: "none",
-                              color: "#f87171",
-                              cursor: "pointer",
-                              padding: 0,
-                              fontSize: 11,
-                            }}
-                          >
-                            ✕
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="Remove highlight"
+                                  onClick={() =>
+                                    setCustomHighlights((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    color: "#f87171",
+                                    cursor: "pointer",
+                                    padding: 0,
+                                    fontSize: 11,
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Remove highlight
+                            </TooltipContent>
+                          </Tooltip>
                         </span>
                       ))}
                     </div>

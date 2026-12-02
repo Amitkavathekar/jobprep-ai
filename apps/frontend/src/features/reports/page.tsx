@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 import api from "@/lib/axios";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   fetchMySubscriptionApi,
   openUpgradeModal,
   UserSubscriptionInfo,
@@ -501,18 +506,26 @@ export default function ReportsPage() {
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
               className="rounded-xl border border-white/10 bg-[#0d0c24] py-2 pl-9 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none focus:ring-1 focus:ring-violet-400/40 [color-scheme:dark]"
-              title="Filter records by date"
             />
           </div>
           {dateFilter && (
-            <button
-              type="button"
-              onClick={() => setDateFilter("")}
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
-              title="Clear date filter"
-            >
-              <X size={14} />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Clear date filter"
+                    onClick={() => setDateFilter("")}
+                    className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <X size={14} />
+                  </button>
+                }
+              />
+              <TooltipContent side="top" sideOffset={6}>
+                Clear date filter
+              </TooltipContent>
+            </Tooltip>
           )}
         </div>
 
@@ -525,7 +538,6 @@ export default function ReportsPage() {
               ? "border-violet-400/50 bg-violet-500/20 text-violet-200 shadow-sm shadow-violet-950/30"
               : "border-white/10 bg-[#0d0c24] text-slate-300 hover:border-white/20 hover:text-white"
           }`}
-          title="Sort by score: click to toggle High-to-Low or Low-to-High"
         >
           {scoreSort === "desc" ? (
             <>
@@ -547,18 +559,26 @@ export default function ReportsPage() {
 
         {/* Reset button when any filter is active */}
         {(searchQuery || dateFilter || scoreSort !== "none") && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery("");
-              setDateFilter("");
-              setScoreSort("none");
-            }}
-            className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-200"
-            title="Reset all filters"
-          >
-            Reset
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setDateFilter("");
+                    setScoreSort("none");
+                  }}
+                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-200"
+                >
+                  Reset
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Reset all filters
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
 
@@ -578,7 +598,6 @@ export default function ReportsPage() {
                   onClick={toggleScoreSort}
                   className="inline-flex items-center justify-center gap-1 w-full text-center hover:text-white transition cursor-pointer"
                   style={tableHeaderStyle}
-                  title="Sort by ATS score (click for up / down)"
                 >
                   <span>ATS</span>
                   <span className="text-[10px] text-violet-400">
@@ -661,7 +680,6 @@ export default function ReportsPage() {
                         onClick={toggleScoreSort}
                         className="inline-flex items-center justify-center gap-1 w-full text-center hover:text-white transition cursor-pointer"
                         style={tableHeaderStyle}
-                        title="Sort by score (click for up / down)"
                       >
                         <span>SCORE</span>
                         <span className="text-[10px] text-cyan-400">
@@ -763,14 +781,23 @@ export default function ReportsPage() {
                   <span className="font-normal text-slate-400"> · {selectedAnalysis.date}</span>
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label="Close analysis report"
-                onClick={() => setSelectedAnalysis(null)}
-                className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
-              >
-                <X size={16} />
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Close analysis report"
+                      onClick={() => setSelectedAnalysis(null)}
+                      className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
+                    >
+                      <X size={16} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Close
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             <div className="mb-5 grid grid-cols-2 gap-3">
@@ -835,14 +862,23 @@ export default function ReportsPage() {
                   <span className="font-normal text-slate-400"> · {selectedInterview.date} ({selectedInterview.duration})</span>
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label="Close interview scorecard"
-                onClick={() => setSelectedInterview(null)}
-                className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
-              >
-                <X size={16} />
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Close interview scorecard"
+                      onClick={() => setSelectedInterview(null)}
+                      className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
+                    >
+                      <X size={16} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="left" sideOffset={6}>
+                  Close
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             <div className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.07] p-5 sm:flex-row sm:items-center">

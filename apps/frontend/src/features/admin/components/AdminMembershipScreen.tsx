@@ -87,7 +87,6 @@ export default function AdminMembershipScreen({
               onClick={() => {
                 router.push(`/admin/users?plan=${encodeURIComponent(plan.name)}`);
               }}
-              title={`Click to filter candidates directory by "${plan.name}" plan`}
               style={{
                 padding: 18,
                 borderLeft: `4px solid ${color}`,

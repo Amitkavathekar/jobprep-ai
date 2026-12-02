@@ -2,6 +2,11 @@
 
 import { useState, useEffect } from "react";
 import api from "@/lib/axios";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface ForgotPasswordProps {
   onBackToLogin: () => void;
@@ -542,25 +547,34 @@ export default function ForgotPassword({
                       style={{ width: "100%", paddingRight: 40 }}
                       required
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      style={{
-                        position: "absolute",
-                        right: 10,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        background: "none",
-                        border: "none",
-                        color: "rgba(148,163,184,0.8)",
-                        cursor: "pointer",
-                        fontSize: 14,
-                        padding: 4,
-                      }}
-                      title={showPassword ? "Hide password" : "Show password"}
-                    >
-                      {showPassword ? "🙈" : "👁️"}
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={showPassword ? "Hide password" : "Show password"}
+                            onClick={() => setShowPassword(!showPassword)}
+                            style={{
+                              position: "absolute",
+                              right: 10,
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              background: "none",
+                              border: "none",
+                              color: "rgba(148,163,184,0.8)",
+                              cursor: "pointer",
+                              fontSize: 14,
+                              padding: 4,
+                            }}
+                          >
+                            {showPassword ? "🙈" : "👁️"}
+                          </button>
+                        }
+                      />
+                      <TooltipContent side="top" sideOffset={6}>
+                        {showPassword ? "Hide password" : "Show password"}
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
 
                   {/* Password strength indicator */}
@@ -623,25 +637,34 @@ export default function ForgotPassword({
                       style={{ width: "100%", paddingRight: 40 }}
                       required
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      style={{
-                        position: "absolute",
-                        right: 10,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        background: "none",
-                        border: "none",
-                        color: "rgba(148,163,184,0.8)",
-                        cursor: "pointer",
-                        fontSize: 14,
-                        padding: 4,
-                      }}
-                      title={showConfirmPassword ? "Hide password" : "Show password"}
-                    >
-                      {showConfirmPassword ? "🙈" : "👁️"}
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                            style={{
+                              position: "absolute",
+                              right: 10,
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              background: "none",
+                              border: "none",
+                              color: "rgba(148,163,184,0.8)",
+                              cursor: "pointer",
+                              fontSize: 14,
+                              padding: 4,
+                            }}
+                          >
+                            {showConfirmPassword ? "🙈" : "👁️"}
+                          </button>
+                        }
+                      />
+                      <TooltipContent side="top" sideOffset={6}>
+                        {showConfirmPassword ? "Hide password" : "Show password"}
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
 

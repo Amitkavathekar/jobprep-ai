@@ -22,6 +22,11 @@ import { useEffect, useRef, useState, useMemo } from "react"
 import api from "@/lib/axios"
 import { Button } from "@/components/ui/button"
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
   SearchInput,
   LoadingSpinner,
   EmptyState,
@@ -518,21 +523,29 @@ export function ResumeTable() {
                       key={resume._id}
                     >
                       <td className="px-3 py-3.5 text-[13px] font-medium text-white">
-                        <button
-                          className="flex max-w-full items-center gap-2 text-left text-violet-300 hover:text-violet-200 hover:underline"
-                          onClick={() => setActiveModal({ resume, initialEditing: false })}
-                          title={`Preview ${resume.resume_title}`}
-                          type="button"
-                        >
-                          <FileText
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-slate-300/80"
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                className="flex max-w-full items-center gap-2 text-left text-violet-300 hover:text-violet-200 hover:underline"
+                                onClick={() => setActiveModal({ resume, initialEditing: false })}
+                                type="button"
+                              >
+                                <FileText
+                                  aria-hidden="true"
+                                  className="size-4 shrink-0 text-slate-300/80"
+                                />
+                                <span className="truncate">{resume.resume_title || "Untitled Resume"}</span>
+                                {resume.is_pinned && (
+                                  <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
+                                )}
+                              </button>
+                            }
                           />
-                          <span className="truncate">{resume.resume_title || "Untitled Resume"}</span>
-                          {resume.is_pinned && (
-                            <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
-                          )}
-                        </button>
+                          <TooltipContent side="top" sideOffset={6}>
+                            {`Preview ${resume.resume_title || "Untitled Resume"}`}
+                          </TooltipContent>
+                        </Tooltip>
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono text-xs text-slate-400">
@@ -546,76 +559,116 @@ export function ResumeTable() {
                       <td className="whitespace-nowrap px-3 py-3.5">
                         <div className="flex items-center justify-center gap-1">
                           {/* Edit Button */}
-                          <Button
-                            aria-label={`Edit ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-cyan-300"
-                            onClick={() => setActiveModal({ resume, initialEditing: true })}
-                            size="icon-xs"
-                            title="Edit resume details"
-                            variant="ghost"
-                          >
-                            <FilePenLine aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Edit ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-cyan-300"
+                                  onClick={() => setActiveModal({ resume, initialEditing: true })}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <FilePenLine aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Edit resume details
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Download Button */}
-                          <Button
-                            aria-label={`Download ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-sky-300"
-                            onClick={() => exportResume(resume, "txt")}
-                            size="icon-xs"
-                            title="Download resume"
-                            variant="ghost"
-                          >
-                            <Download aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Download ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-sky-300"
+                                  onClick={() => exportResume(resume, "txt")}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Download aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Download resume
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Duplicate Button */}
-                          <Button
-                            aria-label={`Duplicate ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-emerald-300"
-                            onClick={() => handleDuplicate(resume)}
-                            disabled={actionLoading}
-                            size="icon-xs"
-                            title="Duplicate resume"
-                            variant="ghost"
-                          >
-                            <Copy aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Duplicate ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-emerald-300"
+                                  onClick={() => handleDuplicate(resume)}
+                                  disabled={actionLoading}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Copy aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Duplicate resume
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Pin Button */}
-                          <Button
-                            aria-label={
-                              resume.is_pinned
-                                ? `Unpin ${resume.resume_title}`
-                                : `Pin ${resume.resume_title}`
-                            }
-                            className={
-                              resume.is_pinned
-                                ? "text-amber-400 hover:text-amber-300"
-                                : "text-slate-300 hover:text-amber-300"
-                            }
-                            onClick={() => handleTogglePin(resume)}
-                            size="icon-xs"
-                            title={resume.is_pinned ? "Unpin resume" : "Pin resume to top"}
-                            variant="ghost"
-                          >
-                            <Pin
-                              aria-hidden="true"
-                              className={`size-3.5 ${resume.is_pinned ? "fill-current" : ""}`}
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={
+                                    resume.is_pinned
+                                      ? `Unpin ${resume.resume_title}`
+                                      : `Pin ${resume.resume_title}`
+                                  }
+                                  className={
+                                    resume.is_pinned
+                                      ? "text-amber-400 hover:text-amber-300"
+                                      : "text-slate-300 hover:text-amber-300"
+                                  }
+                                  onClick={() => handleTogglePin(resume)}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Pin
+                                    aria-hidden="true"
+                                    className={`size-3.5 ${resume.is_pinned ? "fill-current" : ""}`}
+                                  />
+                                </Button>
+                              }
                             />
-                          </Button>
+                            <TooltipContent side="top" sideOffset={6}>
+                              {resume.is_pinned ? "Unpin resume" : "Pin resume to top"}
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Delete Button */}
-                          <Button
-                            aria-label={`Delete ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-red-400"
-                            onClick={() => setResumeToDelete(resume)}
-                            size="icon-xs"
-                            title="Delete resume"
-                            variant="ghost"
-                          >
-                            <Trash2 aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Delete ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-red-400"
+                                  onClick={() => setResumeToDelete(resume)}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Trash2 aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Delete resume
+                            </TooltipContent>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -1124,16 +1177,25 @@ function ResumePreviewEditModal({
                 </>
               )}
             </button>
-            <Button
-              aria-label="Close resume modal"
-              className="text-slate-300 hover:text-white"
-              disabled={submitting}
-              onClick={onClose}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <X aria-hidden="true" className="size-4" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    aria-label="Close resume modal"
+                    className="text-slate-300 hover:text-white"
+                    disabled={submitting}
+                    onClick={onClose}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </Button>
+                }
+              />
+              <TooltipContent side="left" sideOffset={6}>
+                Close
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 

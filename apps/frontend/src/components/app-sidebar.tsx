@@ -35,7 +35,13 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { Button } from "./ui/button"
 
 type SidebarUser = {
@@ -304,6 +310,7 @@ const navigation: NavSection[] = [
 export function AppSidebar() {
   const pathname = usePathname()
   const router = useRouter()
+  const { state, isMobile } = useSidebar()
   const storedUser = useSyncExternalStore(
     subscribeToUserChanges,
     getStoredUser,
@@ -404,7 +411,11 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (unlockCheckDone && !isUnlocked && GATED_HREFS.has(pathname)) {
-      if (pathname === "/user/interview-prep" && hasJobDescription) return
+      if (
+        (pathname === "/user/interview-prep" || pathname === "/user/mock-interview") &&
+        hasJobDescription
+      )
+        return
       router.replace("/user/resume")
     }
   }, [unlockCheckDone, isUnlocked, hasJobDescription, pathname, router])
@@ -431,19 +442,31 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="gap-4 border-b border-sidebar-border p-4">
-        <div className="flex items-center gap-2">
-          {user?.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={user.fullName || "User Avatar"}
-              className="size-8 shrink-0 rounded-full object-cover border border-violet-500/40 shadow-sm shadow-violet-500/30"
-            />
-          ) : (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-cyan-400 text-xs font-bold text-white">
-              {initials}
-            </span>
-          )}
+      <SidebarHeader className="gap-4 border-b border-sidebar-border p-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:py-3.5">
+        <div className="flex items-center gap-2 group-data-[collapsible=icon]:justify-between group-data-[collapsible=icon]:gap-1">
+          <Tooltip disabled={state !== "collapsed" || isMobile}>
+            <TooltipTrigger render={<div className="shrink-0" />}>
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.fullName || "User Avatar"}
+                  className="size-8 shrink-0 rounded-full object-cover border border-violet-500/40 shadow-sm shadow-violet-500/30"
+                />
+              ) : (
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-cyan-400 text-xs font-bold text-white">
+                  {initials}
+                </span>
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="right" sideOffset={8} align="center">
+              <div className="flex flex-col">
+                <span className="font-semibold">{user?.fullName || "Your account"}</span>
+                {user?.email && (
+                  <span className="text-[11px] opacity-80">{user.email}</span>
+                )}
+              </div>
+            </TooltipContent>
+          </Tooltip>
           <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
             <p className="truncate text-sm font-semibold text-white">
               {user?.fullName || "Your account"}
@@ -456,7 +479,6 @@ export function AppSidebar() {
             <button
               type="button"
               onClick={() => openUpgradeModal()}
-              title="Upgrade Your Membership Plan"
               className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wide transition cursor-pointer ${
                 subInfo?.hasActiveSubscription && !subInfo?.isExpired
                   ? "border-violet-400/35 bg-violet-500/15 text-violet-200 hover:border-violet-400/60 hover:bg-violet-500/25"
@@ -473,10 +495,19 @@ export function AppSidebar() {
               </span>
             </button>
           </div>
-          <SidebarTrigger
-            aria-label="Toggle navigation sidebar"
-            className="size-7 shrink-0 text-sidebar-foreground hover:bg-white/10 hover:text-white"
-          />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <SidebarTrigger
+                  aria-label="Toggle navigation sidebar"
+                  className="size-7 shrink-0 text-sidebar-foreground hover:bg-white/10 hover:text-white"
+                />
+              }
+            />
+            <TooltipContent side="right" sideOffset={8} align="center">
+              {state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </SidebarHeader>
 
@@ -501,7 +532,7 @@ export function AppSidebar() {
                 )}
               </SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu className="relative gap-1">
+                <SidebarMenu className="relative gap-1 group-data-[collapsible=icon]:items-center">
                   {section.isStepper && section.items.length > 1 && (
                     <div
                       aria-hidden="true"
@@ -520,7 +551,11 @@ export function AppSidebar() {
                     const isItemDisabled =
                       isGated &&
                       !isUnlocked &&
-                      !(item.href === "/user/interview-prep" && hasJobDescription)
+                      !(
+                        (item.href === "/user/interview-prep" ||
+                          item.href === "/user/mock-interview") &&
+                        hasJobDescription
+                      )
 
                     const isActive =
                       pathname === item.href ||
@@ -582,9 +617,9 @@ export function AppSidebar() {
                               router.push("/user/resume")
                             }}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:gap-0">
                               <item.icon className="shrink-0 size-4" />
-                              <span className="truncate">{item.title}</span>
+                              <span className="truncate group-data-[collapsible=icon]:hidden">{item.title}</span>
                             </div>
                           </SidebarMenuButton>
                           {rightIndicator}
@@ -602,9 +637,9 @@ export function AppSidebar() {
                             showRightColumn ? "pr-9" : ""
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:gap-0">
                             <item.icon className="shrink-0 size-4" />
-                            <span className="truncate">{item.title}</span>
+                            <span className="truncate group-data-[collapsible=icon]:hidden">{item.title}</span>
                           </div>
                         </SidebarMenuButton>
                         {rightIndicator}
@@ -619,15 +654,25 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="text-xs text-sidebar-foreground/60 p-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleSignOut}
-          className="w-full justify-start gap-2 border-white/10 bg-white/5 text-sidebar-foreground hover:bg-red-500/10 hover:text-red-300 transition-colors"
-        >
-          <LogOut className="size-4" />
-          <span className="group-data-[collapsible=icon]:hidden">Sign Out</span>
-        </Button>
+        <Tooltip disabled={state !== "collapsed" || isMobile}>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSignOut}
+                aria-label="Sign Out"
+                className="w-full justify-start gap-2 border-white/10 bg-white/5 text-sidebar-foreground hover:bg-red-500/10 hover:text-red-300 transition-colors group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+              >
+                <LogOut className="size-4 shrink-0" />
+                <span className="group-data-[collapsible=icon]:hidden">Sign Out</span>
+              </Button>
+            }
+          />
+          <TooltipContent side="right" sideOffset={8} align="center">
+            Sign Out
+          </TooltipContent>
+        </Tooltip>
       </SidebarFooter>
     </Sidebar>
   )

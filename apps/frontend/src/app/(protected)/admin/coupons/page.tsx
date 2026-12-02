@@ -4,6 +4,11 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Coupon } from "@/types";
 import CouponModal from "@/components/admin/CouponModal";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   StatCard,
   SearchInput,
   FilterDropdown,
@@ -393,19 +398,29 @@ export default function AdminCouponsPage() {
                           >
                             {coupon.code}
                           </span>
-                          <button
-                            onClick={() => handleCopy(coupon.code)}
-                            title="Copy code"
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              color: copiedCode === coupon.code ? "#34d399" : "#94a3b8",
-                              cursor: "pointer",
-                              fontSize: 12,
-                            }}
-                          >
-                            {copiedCode === coupon.code ? "✓" : "📋"}
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="Copy code"
+                                  onClick={() => handleCopy(coupon.code)}
+                                  style={{
+                                    background: "transparent",
+                                    border: "none",
+                                    color: copiedCode === coupon.code ? "#34d399" : "#94a3b8",
+                                    cursor: "pointer",
+                                    fontSize: 12,
+                                  }}
+                                >
+                                  {copiedCode === coupon.code ? "✓" : "📋"}
+                                </button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              {copiedCode === coupon.code ? "Copied!" : "Copy code"}
+                            </TooltipContent>
+                          </Tooltip>
                         </div>
                       </td>
 
