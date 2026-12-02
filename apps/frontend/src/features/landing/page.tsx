@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Menu, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PricingCard, type PricingPlan } from "@/components/landing/PricingCard";
@@ -13,6 +14,7 @@ export default function LandingPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [plans, setPlans] = useState<PricingPlan[]>([]);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     // Fetch live plans from MongoDB
@@ -80,6 +82,7 @@ export default function LandingPage() {
   };
 
   const scrollToSection = (id: string) => {
+    setMobileMenuOpen(false);
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: "smooth" });
@@ -87,89 +90,176 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#07071a] font-sans text-slate-200 selection:bg-cyan-500/30">
-      <header className="sticky top-0 z-[100] flex items-center justify-between border-b border-white/10 bg-[#07071a]/85 px-6 py-3 backdrop-blur-xl md:px-10 md:py-4">
-        <div
-          className="group flex cursor-pointer items-center gap-3"
-          onClick={() => scrollToSection("hero")}
-        >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-cyan-500 text-base font-extrabold text-white shadow-[0_0_20px_rgba(124,58,237,0.4)] transition-transform group-hover:scale-105">
-            JP
-          </div>
-          <div>
-            <div className="text-lg font-extrabold tracking-tight text-white leading-tight">
-              JobPrep <span className="text-cyan-500">AI</span>
+    <div className="min-h-screen w-full overflow-x-clip bg-[#07071a] font-sans text-slate-200 selection:bg-cyan-500/30">
+      <header className="sticky top-0 z-[100] w-full border-b border-white/10 bg-[#07071a]/85 backdrop-blur-xl">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-4 py-3 sm:px-6 md:py-4 lg:px-10 2xl:max-w-screen-2xl">
+          <div
+            className="group flex min-w-0 cursor-pointer items-center gap-2.5 sm:gap-3"
+            onClick={() => scrollToSection("hero")}
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-cyan-500 text-base font-extrabold text-white shadow-[0_0_20px_rgba(124,58,237,0.4)] transition-transform group-hover:scale-105 sm:h-10 sm:w-10">
+              JP
             </div>
-            <div className="text-[10px] font-medium text-slate-400">
-              Enterprise Career Platform
+            <div className="min-w-0">
+              <div className="truncate text-base font-extrabold tracking-tight text-white leading-tight sm:text-lg">
+                JobPrep <span className="text-cyan-500">AI</span>
+              </div>
+              <div className="truncate text-[10px] font-medium text-slate-400">
+                Enterprise Career Platform
+              </div>
             </div>
           </div>
+
+          <nav className="hidden items-center gap-7 lg:flex">
+            {[
+              { label: "Trusted", id: "trusted" },
+              { label: "About", id: "about" },
+              { label: "Modules", id: "modules" },
+              { label: "Workflow", id: "workflow" },
+              { label: "Membership Plans", id: "pricing" },
+            ].map((link) => (
+              <button
+                key={link.id}
+                onClick={() => scrollToSection(link.id)}
+                className="text-[13px] font-medium text-slate-300 transition-colors hover:text-white cursor-pointer"
+              >
+                {link.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="hidden items-center gap-3 lg:flex">
+            {isAuthenticated ? (
+              <>
+                <Button
+                  onClick={() =>
+                    router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard")
+                  }
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-lg px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-white/10 h-auto cursor-pointer"
+                >
+                  Dashboard
+                </Button>
+                <Button
+                  onClick={handleSignOut}
+                  size="sm"
+                  className="rounded-lg border border-red-500/30 bg-red-500/15 px-4 py-2 text-[13px] font-semibold text-red-400 hover:bg-red-500/25 transition-all cursor-pointer h-auto"
+                >
+                  Sign out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  onClick={() => router.push("/login")}
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-lg px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-white/10 h-auto cursor-pointer"
+                >
+                  Login
+                </Button>
+                <Button
+                  onClick={() => router.push("/register")}
+                  size="sm"
+                  className="rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-5 py-2 text-[13px] font-semibold text-white shadow-[0_0_20px_rgba(124,58,237,0.35)] transition-all hover:scale-105 hover:from-violet-500 hover:to-cyan-400 h-auto cursor-pointer"
+                >
+                  Sign up
+                </Button>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus:outline-none lg:hidden"
+            aria-controls="landing-mobile-menu"
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+          >
+            {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
         </div>
 
-        <nav className="hidden items-center gap-7 md:flex">
-          {[
-            { label: "Trusted", id: "trusted" },
-            { label: "About", id: "about" },
-            { label: "Modules", id: "modules" },
-            { label: "Workflow", id: "workflow" },
-            { label: "Membership Plans", id: "pricing" },
-          ].map((link) => (
-            <button
-              key={link.id}
-              onClick={() => scrollToSection(link.id)}
-              className="text-[13px] font-medium text-slate-300 transition-colors hover:text-white cursor-pointer"
-            >
-              {link.label}
-            </button>
-          ))}
-        </nav>
+        {mobileMenuOpen && (
+          <div
+            id="landing-mobile-menu"
+            className="border-t border-white/10 bg-[#07071a]/95 px-4 py-4 backdrop-blur-xl sm:px-6 lg:hidden"
+          >
+            <nav className="flex flex-col gap-1">
+              {[
+                { label: "Trusted", id: "trusted" },
+                { label: "About", id: "about" },
+                { label: "Modules", id: "modules" },
+                { label: "Workflow", id: "workflow" },
+                { label: "Membership Plans", id: "pricing" },
+              ].map((link) => (
+                <button
+                  key={link.id}
+                  type="button"
+                  onClick={() => scrollToSection(link.id)}
+                  className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  {link.label}
+                </button>
+              ))}
+            </nav>
 
-        <div className="flex items-center gap-3">
-          {isAuthenticated ? (
-            <>
-              <Button
-                onClick={() =>
-                  router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard")
-                }
-                variant="ghost"
-                size="sm"
-                className="rounded-lg px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-white/10 h-auto cursor-pointer"
-              >
-                Dashboard
-              </Button>
-              <Button
-                onClick={handleSignOut}
-                size="sm"
-                className="rounded-lg border border-red-500/30 bg-red-500/15 px-4 py-2 text-[13px] font-semibold text-red-400 hover:bg-red-500/25 transition-all cursor-pointer h-auto"
-              >
-                Sign out
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                onClick={() => router.push("/login")}
-                variant="ghost"
-                size="sm"
-                className="rounded-lg px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-white/10 h-auto cursor-pointer"
-              >
-                Login
-              </Button>
-              <Button
-                onClick={() => router.push("/register")}
-                size="sm"
-                className="rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-5 py-2 text-[13px] font-semibold text-white shadow-[0_0_20px_rgba(124,58,237,0.35)] transition-all hover:scale-105 hover:from-violet-500 hover:to-cyan-400 h-auto cursor-pointer"
-              >
-                Sign up
-              </Button>
-            </>
-          )}
-        </div>
+            <div className="mt-4 flex flex-col gap-2.5 border-t border-white/10 pt-4 sm:flex-row">
+              {isAuthenticated ? (
+                <>
+                  <Button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard");
+                    }}
+                    variant="outline"
+                    className="min-h-[44px] w-full rounded-lg border-white/15 bg-white/5 text-sm font-medium text-white hover:bg-white/10 sm:flex-1 cursor-pointer"
+                  >
+                    Dashboard
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleSignOut();
+                    }}
+                    className="min-h-[44px] w-full rounded-lg border border-red-500/30 bg-red-500/15 text-sm font-semibold text-red-400 hover:bg-red-500/25 sm:flex-1 cursor-pointer"
+                  >
+                    Sign out
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      router.push("/login");
+                    }}
+                    variant="outline"
+                    className="min-h-[44px] w-full rounded-lg border-white/15 bg-white/5 text-sm font-medium text-white hover:bg-white/10 sm:flex-1 cursor-pointer"
+                  >
+                    Login
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      router.push("/register");
+                    }}
+                    className="min-h-[44px] w-full rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,58,237,0.35)] hover:from-violet-500 hover:to-cyan-400 sm:flex-1 cursor-pointer"
+                  >
+                    Sign up
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <section
         id="hero"
-        className="relative flex min-h-[calc(100vh-70px)] flex-col items-center justify-center border-b border-white/10 px-6 py-20 text-center"
+        className="relative flex min-h-[calc(100vh-70px)] flex-col items-center justify-center border-b border-white/10 px-4 py-14 text-center sm:px-6 sm:py-16 md:py-20 lg:px-10"
         style={{
           background:
             "radial-gradient(ellipse 80% 50% at 50% -20%, rgba(124, 58, 237, 0.3) 0%, transparent 70%), linear-gradient(180deg, #07071a 0%, #0d0d2e 100%)",
@@ -184,13 +274,13 @@ export default function LandingPage() {
           }}
         />
 
-        <div className="relative z-10 mx-auto max-w-4xl">
+        <div className="relative z-10 mx-auto max-w-4xl 2xl:max-w-5xl">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-600/15 px-4 py-1.5 text-xs font-semibold text-violet-400 font-mono">
             <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 shadow-[0_0_10px_#06b6d4]" />
             Trusted by 50,000+ candidates
           </div>
 
-          <h1 className="mb-5 text-4xl font-extrabold leading-tight tracking-tight text-white md:text-6xl">
+          <h1 className="mb-5 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl md:text-5xl lg:text-6xl">
             A secure AI career platform <br className="hidden md:block" />
             designed for{" "}
             <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">
@@ -198,12 +288,12 @@ export default function LandingPage() {
             </span>
           </h1>
 
-          <p className="mx-auto mb-10 max-w-2xl text-lg leading-relaxed text-slate-300">
+          <p className="mx-auto mb-10 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base md:text-lg">
             Real-time analytics, ATS scanner, AI resume editor, and voice mock
             interview—built to streamline your entire job application lifecycle.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-6 text-[13px] font-medium text-slate-400 md:gap-8">
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-slate-400 sm:gap-6 sm:text-[13px] md:gap-8">
             <span className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-emerald-500" /> Secure
             </span>
@@ -219,16 +309,16 @@ export default function LandingPage() {
 
       <section
         id="trusted"
-        className="border-b border-white/10 bg-gradient-to-b from-[#0d0d2e] to-[#07071a] px-6 py-20"
+        className="border-b border-white/10 bg-gradient-to-b from-[#0d0d2e] to-[#07071a] px-4 py-14 sm:px-6 sm:py-16 lg:px-10 lg:py-20"
       >
-        <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-[1fr_1.1fr]">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1fr_1.1fr] lg:gap-12 2xl:max-w-screen-2xl">
           <div>
-            <h2 className="mb-5 text-3xl font-extrabold leading-tight tracking-tight text-white md:text-5xl">
+            <h2 className="mb-5 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl md:text-4xl lg:text-5xl">
               The Future of <br />
               <span className="text-cyan-500">Career & Resume AI</span> <br />
               For Modern Job Seekers
             </h2>
-            <p className="mb-7 text-base leading-relaxed text-slate-300">
+            <p className="mb-7 text-sm leading-relaxed text-slate-300 sm:text-base">
               Upload resumes, match job descriptions, analyze ATS compatibility,
               rewrite sections with AI, practice mock interviews, and view
               analytics from one intelligent career platform.
@@ -257,10 +347,10 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="rounded-3xl bg-white p-6 text-slate-800 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.5),0_0_40px_rgba(6,182,212,0.2)] transition-transform duration-500 hover:-translate-y-2">
-            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-3">
+          <div className="rounded-3xl bg-white p-4 text-slate-800 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.5),0_0_40px_rgba(6,182,212,0.2)] transition-transform duration-500 hover:-translate-y-2 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-sm font-bold text-white shadow-sm">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-500 text-sm font-bold text-white shadow-sm">
                   JP
                 </div>
                 <div>
@@ -278,14 +368,14 @@ export default function LandingPage() {
                     router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard")
                   }
                   size="sm"
-                  className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-violet-700 h-auto cursor-pointer"
+                  className="min-h-[36px] rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-violet-700 h-auto cursor-pointer"
                 >
                   Open App
                 </Button>
               </div>
             </div>
 
-            <div className="mb-4 grid grid-cols-3 gap-3">
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <div className="text-[11px] font-semibold text-slate-500">Total Resumes</div>
                 <div className="text-xl font-extrabold text-slate-900">1,248</div>
@@ -346,16 +436,16 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section id="about" className="border-b border-white/10 bg-[#07071a] px-6 py-20">
-        <div className="mx-auto grid max-w-7xl items-stretch gap-8 lg:grid-cols-[1fr_1.3fr]">
-          <div className="flex flex-col justify-center rounded-3xl border border-white/10 bg-white/5 p-8 backdrop-blur-sm md:p-10">
+      <section id="about" className="border-b border-white/10 bg-[#07071a] px-4 py-14 sm:px-6 sm:py-16 lg:px-10 lg:py-20">
+        <div className="mx-auto grid max-w-7xl items-stretch gap-8 lg:grid-cols-[1fr_1.3fr] 2xl:max-w-screen-2xl">
+          <div className="flex flex-col justify-center rounded-3xl border border-white/10 bg-white/5 p-5 backdrop-blur-sm sm:p-8 md:p-10">
             <div className="mb-3 text-[13px] font-bold uppercase tracking-[0.08em] text-cyan-500">
               About JobPrep AI
             </div>
-            <h3 className="mb-4 text-3xl font-extrabold leading-tight text-white">
+            <h3 className="mb-4 text-2xl font-extrabold leading-tight text-white sm:text-3xl">
               Built for candidates & College students that move fast
             </h3>
-            <p className="mb-6 text-[15px] leading-relaxed text-slate-300">
+            <p className="mb-6 text-sm leading-relaxed text-slate-300 sm:text-[15px]">
               JobPrep AI is an enterprise-grade Career & Resume Management System
               that streamlines job matching, document optimization, ATS keyword
               tracking, mock interviews, reporting, and organizational readiness.
@@ -372,7 +462,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
             {[
               {
                 badge: "● Match",
@@ -397,12 +487,12 @@ export default function LandingPage() {
             ].map((card, i) => (
               <div
                 key={i}
-                className="rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm transition-colors hover:bg-white/10"
+                className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur-sm transition-colors hover:bg-white/10 sm:p-6"
               >
                 <span className="mb-3 inline-block rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-cyan-500">
                   {card.badge}
                 </span>
-                <h4 className="mb-2 text-lg font-bold text-white">{card.title}</h4>
+                <h4 className="mb-2 text-base font-bold text-white sm:text-lg">{card.title}</h4>
                 <p className="text-[13px] leading-relaxed text-slate-400">{card.desc}</p>
               </div>
             ))}
@@ -412,21 +502,21 @@ export default function LandingPage() {
 
       <section
         id="modules"
-        className="border-b border-white/10 bg-gradient-to-b from-[#07071a] to-[#0d0d2b] px-6 py-20"
+        className="border-b border-white/10 bg-gradient-to-b from-[#07071a] to-[#0d0d2b] px-4 py-14 sm:px-6 sm:py-16 lg:px-10 lg:py-20"
       >
-        <div className="mx-auto max-w-7xl text-center">
+        <div className="mx-auto max-w-7xl text-center 2xl:max-w-screen-2xl">
           <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-cyan-500">
             Core Modules
           </div>
-          <h2 className="mb-4 text-3xl font-extrabold text-white md:text-4xl">
+          <h2 className="mb-4 text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
             Everything you need to run your career—end to end
           </h2>
-          <p className="mx-auto mb-12 max-w-2xl text-base text-slate-300">
+          <p className="mx-auto mb-10 max-w-2xl text-sm text-slate-300 sm:mb-12 sm:text-base">
             Premium AI workflows for candidate profiles, resume editing, ATS checks,
             interview prep, mock interviews, and analytics.
           </p>
 
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
             {[
               {
                 icon: "⊞",
@@ -467,29 +557,29 @@ export default function LandingPage() {
             ].map((module, idx) => (
               <div
                 key={idx}
-                className="rounded-3xl border border-white/10 bg-white/5 p-6 text-left transition-transform duration-300 hover:-translate-y-1.5 hover:bg-white/8"
+                className="rounded-3xl border border-white/10 bg-white/5 p-5 text-left transition-transform duration-300 hover:-translate-y-1.5 hover:bg-white/8 sm:p-6"
               >
-                <div className={`mb-4 text-3xl font-extrabold ${module.color}`}>{module.icon}</div>
-                <h3 className="mb-2 text-xl font-bold text-white">{module.title}</h3>
-                <p className="text-[14px] leading-relaxed text-slate-400">{module.desc}</p>
+                <div className={`mb-4 text-2xl font-extrabold sm:text-3xl ${module.color}`}>{module.icon}</div>
+                <h3 className="mb-2 text-lg font-bold text-white sm:text-xl">{module.title}</h3>
+                <p className="text-xs leading-relaxed text-slate-400 sm:text-[14px]">{module.desc}</p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      <section id="workflow" className="border-b border-white/10 bg-[#07071a] px-6 py-20">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-12 text-center">
+      <section id="workflow" className="border-b border-white/10 bg-[#07071a] px-4 py-14 sm:px-6 sm:py-16 lg:px-10 lg:py-20">
+        <div className="mx-auto max-w-7xl 2xl:max-w-screen-2xl">
+          <div className="mb-10 text-center sm:mb-12">
             <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-cyan-500">
               Workflow
             </div>
-            <h2 className="text-3xl font-extrabold text-white md:text-4xl">
+            <h2 className="text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
               How JobPrep AI helps you get hired faster
             </h2>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3 md:gap-6">
             {[
               {
                 step: "01",
@@ -509,13 +599,13 @@ export default function LandingPage() {
             ].map((step, idx) => (
               <div
                 key={idx}
-                className="rounded-3xl border border-white/10 bg-white/5 p-7 text-left"
+                className="rounded-3xl border border-white/10 bg-white/5 p-5 text-left sm:p-7"
               >
                 <div className="mb-6 inline-flex rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-[11px] font-bold text-cyan-400">
                   {step.step}
                 </div>
-                <h3 className="mb-3 text-xl font-extrabold text-white">{step.title}</h3>
-                <p className="text-[14px] leading-relaxed text-slate-400">{step.desc}</p>
+                <h3 className="mb-3 text-lg font-extrabold text-white sm:text-xl">{step.title}</h3>
+                <p className="text-xs leading-relaxed text-slate-400 sm:text-[14px]">{step.desc}</p>
               </div>
             ))}
           </div>
@@ -523,24 +613,24 @@ export default function LandingPage() {
       </section>
 
       {/* Membership Plans Section using reusable PricingCard */}
-      <section id="pricing" className="px-6 py-20">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-12 text-center">
+      <section id="pricing" className="px-4 py-14 sm:px-6 sm:py-16 lg:px-10 lg:py-20">
+        <div className="mx-auto max-w-7xl 2xl:max-w-screen-2xl">
+          <div className="mb-10 text-center sm:mb-12">
             <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-cyan-500">
               Membership Plans
             </div>
-            <h2 className="text-3xl font-extrabold text-white md:text-4xl">
+            <h2 className="text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
               Flexible pricing built for every step of your career
             </h2>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
             {plans.map((plan, idx) => (
               <PricingCard key={idx} plan={plan} />
             ))}
           </div>
 
-          <div className="mt-12 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-xl border border-white/10 bg-white/5 px-6 py-4 text-[13px] text-slate-400">
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-xl border border-white/10 bg-white/5 px-4 py-4 text-xs text-slate-400 sm:mt-12 sm:px-6 sm:text-[13px]">
             <span>🔒 256-bit SSL Encrypted Payment</span>
             <span>⚡ Instant Membership Activation</span>
             <span>💳 UPI, Credit/Debit Cards, NetBanking</span>
@@ -549,8 +639,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer className="border-t border-white/10 bg-[#04040f] px-6 pb-6 pt-10 text-xs text-slate-400 md:px-10">
-        <div className="mx-auto mb-8 grid max-w-7xl grid-cols-1 gap-8 md:grid-cols-4">
+      <footer className="border-t border-white/10 bg-[#04040f] px-4 pb-6 pt-10 text-xs text-slate-400 sm:px-6 lg:px-10">
+        <div className="mx-auto mb-8 grid max-w-7xl grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4 2xl:max-w-screen-2xl">
           <div className="col-span-1 md:col-span-1">
             <div className="mb-3 flex items-center gap-2">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-violet-600 to-cyan-500 text-xs font-extrabold text-white">
@@ -630,7 +720,7 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/5 pt-4 text-[11px] opacity-70 sm:flex-row">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/5 pt-4 text-[11px] opacity-70 sm:flex-row 2xl:max-w-screen-2xl">
           <div>© {new Date().getFullYear()} JobPrep AI. All rights reserved.</div>
           <div className="flex gap-4">
             <Link href="#" className="hover:text-white">Privacy</Link>

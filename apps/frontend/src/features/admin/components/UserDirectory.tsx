@@ -5,6 +5,7 @@ import { PlanData } from './PlanModal';
 import { fetchPlansApi } from '@/services/planService';
 import EmptyState from './EmptyState';
 import UserDetailView from './UserDetailView';
+import { FilterDropdown } from '@/components/common';
 
 interface UserDirectoryProps {
   users: AdminUser[];
@@ -20,8 +21,8 @@ export default function UserDirectory({
   plans,
   onSuspendUser,
   onChangePlan,
-  onIssueRefund = () => {},
-  onResetPassword = () => {},
+  onIssueRefund = () => { },
+  onResetPassword = () => { },
 }: UserDirectoryProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -79,8 +80,8 @@ export default function UserDirectory({
     availablePlans.forEach((p) => {
       const label = p.duration
         ? (p.name.toLowerCase().includes(p.duration.toLowerCase())
-            ? p.name
-            : `${p.name} (${p.duration})`)
+          ? p.name
+          : `${p.name} (${p.duration})`)
         : p.name;
       map.set(p.name, label);
     });
@@ -210,14 +211,7 @@ export default function UserDirectory({
           gap: 12,
         }}
       >
-        <div>
-          <h3 style={{ margin: 0, fontSize: 18, color: 'white', fontWeight: 700 }}>
-            Registered Candidates Directory
-          </h3>
-          <p style={{ margin: '2px 0 0', fontSize: 12, color: '#94a3b8' }}>
-            Search, filter, and manage candidate accounts &amp; subscriptions
-          </p>
-        </div>
+
 
         <input
           type="text"
@@ -227,11 +221,10 @@ export default function UserDirectory({
             setSearchQuery(e.target.value);
             setCurrentPage(1);
           }}
-          className="glass-input"
+          className="glass-input w-full sm:w-[260px]"
           style={{
             padding: '8px 14px',
             fontSize: 13,
-            width: 260,
             background: 'rgba(255, 255, 255, 0.05)',
             border: '1px solid rgba(255, 255, 255, 0.1)',
             borderRadius: 8,
@@ -258,21 +251,27 @@ export default function UserDirectory({
           <label style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>
             Plan:
           </label>
-          <select
+          <FilterDropdown
+            aria-label="Filter by plan"
             value={
               planOptions.some((o) => o.value.toLowerCase() === planFilter.toLowerCase())
-                ? planOptions.find((o) => o.value.toLowerCase() === planFilter.toLowerCase())?.value
+                ? (planOptions.find((o) => o.value.toLowerCase() === planFilter.toLowerCase())?.value ?? planFilter)
                 : planFilter
             }
-            onChange={(e) => {
-              const nextVal = e.target.value;
+            onChange={(nextVal) => {
               setPlanFilter(nextVal);
               setCurrentPage(1);
               if (nextVal === 'All' && (urlPlan || urlFilter)) {
                 router.replace('/admin/users');
               }
             }}
-            style={{
+            options={[
+              { label: 'All Plans', value: 'All' },
+              { label: 'Active Plan Members', value: '__active__' },
+              { label: 'Non-Plan (Free & Expired)', value: '__non_plan__' },
+              ...planOptions,
+            ]}
+            triggerStyle={{
               background: 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.12)',
               color: 'white',
@@ -280,16 +279,7 @@ export default function UserDirectory({
               borderRadius: 6,
               fontSize: 12,
             }}
-          >
-            <option value="All">All Plans</option>
-            <option value="__active__">Active Plan Members</option>
-            <option value="__non_plan__">Non-Plan (Free &amp; Expired)</option>
-            {planOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         {/* Status Filter */}
@@ -297,13 +287,20 @@ export default function UserDirectory({
           <label style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>
             Status:
           </label>
-          <select
+          <FilterDropdown
+            aria-label="Filter by status"
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(nextVal) => {
+              setStatusFilter(nextVal);
               setCurrentPage(1);
             }}
-            style={{
+            options={[
+              { label: 'All Statuses', value: 'All' },
+              { label: 'Active', value: 'Active' },
+              { label: 'Suspended', value: 'Suspended' },
+              { label: 'Expired', value: 'Expired' },
+            ]}
+            triggerStyle={{
               background: 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.12)',
               color: 'white',
@@ -311,12 +308,7 @@ export default function UserDirectory({
               borderRadius: 6,
               fontSize: 12,
             }}
-          >
-            <option value="All">All Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Suspended">Suspended</option>
-            <option value="Expired">Expired</option>
-          </select>
+          />
         </div>
 
         {/* Reset Button */}
@@ -417,14 +409,14 @@ export default function UserDirectory({
                             usr.status === 'Active'
                               ? 'rgba(16, 185, 129, 0.15)'
                               : usr.status === 'Suspended'
-                              ? 'rgba(239, 68, 68, 0.15)'
-                              : 'rgba(234, 179, 8, 0.15)',
+                                ? 'rgba(239, 68, 68, 0.15)'
+                                : 'rgba(234, 179, 8, 0.15)',
                           color:
                             usr.status === 'Active'
                               ? '#34d399'
                               : usr.status === 'Suspended'
-                              ? '#f87171'
-                              : '#facc15',
+                                ? '#f87171'
+                                : '#facc15',
                         }}
                       >
                         {usr.status}
@@ -465,14 +457,7 @@ export default function UserDirectory({
 
           {/* Pagination Controls */}
           <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginTop: 18,
-              borderTop: '1px solid rgba(255,255,255,0.06)',
-              paddingTop: 12,
-            }}
+            className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
           >
             <span style={{ fontSize: 12, color: '#94a3b8' }}>
               Showing Page {currentPage} of {totalPages} ({filteredUsers.length} total candidates)

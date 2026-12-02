@@ -44,6 +44,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Button } from "./ui/button"
+import { ConfirmModal } from "@/components/common"
 
 type SidebarUser = {
   id?: string
@@ -311,7 +312,7 @@ const navigation: NavSection[] = [
 export function AppSidebar() {
   const pathname = usePathname()
   const router = useRouter()
-  const { state, isMobile } = useSidebar()
+  const { state, isMobile, setOpenMobile } = useSidebar()
   const storedUser = useSyncExternalStore(
     subscribeToUserChanges,
     getStoredUser,
@@ -334,6 +335,7 @@ export function AppSidebar() {
   )
   const [checkedUserId, setCheckedUserId] = useState<string | null>(null)
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+  const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false)
   const user = useMemo(() => parseSidebarUser(storedUser), [storedUser])
   const unlockCheckDone = Boolean(user?.id && checkedUserId === user.id)
   const routeStep = getRouteStep(pathname)
@@ -431,6 +433,7 @@ export function AppSidebar() {
       .toUpperCase() || "JP"
 
   const handleSignOut = () => {
+    setIsSignOutConfirmOpen(false)
     try {
       localStorage.clear()
       sessionStorage.clear()
@@ -443,6 +446,7 @@ export function AppSidebar() {
   }
 
   return (
+    <>
     <Sidebar collapsible="icon">
       <SidebarHeader className="gap-4 border-b border-sidebar-border p-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:py-3.5">
         <div className="flex items-center gap-2 group-data-[collapsible=icon]:justify-between group-data-[collapsible=icon]:gap-1">
@@ -613,9 +617,10 @@ export function AppSidebar() {
                           <SidebarMenuButton
                             isActive={false}
                             tooltip={`${item.title} (Locked - Complete Step 2: Validate Data & Proceed to AI Analysis to unlock)`}
-                            className="h-9 rounded-lg text-[13px] font-medium opacity-45 cursor-not-allowed hover:bg-transparent hover:text-sidebar-foreground flex items-center pr-9"
+                            className="min-h-[44px] lg:min-h-0 lg:h-9 rounded-lg text-[13px] font-medium opacity-45 cursor-not-allowed hover:bg-transparent hover:text-sidebar-foreground flex items-center pr-9"
                             onClick={(e) => {
                               e.preventDefault()
+                              if (isMobile) setOpenMobile(false)
                               router.push("/user/resume")
                             }}
                           >
@@ -632,10 +637,10 @@ export function AppSidebar() {
                     return (
                       <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton
-                          render={<Link href={item.href} />}
+                          render={<Link href={item.href} onClick={() => { if (isMobile) setOpenMobile(false) }} />}
                           isActive={isActive}
                           tooltip={item.title}
-                          className={`h-9 rounded-lg text-[13px] font-medium data-[active=true]:bg-linear-to-r data-[active=true]:from-violet-600/35 data-[active=true]:to-cyan-500/20 data-[active=true]:text-white hover:bg-white/5 hover:text-white flex items-center ${
+                          className={`min-h-[44px] lg:min-h-0 lg:h-9 rounded-lg text-[13px] font-medium data-[active=true]:bg-linear-to-r data-[active=true]:from-violet-600/35 data-[active=true]:to-cyan-500/20 data-[active=true]:text-white hover:bg-white/5 hover:text-white flex items-center ${
                             showRightColumn ? "pr-9" : ""
                           }`}
                         >
@@ -662,7 +667,7 @@ export function AppSidebar() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleSignOut}
+                onClick={() => setIsSignOutConfirmOpen(true)}
                 aria-label="Sign Out"
                 className="w-full justify-start gap-2 border-white/10 bg-white/5 text-sidebar-foreground hover:bg-red-500/10 hover:text-red-300 transition-colors group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
               >
@@ -677,5 +682,15 @@ export function AppSidebar() {
         </Tooltip>
       </SidebarFooter>
     </Sidebar>
+    <ConfirmModal
+      isOpen={isSignOutConfirmOpen}
+      title="Sign Out?"
+      message="Are you sure you want to sign out of your JobPrep AI account?"
+      confirmText="Sign Out"
+      cancelText="Cancel"
+      onCancel={() => setIsSignOutConfirmOpen(false)}
+      onConfirm={handleSignOut}
+    />
+    </>
   )
 }

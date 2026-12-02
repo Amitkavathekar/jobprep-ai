@@ -157,9 +157,7 @@ export function BillingInvoices() {
             >
               Billing &amp; Invoices
             </h2>
-            <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2.5 py-0.5 text-xs font-semibold text-violet-300">
-              {invoices.length} {invoices.length === 1 ? "invoice" : "invoices"}
-            </span>
+            
           </div>
           {error && (
             <p className="text-xs font-medium text-rose-300" role="alert">
@@ -362,7 +360,7 @@ export function BillingInvoices() {
               </div>
             </div>
 
-            <div className="h-[520px] w-full overflow-hidden rounded-xl border border-white/10 bg-slate-950">
+            <div className="h-[60vh] w-full overflow-hidden rounded-xl border border-white/10 bg-slate-950 sm:h-[520px]">
               {previewUrl ? (
                 <iframe
                   title={`Invoice ${activeInvoice.invoiceNumber}`}

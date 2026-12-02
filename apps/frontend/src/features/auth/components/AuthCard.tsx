@@ -189,7 +189,7 @@ export default function AuthCard({ type }: AuthCardProps) {
   };
 
   return (
-    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#07071a] px-5 py-10">
+    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#07071a] px-4 py-8 sm:px-5 sm:py-10">
       <Suspense fallback={null}>
         <SearchParamsHandler onError={setAuthError} />
       </Suspense>
@@ -201,7 +201,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       <div className="relative w-full max-w-sm">
 
         <header className="mb-6 text-center">
-          <p className="bg-linear-to-r from-violet-400 to-cyan-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent">
+          <p className="bg-linear-to-r from-violet-400 to-cyan-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent sm:text-3xl">
             JobPrep AI
           </p>
 
@@ -212,13 +212,13 @@ export default function AuthCard({ type }: AuthCardProps) {
 
         <Card className="gap-0 overflow-hidden border-white/10 bg-white/6 py-0 text-slate-100 shadow-2xl shadow-purple-950/30 ring-white/10 backdrop-blur-2xl">
 
-          <CardHeader className="px-5 pt-5 pb-4">
+          <CardHeader className="px-4 pt-5 pb-4 sm:px-5">
 
             <nav className="mb-4 flex gap-1 rounded-lg bg-white/4 p-1">
 
               <Link
                 href="/login"
-                className={`flex-1 rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors ${isLogin
+                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors sm:min-h-[34px] ${isLogin
                     ? "bg-linear-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-violet-950/20"
                     : "text-slate-400 hover:text-white"
                   }`}
@@ -228,7 +228,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
               <Link
                 href="/register"
-                className={`flex-1 rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors ${!isLogin
+                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors sm:min-h-[34px] ${!isLogin
                     ? "bg-linear-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-violet-950/20"
                     : "text-slate-400 hover:text-white"
                   }`}
@@ -240,7 +240,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
           </CardHeader>
 
-          <CardContent className="px-5 pb-5">
+          <CardContent className="px-4 pb-5 sm:px-5">
 
             {authError && (
               <div className="mb-4 rounded-lg bg-red-500/10 p-2.5 text-center text-xs text-red-400 border border-red-500/20">
@@ -348,7 +348,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
                   <Button
                     type="submit"
-                    className="h-9 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110"
+                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 sm:h-9"
                   >
                     Sign In →
                   </Button>
@@ -526,7 +526,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
                   <Button
                     type="submit"
-                    className="h-9 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110"
+                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 sm:h-9"
                   >
                     Create Account →
                   </Button>
@@ -548,18 +548,18 @@ export default function AuthCard({ type }: AuthCardProps) {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 min-[481px]:grid-cols-2">
                   <button
                     type="button"
                     onClick={() => handleOAuth("google")}
-                    className="flex h-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none"
+                    className="flex h-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none sm:h-9"
                   >
                     Google
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOAuth("linkedin")}
-                    className="flex h-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none"
+                    className="flex h-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none sm:h-9"
                   >
                     LinkedIn
                   </button>

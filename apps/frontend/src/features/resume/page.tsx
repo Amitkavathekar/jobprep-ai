@@ -115,7 +115,7 @@ export default function ResumePage() {
         if (meta && typeof meta.name === "string") {
           setResumeFile(meta)
         }
-      } catch {}
+      } catch { }
     }
 
     const savedResumeId =
@@ -135,7 +135,7 @@ export default function ResumePage() {
         if (parsed && typeof parsed === "object") {
           setParsedResume(parsed)
         }
-      } catch {}
+      } catch { }
     } else if (savedResumeId) {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (token) {
@@ -146,7 +146,7 @@ export default function ResumePage() {
               setParsedResume(res.data.data)
             }
           })
-          .catch(() => {})
+          .catch(() => { })
       }
     }
 
@@ -172,9 +172,9 @@ export default function ResumePage() {
             })
             setUploadedRawFile(reconstructed)
           })
-          .catch(() => {})
+          .catch(() => { })
       }
-    } catch {}
+    } catch { }
 
     // 4. Fallback check: if JD or resume still empty, check latest analysis
     const existingAnalysisRaw =
@@ -192,7 +192,7 @@ export default function ResumePage() {
         if (!savedResumeId && analysis?.jobResumeId) {
           setPreParsedResumeId(analysis.jobResumeId)
         }
-      } catch {}
+      } catch { }
     } else {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (token) {
@@ -212,7 +212,7 @@ export default function ResumePage() {
               }
             }
           })
-          .catch(() => {})
+          .catch(() => { })
       }
     }
   }, [])
@@ -220,9 +220,9 @@ export default function ResumePage() {
   const aiUsage = subInfo?.usage?.aiAnalyses
   const isAiDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.aiAnalysis === false ||
-        aiUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.aiAnalysis === false ||
+      aiUsage?.isDisabled)
   )
   const isAiLimitReached = Boolean(aiUsage?.limitReached || isAiDisabled)
   const currentPlanName = subInfo?.plan?.name || "Free"
@@ -391,7 +391,7 @@ export default function ResumePage() {
               localStorage.setItem(`jobprep_interview_prep_jd_${uid}`, trimmedJd)
             }
             localStorage.setItem("jobprep_interview_prep_jd", trimmedJd)
-          } catch {}
+          } catch { }
           window.dispatchEvent(new Event("subscription-usage-updated"))
         }
       } catch (err) {
@@ -409,7 +409,7 @@ export default function ResumePage() {
         localStorage.setItem(`jobprep_jd_${uid}`, val)
       }
       localStorage.setItem("jobprep_jd", val)
-    } catch {}
+    } catch { }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("jobprep_jd_changed"))
     }
@@ -448,7 +448,7 @@ export default function ResumePage() {
           }
           if (savedId) localStorage.setItem("jobprep_resume_id", savedId)
           localStorage.setItem("jobprep_parsed_resume", JSON.stringify(savedDoc))
-        } catch {}
+        } catch { }
 
         if (savedId && latestValidJdRef.current) {
           syncJdToMockBackend(latestValidJdRef.current, savedId)
@@ -534,7 +534,7 @@ export default function ResumePage() {
         }
       }
       reader.readAsDataURL(file)
-    } catch {}
+    } catch { }
   }
 
   const handleFileSelect = (event: ChangeEvent<HTMLInputElement>) => {
@@ -553,8 +553,8 @@ export default function ResumePage() {
       const msg = subInfo?.isExpired
         ? "Your subscription has expired. Upgrade your plan to continue."
         : isAiDisabled
-        ? "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
-        : `Your AI Analysis limit (${aiUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+          ? "AI Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+          : `Your AI Analysis limit (${aiUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
       setAnalysisError(msg)
       openUpgradeModal(msg)
       return
@@ -577,7 +577,7 @@ export default function ResumePage() {
       if (resumeFile) {
         localStorage.setItem("jobprep_resume_meta", JSON.stringify(resumeFile))
       }
-    } catch {}
+    } catch { }
 
     try {
       let effectiveResumeId = preParsedResumeId
@@ -693,10 +693,10 @@ export default function ResumePage() {
   }
 
   return (
-    <main className="mx-auto mt-4 w-full max-w-6xl pb-8">
-      <header className="mb-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
+    <main className="mx-auto mt-2 w-full max-w-6xl pb-8 sm:mt-4 xl:max-w-7xl 2xl:max-w-screen-2xl">
+      <header className="mb-6 sm:mb-7">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Step 1:{" "}
             <span className="bg-linear-to-r from-violet-400 to-cyan-300 bg-clip-text text-transparent">
               Job Description &amp; Resume
@@ -707,11 +707,10 @@ export default function ResumePage() {
             type="button"
             onClick={handleClear}
             disabled={!hasAnythingToClear || isAnalyzing || isClearing}
-            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-              hasAnythingToClear && !isAnalyzing && !isClearing
+            className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition min-[481px]:w-auto sm:min-h-0 ${hasAnythingToClear && !isAnalyzing && !isClearing
                 ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/20"
                 : "cursor-not-allowed border-white/10 bg-white/[0.04] text-slate-500 opacity-60"
-            }`}
+              }`}
           >
             {isClearing ? (
               <Loader2 className="size-3.5 animate-spin" />
@@ -722,9 +721,6 @@ export default function ResumePage() {
           </button>
         </div>
 
-        <p className="mt-1.5 text-sm text-slate-400">
-          Paste the target job description and upload your resume to unlock Step 2 AI analysis.
-        </p>
       </header>
 
       <input
@@ -736,7 +732,7 @@ export default function ResumePage() {
         aria-label="Choose a resume file"
       />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)] xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]">
         <section className="rounded-2xl border border-white/10 bg-white/[0.045] p-5 shadow-[0_18px_60px_rgba(3,2,20,0.18)] sm:p-7">
           <div className="mb-4 flex items-center justify-between gap-3">
             <label
@@ -745,27 +741,17 @@ export default function ResumePage() {
             >
               Job Description <span className="text-rose-400">*</span>
             </label>
-            {isJobDescriptionValid ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-                <Check className="size-3" />
-                Filled
-              </span>
-            ) : (
-              <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
-                * Required
-              </span>
-            )}
+
           </div>
           <textarea
             id="job-description"
             value={jobDescription}
             onChange={(event) => handleJobDescriptionChange(event.target.value)}
             placeholder={`Paste target job description here...\n\nExample:\nSenior Frontend Engineer at Stripe\nWe are looking for a Senior Frontend Engineer to build scalable React & TypeScript web applications...`}
-            className={`min-h-[280px] w-full resize-y rounded-xl border bg-[#0c0b20]/70 p-4 text-sm leading-6 text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-violet-400/50 focus:ring-2 focus:ring-violet-500/15 ${
-              jobDescription.length > 0 && !isJobDescriptionValid
+            className={`min-h-[280px] w-full resize-y rounded-xl border bg-[#0c0b20]/70 p-4 text-sm leading-6 text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-violet-400/50 focus:ring-2 focus:ring-violet-500/15 ${jobDescription.length > 0 && !isJobDescriptionValid
                 ? "border-amber-400/40"
                 : "border-white/10"
-            }`}
+              }`}
           />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs text-slate-500">
@@ -805,9 +791,7 @@ export default function ResumePage() {
                 </span>
               )}
             </div>
-            <p className="mb-4 text-xs leading-5 text-slate-400">
-              PDF, DOCX, or TXT · Max 5MB · Upload the resume you want to analyze.
-            </p>
+         
 
             <button
               type="button"
@@ -818,13 +802,12 @@ export default function ResumePage() {
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              className={`flex min-h-[190px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-5 text-center transition ${
-                isDragging
+              className={`mt-7 flex min-h-[190px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-5 text-center transition ${isDragging
                   ? "border-violet-400/70 bg-violet-500/10"
                   : resumeFile
                     ? "border-emerald-400/35 bg-emerald-400/[0.045]"
                     : "border-white/15 bg-white/[0.015] hover:border-violet-400/45 hover:bg-violet-500/[0.04]"
-              }`}
+                }`}
               aria-label={
                 resumeFile
                   ? "Choose a different resume file"
@@ -847,8 +830,8 @@ export default function ResumePage() {
                     {isPreParsing
                       ? "Parsing resume in background..."
                       : parsedResume
-                      ? `${formatFileSize(resumeFile.size)} · Parsed & ready for analysis`
-                      : `${formatFileSize(resumeFile.size)} · Ready for analysis`}
+                        ? `${formatFileSize(resumeFile.size)} · Parsed & ready for analysis`
+                        : `${formatFileSize(resumeFile.size)} · Ready for analysis`}
                   </span>
                   <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
                     <RotateCcw className="size-3" />
@@ -861,7 +844,7 @@ export default function ResumePage() {
                     <Upload className="size-6" />
                   </span>
                   <span className="text-sm font-semibold text-white">
-                    Drop your resume here
+                    Drop your resume here min 5MB
                   </span>
                   <span className="mt-1 text-xs text-slate-400">
                     or click to browse files
@@ -911,20 +894,20 @@ export default function ResumePage() {
 
           {isAiLimitReached && (
             <div
-              className="flex items-center justify-between gap-3 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3 text-xs text-rose-200"
+              className="flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3 text-xs text-rose-200 sm:flex-row sm:items-center"
               role="alert"
             >
               <span>
                 {subInfo?.isExpired
                   ? "Your subscription has expired. Upgrade your plan to run AI Analyses."
                   : isAiDisabled
-                  ? "AI Analysis is disabled on your current plan. Upgrade your plan to unlock it."
-                  : `You have reached your ${currentPlanName} limit (${aiUsage?.limit ?? 0} AI Analyses). Upgrade to continue.`}
+                    ? "AI Analysis is disabled on your current plan. Upgrade your plan to unlock it."
+                    : `You have reached your ${currentPlanName} limit (${aiUsage?.limit ?? 0} AI Analyses). Upgrade to continue.`}
               </span>
               <button
                 type="button"
                 onClick={() => openUpgradeModal("Your AI Analysis limit has been reached. Upgrade your plan to continue.")}
-                className="shrink-0 rounded-lg bg-linear-to-r from-violet-600 to-pink-500 px-3 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+                className="min-h-[44px] w-full shrink-0 rounded-lg bg-linear-to-r from-violet-600 to-pink-500 px-3 py-1.5 text-center text-[11px] font-bold text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
               >
                 Upgrade Plan →
               </button>
@@ -945,11 +928,10 @@ export default function ResumePage() {
             type="button"
             disabled={!canContinue}
             onClick={continueToAnalysis}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-5 py-3 text-sm font-semibold transition ${
-              canContinue
+            className={`flex mt-2 min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold transition sm:px-5 sm:text-sm ${canContinue
                 ? "border-white/20 bg-linear-to-r from-violet-600 to-cyan-500 text-white shadow-[0_8px_24px_rgba(124,58,237,0.28)] hover:brightness-110"
                 : "cursor-not-allowed border-white/10 bg-white/[0.07] text-slate-500"
-            }`}
+              }`}
           >
             {isPreParsing ? (
               <>

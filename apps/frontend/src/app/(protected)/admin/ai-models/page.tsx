@@ -7,6 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { FilterDropdown } from "@/components/common";
 
 interface AiFeatureConfig {
   id: string;
@@ -149,15 +150,7 @@ export default function AiModelsPage() {
 
   return (
     <div
-      style={{
-        padding: "24px 32px",
-        minHeight: "100%",
-        background: "#090919",
-        color: "#f8fafc",
-        display: "flex",
-        flexDirection: "column",
-        gap: 22,
-      }}
+      className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-[22px] bg-[#090919] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl"
     >
       {/* TOP MODULE HEADER */}
       <div>
@@ -189,57 +182,16 @@ export default function AiModelsPage() {
         }}
       >
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 20 }}>🤖</span>
-            <h2
-              style={{
-                margin: 0,
-                fontSize: 20,
-                fontWeight: 800,
-                color: "#ffffff",
-                letterSpacing: "-0.01em",
-              }}
-            >
-              AI Tokens &amp; Models Router
-            </h2>
-          </div>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Configure and route primary AI models across core application features in real-time.
-          </p>
+          
+          
         </div>
 
-        {/* Register New AI Model Button */}
-        <button
-          onClick={() => setIsRegisterModalOpen(true)}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            background: "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)",
-            border: "none",
-            color: "#ffffff",
-            fontSize: 13,
-            fontWeight: 700,
-            padding: "8px 22px",
-            borderRadius: 9999,
-            cursor: "pointer",
-            boxShadow: "0 4px 18px rgba(236, 72, 153, 0.35)",
-            transition: "all 0.2s ease",
-          }}
-        >
-          <span>+</span>
-          <span>Register New AI Model</span>
-        </button>
+       
       </div>
 
       {/* 2x2 GRID OF FEATURE ROUTER CARDS */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))",
-          gap: 20,
-          marginTop: 8,
-        }}
+        className="mt-2 grid grid-cols-1 gap-5 lg:grid-cols-2"
       >
         {features.map((feature) => {
           const currentModels = providersCatalog[feature.provider] || [feature.model];
@@ -247,27 +199,12 @@ export default function AiModelsPage() {
           return (
             <div
               key={feature.id}
-              style={{
-                background: "rgba(16, 16, 38, 0.85)",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                borderRadius: 14,
-                padding: "24px 26px",
-                boxShadow: "0 4px 24px rgba(0, 0, 0, 0.25)",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                gap: 18,
-              }}
+              className="flex min-w-0 flex-col justify-between gap-[18px] rounded-[14px] border border-white/[0.08] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_24px_rgba(0,0,0,0.25)] sm:px-[26px] sm:py-6"
             >
               {/* Card Header */}
               <div>
                 <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: 14,
-                  }}
+                  className="mb-3.5 flex flex-wrap items-center justify-between gap-2"
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <div
@@ -344,15 +281,7 @@ export default function AiModelsPage() {
 
               {/* Selector Controls Box */}
               <div
-                style={{
-                  background: "rgba(8, 8, 24, 0.7)",
-                  border: "1px solid rgba(255, 255, 255, 0.05)",
-                  borderRadius: 10,
-                  padding: "14px 16px",
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 16,
-                }}
+                className="grid grid-cols-1 gap-4 rounded-[10px] border border-white/[0.05] bg-[rgba(8,8,24,0.7)] p-3.5 sm:grid-cols-2 sm:px-4"
               >
                 {/* Provider Select */}
                 <div>
@@ -373,11 +302,13 @@ export default function AiModelsPage() {
                     <span>💻</span>
                     <span>PROVIDER:</span>
                   </label>
-                  <select
+                  <FilterDropdown
+                    fullWidth
+                    aria-label={`${feature.name} provider`}
                     value={feature.provider}
-                    onChange={(e) => handleProviderChange(feature.id, e.target.value)}
-                    style={{
-                      width: "100%",
+                    onChange={(val) => handleProviderChange(feature.id, val)}
+                    options={Object.keys(providersCatalog)}
+                    triggerStyle={{
                       background: "#0f0f2b",
                       border: "1px solid rgba(255, 255, 255, 0.12)",
                       borderRadius: 8,
@@ -385,16 +316,8 @@ export default function AiModelsPage() {
                       padding: "8px 12px",
                       fontSize: 13,
                       fontWeight: 600,
-                      outline: "none",
-                      cursor: "pointer",
                     }}
-                  >
-                    {Object.keys(providersCatalog).map((prov) => (
-                      <option key={prov} value={prov}>
-                        {prov}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 {/* AI Model Select */}
@@ -416,11 +339,13 @@ export default function AiModelsPage() {
                     <span>🤖</span>
                     <span>AI MODEL:</span>
                   </label>
-                  <select
+                  <FilterDropdown
+                    fullWidth
+                    aria-label={`${feature.name} AI model`}
                     value={feature.model}
-                    onChange={(e) => handleModelChange(feature.id, e.target.value)}
-                    style={{
-                      width: "100%",
+                    onChange={(val) => handleModelChange(feature.id, val)}
+                    options={currentModels}
+                    triggerStyle={{
                       background: "#0f0f2b",
                       border: "1px solid rgba(255, 255, 255, 0.12)",
                       borderRadius: 8,
@@ -428,16 +353,8 @@ export default function AiModelsPage() {
                       padding: "8px 12px",
                       fontSize: 13,
                       fontWeight: 600,
-                      outline: "none",
-                      cursor: "pointer",
                     }}
-                  >
-                    {currentModels.map((mod) => (
-                      <option key={mod} value={mod}>
-                        {mod}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
             </div>
@@ -515,26 +432,29 @@ export default function AiModelsPage() {
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                   Provider:
                 </label>
-                <select
-                  value={newProvider}
-                  onChange={(e) => setNewProvider(e.target.value)}
-                  style={{
-                    width: "100%",
-                    marginTop: 6,
-                    padding: "8px 12px",
-                    background: "#0f0f2b",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                    borderRadius: 8,
-                    color: "white",
-                    fontSize: 13,
-                  }}
-                >
-                  <option value="Groq">Groq (Ultra-Fast Inference)</option>
-                  <option value="Google">Google (Gemini)</option>
-                  <option value="OpenAI">OpenAI</option>
-                  <option value="Anthropic">Anthropic (Claude)</option>
-                  <option value="Mistral">Mistral AI</option>
-                </select>
+                <div style={{ marginTop: 6 }}>
+                  <FilterDropdown
+                    fullWidth
+                    aria-label="New model provider"
+                    value={newProvider}
+                    onChange={setNewProvider}
+                    options={[
+                      { label: "Groq (Ultra-Fast Inference)", value: "Groq" },
+                      { label: "Google (Gemini)", value: "Google" },
+                      { label: "OpenAI", value: "OpenAI" },
+                      { label: "Anthropic (Claude)", value: "Anthropic" },
+                      { label: "Mistral AI", value: "Mistral" },
+                    ]}
+                    triggerStyle={{
+                      padding: "8px 12px",
+                      background: "#0f0f2b",
+                      border: "1px solid rgba(255, 255, 255, 0.15)",
+                      borderRadius: 8,
+                      color: "white",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
               </div>
 
               <div>
@@ -564,27 +484,26 @@ export default function AiModelsPage() {
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                   Assign Directly To Feature (Optional):
                 </label>
-                <select
-                  value={targetFeatureId}
-                  onChange={(e) => setTargetFeatureId(e.target.value)}
-                  style={{
-                    width: "100%",
-                    marginTop: 6,
-                    padding: "8px 12px",
-                    background: "#0f0f2b",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                    borderRadius: 8,
-                    color: "white",
-                    fontSize: 13,
-                  }}
-                >
-                  <option value="">Do not assign now</option>
-                  {features.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
+                <div style={{ marginTop: 6 }}>
+                  <FilterDropdown
+                    fullWidth
+                    aria-label="Assign directly to feature"
+                    value={targetFeatureId}
+                    onChange={setTargetFeatureId}
+                    options={[
+                      { label: "Do not assign now", value: "" },
+                      ...features.map((f) => ({ label: f.name, value: f.id })),
+                    ]}
+                    triggerStyle={{
+                      padding: "8px 12px",
+                      background: "#0f0f2b",
+                      border: "1px solid rgba(255, 255, 255, 0.15)",
+                      borderRadius: 8,
+                      color: "white",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 12 }}>

@@ -97,7 +97,7 @@ export default function AdminPaymentsPage() {
   });
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Screen Header */}
       <div style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: "white" }}>
@@ -110,12 +110,7 @@ export default function AdminPaymentsPage() {
 
       {/* Summary Stat Cards */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 16,
-          marginBottom: 24,
-        }}
+        className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
       >
         <StatCard
           title="Total Collected Revenue"
@@ -155,7 +150,7 @@ export default function AdminPaymentsPage() {
           border: "1px solid rgba(255, 255, 255, 0.08)",
         }}
       >
-        <div style={{ flex: 1, minWidth: 280, maxWidth: 420 }}>
+        <div className="w-full min-w-0 sm:flex-1 sm:max-w-[420px]">
           <SearchInput
             placeholder="Search by transaction ID, candidate name, plan..."
             value={search}
@@ -163,7 +158,7 @@ export default function AdminPaymentsPage() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="flex flex-wrap items-center gap-2">
           <span style={{ fontSize: 12, color: "#94a3b8" }}>Status:</span>
           {["All", "Success", "Failed", "Refunded"].map((s) => (
             <button
@@ -196,14 +191,9 @@ export default function AdminPaymentsPage() {
       {/* Transactions Table */}
       {!loading && (
         <div
-          className="glass-card"
-          style={{
-            background: "rgba(255, 255, 255, 0.02)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
-            borderRadius: 14,
-            overflow: "hidden",
-          }}
+          className="glass-card overflow-hidden rounded-[14px] border border-white/[0.08] bg-white/[0.02]"
         >
+          <div className="overflow-x-auto">
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
             <thead>
               <tr style={{ background: "rgba(255, 255, 255, 0.04)", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
@@ -280,6 +270,7 @@ export default function AdminPaymentsPage() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </div>

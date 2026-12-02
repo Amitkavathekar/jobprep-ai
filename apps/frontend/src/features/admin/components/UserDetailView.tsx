@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { AdminUser } from '../../types';
 import { PlanData } from './PlanModal';
+import { FilterDropdown } from '@/components/common';
 
 interface UserDetailViewProps {
   user: AdminUser;
@@ -289,11 +290,7 @@ export default function UserDetailView({
 
       {/* Two Column Layout: Profile Information & Administrative Actions */}
       <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-          gap: 20,
-        }}
+        className="grid grid-cols-1 gap-5 lg:grid-cols-2"
       >
         {/* Profile Information */}
         <div
@@ -310,37 +307,37 @@ export default function UserDetailView({
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Full Name:</span>
               <span style={{ color: 'white', fontWeight: 600 }}>{user.name}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Email Address:</span>
-              <span style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{user.email}</span>
+              <span style={{ color: '#38bdf8', fontFamily: 'monospace', wordBreak: 'break-all' }}>{user.email}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Phone Number:</span>
               <span style={{ color: 'white' }}>{user.phone || 'N/A'}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Location:</span>
               <span style={{ color: 'white' }}>{user.location || 'N/A'}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Joined Date:</span>
               <span style={{ color: 'white' }}>{user.joined}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
               <span style={{ color: '#94a3b8' }}>Current Subscription:</span>
               <span style={{ color: '#ec4899', fontWeight: 600 }}>{user.plan}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 4 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', paddingTop: 4 }}>
               <span style={{ color: '#94a3b8' }}>Subscription Expiry:</span>
               <span style={{ color: '#fde047', fontFamily: 'monospace' }}>{user.planExpiry || 'N/A'}</span>
             </div>
@@ -367,27 +364,27 @@ export default function UserDetailView({
               <label style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 8 }}>
                 Modify Membership Subscription Tier:
               </label>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <select
-                  value={selectedPlan}
-                  onChange={(e) => setSelectedPlan(e.target.value)}
-                  style={{
-                    flex: 1,
-                    background: 'rgba(255,255,255,0.06)',
-                    border: '1px solid rgba(255,255,255,0.15)',
-                    color: 'white',
-                    padding: '8px 12px',
-                    borderRadius: 6,
-                    fontSize: 13,
-                  }}
-                >
-                  <option value="None">None (Cancel / Inactive)</option>
-                  {planOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <FilterDropdown
+                    fullWidth
+                    aria-label="Modify Membership Subscription Tier"
+                    value={selectedPlan}
+                    onChange={setSelectedPlan}
+                    options={[
+                      { label: 'None (Cancel / Inactive)', value: 'None' },
+                      ...planOptions,
+                    ]}
+                    triggerStyle={{
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.15)',
+                      color: 'white',
+                      padding: '8px 12px',
+                      borderRadius: 6,
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
                 <button
                   disabled={isSubmitting}
                   onClick={handlePlanChange}
@@ -445,7 +442,7 @@ export default function UserDetailView({
               <label style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 8 }}>
                 Issue Payment Refund:
               </label>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
                 <input
                   type="text"
                   placeholder="e.g. ₹499"

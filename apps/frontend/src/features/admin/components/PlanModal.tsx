@@ -588,8 +588,8 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: 20,
       }}
+      className="p-3 sm:p-5"
     >
       <div
         className="glass-card"
@@ -608,14 +608,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
       >
         {/* Modal Header */}
         <div
-          style={{
-            padding: "16px 24px",
-            borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            background: "rgba(255,255,255,0.02)",
-          }}
+          className="flex items-start justify-between gap-3 border-b border-white/10 bg-white/[0.02] p-4 sm:px-6"
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 20 }}>💳</span>
@@ -660,13 +653,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
         <form
           id="plan-config-form"
           onSubmit={handleSubmit}
-          className="grid grid-cols-1 lg:grid-cols-12"
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: 24,
-            gap: 24,
-          }}
+          className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:gap-6 sm:p-6 lg:grid-cols-12"
         >
           {/* Left Column: Tabbed Config */}
           <div className="lg:col-span-7" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -674,15 +661,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
             <div
               role="tablist"
               aria-label="Plan configuration sections"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                gap: 6,
-                padding: 5,
-                borderRadius: 12,
-                background: "rgba(255, 255, 255, 0.04)",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-              }}
+              className="grid grid-cols-1 gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.04] p-[5px] sm:grid-cols-3"
             >
               {tabs.map((tab) => {
                 const isActive = activeTab === tab.id;
@@ -747,7 +726,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
                   />
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label style={labelStyle}>Duration Tag</label>
                     <select
@@ -783,7 +762,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label style={labelStyle}>Price (₹ INR)</label>
                     <input
@@ -833,7 +812,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
             {/* Tab 2: Features */}
             {activeTab === "features" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span style={{ fontSize: 12, color: "#94a3b8" }}>
                     Enable or disable user module features included in this plan
                   </span>
@@ -857,7 +836,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 10 }}>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {FEATURE_DEFINITIONS.map((feat) => {
                     const checked = featurePermissions[feat.key];
                     return (
@@ -1327,14 +1306,7 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
 
         {/* Modal Footer */}
         <div
-          style={{
-            padding: "14px 24px",
-            borderTop: "1px solid rgba(255, 255, 255, 0.1)",
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 12,
-            background: "rgba(255,255,255,0.02)",
-          }}
+          className="flex flex-col-reverse gap-3 border-t border-white/10 bg-white/[0.02] px-4 py-3.5 sm:flex-row sm:justify-end sm:px-6"
         >
           <button
             type="button"

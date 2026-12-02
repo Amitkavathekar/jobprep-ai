@@ -70,10 +70,10 @@ export default function DashboardPage() {
   }, [storedUser])
 
   return (
-    <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 pt-4 text-white">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 pt-2 text-white sm:gap-6 sm:pt-4 2xl:max-w-screen-2xl">
       <DashboardHeader user={user} />
       <DashboardMetrics />
-      <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">
         <ResumeTable />
         <RecentActivity />
       </div>

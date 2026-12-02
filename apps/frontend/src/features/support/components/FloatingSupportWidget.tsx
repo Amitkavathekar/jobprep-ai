@@ -8,6 +8,7 @@ import {
 } from "@/services/supportTickets";
 import { SupportTicket } from "@/types";
 import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
+import { SquareSpin } from "@/components/ui/loader";
 import {
   Tooltip,
   TooltipContent,
@@ -386,20 +387,12 @@ export default function FloatingSupportWidget() {
             </div>
 
             {/* Modal Body */}
-            <div style={{ padding: 22, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="flex flex-col gap-4 overflow-y-auto p-4 sm:p-5.5">
               {activeTab === "raise" ? (
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
                   {/* Candidate Info Grid */}
                   <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: 12,
-                      padding: 12,
-                      borderRadius: 10,
-                      background: "rgba(255, 255, 255, 0.03)",
-                      border: "1px solid rgba(255, 255, 255, 0.06)",
-                    }}
+                    className="grid grid-cols-1 gap-3 rounded-[10px] border border-white/[0.06] bg-white/[0.03] p-3 sm:grid-cols-2"
                   >
                     <div>
                       <label style={{ display: "block", fontSize: 11, color: "#94a3b8", fontWeight: 600, marginBottom: 4 }}>
@@ -446,7 +439,7 @@ export default function FloatingSupportWidget() {
                   </div>
 
                   {/* Category & Priority */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#cbd5e1", marginBottom: 6 }}>
                         Query Category *
@@ -555,7 +548,7 @@ export default function FloatingSupportWidget() {
                   </div>
 
                   {/* Submit Button */}
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 4 }}>
+                  <div className="mt-1 flex flex-col-reverse justify-end gap-2.5 sm:flex-row">
                     <button
                       type="button"
                       onClick={closeSupport}
@@ -595,9 +588,7 @@ export default function FloatingSupportWidget() {
                 /* History Tab */
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   {loadingHistory ? (
-                    <div style={{ padding: 30, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-                      Loading your submitted queries...
-                    </div>
+                    <SquareSpin size="md" text="Loading your submitted queries..." minHeight={120} />
                   ) : myTickets.length === 0 ? (
                     <div
                       style={{

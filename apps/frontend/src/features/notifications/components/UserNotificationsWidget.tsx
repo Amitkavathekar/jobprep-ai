@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner";
 import { Bell, Check, CheckCheck, Copy, Sparkles, Tag, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
+import { SquareSpin } from "@/components/ui/loader";
 import {
   Tooltip,
   TooltipContent,
@@ -369,9 +370,7 @@ export default function UserNotificationsWidget() {
         }
       >
         {loading ? (
-          <div className="py-10 text-center text-sm text-slate-400">
-            Loading notifications...
-          </div>
+          <SquareSpin size="md" text="Loading notifications..." minHeight={140} />
         ) : notifications.length === 0 ? (
           <div className="py-10 text-center">
             <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-400">

@@ -143,7 +143,7 @@ function getInitials(name: string) {
 
 export default function ProfilePage() {
   useEffect(() => {
-    fetchCurrentUserApi().catch(() => {})
+    fetchCurrentUserApi().catch(() => { })
   }, [])
 
   const storedUserJson = useSyncExternalStore(
@@ -283,12 +283,10 @@ function ProfileSettings({
   ]
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 pb-10">
+    <main className="mx-auto w-full max-w-6xl space-y-6 pb-10 xl:max-w-7xl 2xl:max-w-screen-2xl">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">
-          Candidate account
-        </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
+
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
           Profile <span className="text-violet-300">Settings</span>
         </h1>
         <p className="mt-2 text-sm text-slate-400">
@@ -308,11 +306,10 @@ function ProfileSettings({
               type="button"
               aria-current={activeTab === id ? "page" : undefined}
               onClick={() => setActiveTab(id)}
-              className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
-                activeTab === id
+              className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${activeTab === id
                   ? "bg-violet-500/15 font-semibold text-violet-200"
                   : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
-              }`}
+                }`}
             >
               <Icon aria-hidden="true" className="size-4" />
               {label}
@@ -744,7 +741,7 @@ function ProfileSettings({
                   <button
                     type="button"
                     onClick={saveProfile}
-                    className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 min-[481px]:w-auto sm:min-h-0"
                   >
                     <Save aria-hidden="true" className="size-4" />
                     Save profile changes

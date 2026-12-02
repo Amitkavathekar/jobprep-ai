@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Menu, X } from "lucide-react";
 import { toast } from "sonner";
 import AdminSidebar from "@/components/admin-sidebar";
 import { ConfirmModal } from "@/components/common";
@@ -11,6 +12,7 @@ export default function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const [isOpen, setIsOpen] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
@@ -38,11 +40,13 @@ export default function AdminLayout({
       "admin-activity-log": "/admin/activity-log",
     };
     const route = routeMap[screen] || "/admin/dashboard";
+    setMobileMenuOpen(false);
     router.push(route);
   };
 
   const handleLogout = () => {
     setIsLogoutConfirmOpen(false);
+    setMobileMenuOpen(false);
     try {
       localStorage.clear();
       sessionStorage.clear();
@@ -55,16 +59,68 @@ export default function AdminLayout({
   };
 
   return (
-    <div style={{ display: "flex", height: "100vh", width: "100%", overflow: "hidden" }}>
-      <AdminSidebar
-        active={getActiveScreen()}
-        onNavigate={handleNavigate}
-        onLogout={() => setIsLogoutConfirmOpen(true)}
-        isOpen={isOpen}
-        onToggle={() => setIsOpen(!isOpen)}
-      />
-      <div style={{ flex: 1, height: "100vh", overflowY: "auto" }}>
-        {children}
+    <div className="flex h-screen w-full overflow-hidden bg-[#0a0a1a]">
+      {/* Desktop Sidebar (lg and above) */}
+      <div className="hidden lg:flex">
+        <AdminSidebar
+          active={getActiveScreen()}
+          onNavigate={handleNavigate}
+          onLogout={() => setIsLogoutConfirmOpen(true)}
+          isOpen={isOpen}
+          onToggle={() => setIsOpen(!isOpen)}
+        />
+      </div>
+
+      {/* Mobile / Tablet Slide-over Drawer (below lg) */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Admin navigation menu"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 flex h-full">
+            <AdminSidebar
+              active={getActiveScreen()}
+              onNavigate={handleNavigate}
+              onLogout={() => setIsLogoutConfirmOpen(true)}
+              isOpen={true}
+              onToggle={() => setMobileMenuOpen(false)}
+              isMobileDrawer
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Mobile / Tablet Header with Hamburger */}
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0a1c]/90 px-4 backdrop-blur-xl lg:hidden">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? "Close admin menu" : "Open admin menu"}
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-violet-500 text-[11px] font-extrabold text-white">
+                SA
+              </span>
+              <span className="text-sm font-extrabold text-white">Admin Portal</span>
+            </div>
+          </div>
+        </header>
+
+        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          {children}
+        </main>
       </div>
 
       <ConfirmModal

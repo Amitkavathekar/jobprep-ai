@@ -873,40 +873,44 @@ export default function AIAnalysis({
     parsedResumeRecord || normalizeParsedResume(analysisData, previewSections, "");
 
   return (
-    <div className="fade-in page-container" style={{ height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+    <div className="fade-in mx-auto flex w-full max-w-7xl flex-col lg:h-full lg:overflow-hidden 2xl:max-w-screen-2xl">
       {/* Header */}
-      <div className="stack-on-mobile" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexShrink: 0, gap: 12 }}>
-        <div>
-          <h1 style={{ fontSize: 26, fontWeight: 800, color: "white", margin: 0, letterSpacing: "-0.02em" }}>
+      <div className="mb-5 flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center">
+        <div className="min-w-0">
+          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Step 2: AI <span className="gradient-text">Analysis</span>
           </h1>
-          <p style={{ color: "rgba(148,163,184,0.6)", fontSize: 14, margin: "6px 0 0" }}>
+          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
             Review real-time AI match score, detected keywords, skill gaps, and suggestions tailored to your target job.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <button className="btn-ghost" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("job-resume")}>← Re-upload</button>
-          <button className="btn-primary" style={{ padding: "9px 18px", fontSize: 13 }} onClick={() => handleNavigate("resume-editor")}>Step 3: Apply Suggestions →</button>
+        <div className="flex w-full flex-col gap-2.5 min-[481px]:w-auto min-[481px]:flex-row min-[481px]:flex-wrap min-[481px]:items-center">
+          <button
+            className="btn-ghost min-h-[44px] w-full px-4 py-2 text-[13px] min-[481px]:w-auto sm:min-h-0"
+            onClick={() => handleNavigate("job-resume")}
+          >
+            ← Re-upload
+          </button>
+          <button
+            className="btn-primary min-h-[44px] w-full px-4 py-2 text-[13px] min-[481px]:w-auto sm:min-h-0"
+            onClick={() => handleNavigate("resume-editor")}
+          >
+            Step 3: Apply Suggestions →
+          </button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 20, borderBottom: "1px solid rgba(255,255,255,0.08)", paddingBottom: 12, flexShrink: 0, overflowX: "auto" }}>
+      <div className="mb-5 flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/8 pb-3">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => handleTabChange(t.id)}
+            className="min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-[13px] font-medium transition-all cursor-pointer sm:min-h-0"
             style={{
-              padding: "8px 16px",
-              borderRadius: 8,
               border: activeTab === t.id ? "1px solid rgba(124,58,237,0.5)" : "1px solid transparent",
               background: activeTab === t.id ? "rgba(124,58,237,0.15)" : "transparent",
               color: activeTab === t.id ? "#c4b5fd" : "rgba(148,163,184,0.7)",
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: "pointer",
-              transition: "all 0.2s ease",
-              whiteSpace: "nowrap",
             }}
           >
             {t.label}
@@ -915,13 +919,13 @@ export default function AIAnalysis({
       </div>
 
       {/* Two-column layout: AI Analysis (left) | Resume (right 50%) */}
-      <div className="grid-responsive-2col analysis-grid-layout" style={{ flex: 1, minHeight: 0, overflow: "hidden", height: "calc(100vh - 210px)", maxHeight: "calc(100vh - 210px)", alignItems: "stretch" }}>
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:h-[calc(100vh-210px)] lg:max-h-[calc(100vh-210px)] lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:overflow-hidden">
         {/* LEFT — AI Analysis content */}
-        <div className="custom-scrollbar analysis-col" style={{ overflowY: "auto", paddingRight: 8, height: "calc(100vh - 210px)", maxHeight: "calc(100vh - 210px)" }}>
+        <div className="custom-scrollbar lg:h-[calc(100vh-210px)] lg:max-h-[calc(100vh-210px)] lg:overflow-y-auto lg:pr-2">
           {activeTab === "score" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 16, alignItems: "start" }}>
-                <div className="glass" style={{ padding: "24px", textAlign: "center", height: 250, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", flexShrink: 0 }}>
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+                <div className="glass flex h-[230px] shrink-0 flex-col items-center justify-center p-6 text-center sm:h-[250px]">
                   <ScoreArc value={score} />
                   <div style={{ fontSize: 14, color: "rgba(148,163,184,0.6)", marginTop: 8 }}>Match Probability</div>
                   <div
@@ -1092,27 +1096,24 @@ export default function AIAnalysis({
                     background: isApplied ? "rgba(16, 185, 129, 0.05)" : undefined,
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+                  <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
                     <div style={{ width: 28, height: 28, borderRadius: 7, background: s.impact === "high" ? "rgba(16,185,129,0.2)" : s.impact === "medium" ? "rgba(245,158,11,0.2)" : "rgba(6,182,212,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: s.impact === "high" ? "#10b981" : s.impact === "medium" ? "#f59e0b" : "#06b6d4", fontFamily: "JetBrains Mono", flexShrink: 0 }}>{s.id}</div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", gap: 8, marginBottom: 7 }}>
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-2 flex flex-wrap gap-2">
                         <span className={`tag ${s.impact === "high" ? "tag-green" : s.impact === "medium" ? "tag-amber" : "tag-cyan"}`}>{s.impact} impact</span>
                         <span className="tag tag-purple">{s.category}</span>
                       </div>
                       <div style={{ fontSize: 14, color: "rgba(226,232,240,0.85)", lineHeight: 1.5 }}>{s.text}</div>
                     </div>
                     {isApplied ? (
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                      <div className="flex shrink-0 items-center gap-1.5 max-[480px]:w-full">
                         <button
                           type="button"
-                          className="btn-ghost"
+                          className="btn-ghost min-h-[44px] flex-1 px-3 py-1.5 text-xs font-semibold sm:min-h-0 sm:flex-none"
                           style={{
-                            padding: "7px 12px",
-                            fontSize: 12,
                             background: "rgba(16, 185, 129, 0.15)",
                             color: "#10b981",
                             border: "1px solid rgba(16, 185, 129, 0.4)",
-                            fontWeight: 600,
                             cursor: "default",
                           }}
                         >
@@ -1123,13 +1124,10 @@ export default function AIAnalysis({
                             render={
                               <button
                                 type="button"
-                                className="btn-ghost"
+                                className="btn-ghost min-h-[44px] flex-1 px-3 py-1.5 text-xs font-semibold sm:min-h-0 sm:flex-none"
                                 style={{
-                                  padding: "7px 12px",
-                                  fontSize: 12,
                                   borderColor: "rgba(239, 68, 68, 0.4)",
                                   color: "#fca5a5",
-                                  fontWeight: 600,
                                   cursor: "pointer",
                                 }}
                                 onClick={() => handleUndoSuggestion(s)}
@@ -1146,13 +1144,7 @@ export default function AIAnalysis({
                     ) : (
                       <button
                         type="button"
-                        className="btn-primary"
-                        style={{
-                          padding: "7px 16px",
-                          fontSize: 12,
-                          flexShrink: 0,
-                          fontWeight: 600,
-                        }}
+                        className="btn-primary min-h-[44px] w-full shrink-0 px-4 py-1.5 text-xs font-semibold sm:min-h-0 sm:w-auto"
                         onClick={() => handleApplySuggestion(s)}
                       >
                         Apply
@@ -1185,26 +1177,19 @@ export default function AIAnalysis({
 
         {/* RIGHT — Real Resume preview */}
         <div
-          className="glass resume-preview-card analysis-col"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-            height: "calc(100vh - 210px)",
-            maxHeight: "calc(100vh - 210px)",
-          }}
+          className="glass flex max-h-[80vh] flex-col overflow-hidden lg:h-[calc(100vh-210px)] lg:max-h-[calc(100vh-210px)]"
         >
-          <div style={{ padding: "16px 20px 12px", borderBottom: "1px solid rgba(255,255,255,0.07)", flexShrink: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 20, fontWeight: 800, color: "white", letterSpacing: "-0.01em" }}>Resume Preview</div>
-              <div style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: "rgba(148,163,184,0.5)", marginTop: 2 }}>
+          <div className="flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3 sm:flex-row sm:px-5">
+            <div className="min-w-0 text-center sm:text-left">
+              <div className="text-lg font-extrabold tracking-tight text-white sm:text-xl">Resume Preview</div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400/60">
                 {resumeFileName}
               </div>
             </div>
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <span className="tag tag-purple" style={{ position: "absolute", right: 20, fontSize: 10, cursor: "default" }}>
+                  <span className="tag tag-purple shrink-0 cursor-default px-2.5 py-1 text-[10px]">
                     ✎ Click text to edit
                   </span>
                 }
@@ -1214,7 +1199,7 @@ export default function AIAnalysis({
               </TooltipContent>
             </Tooltip>
           </div>
-          <div className="resume-preview-body custom-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 18px" }}>
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:px-5">
             {activeTab !== "score" && (
               <div style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: "rgba(124,58,237,0.7)", marginBottom: 12, letterSpacing: "0.06em" }}>
                 {activeTab === "keywords" ? "↑ MATCHED KEYWORDS HIGHLIGHTED" : activeTab === "gaps" ? "↑ GAP AREAS MARKED" : "↑ SUGGESTED CHANGES MARKED"}

@@ -187,58 +187,20 @@ export default function ForgotPassword({
   const strength = getPasswordStrength(newPassword);
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        width: "100%",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        position: "relative",
-        overflow: "hidden",
-        padding: "48px 16px",
-      }}
-      className="mesh-bg"
-    >
+    <div className="mesh-bg relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden px-4 py-12">
       {/* Back to landing or login in top-left */}
-      <div style={{ position: "absolute", top: 24, left: 24, display: "flex", gap: 10, zIndex: 10 }}>
+      <div className="z-10 mb-6 flex w-full max-w-[460px] flex-wrap items-center gap-2.5 sm:absolute sm:top-6 sm:left-6 sm:mb-0 sm:w-auto">
         {onBackToLanding && (
           <button
             onClick={onBackToLanding}
-            style={{
-              background: "rgba(255, 255, 255, 0.06)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              color: "white",
-              padding: "8px 16px",
-              borderRadius: 8,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              transition: "all 0.2s ease",
-            }}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white transition-all hover:bg-white/10 cursor-pointer sm:min-h-0"
           >
             ← Back to Home
           </button>
         )}
         <button
           onClick={onBackToLogin}
-          style={{
-            background: "rgba(255, 255, 255, 0.06)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
-            color: "#a78bfa",
-            padding: "8px 16px",
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            transition: "all 0.2s ease",
-          }}
+          className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-[#a78bfa] transition-all hover:bg-white/10 cursor-pointer sm:min-h-0"
         >
           Sign In
         </button>
@@ -270,13 +232,10 @@ export default function ForgotPassword({
         }}
       />
 
-      <div className="fade-in" style={{ width: "100%", maxWidth: 460, padding: "0 20px" }}>
+      <div className="fade-in w-full max-w-[460px] px-0 sm:px-5">
         {/* Logo */}
-        <div style={{ textAlign: "center", marginBottom: 28 }}>
-          <div
-            className="gradient-text"
-            style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.02em" }}
-          >
+        <div className="mb-6 text-center sm:mb-7">
+          <div className="gradient-text text-2xl font-extrabold tracking-tight sm:text-[28px]">
             JobPrep AI
           </div>
           <div
@@ -290,7 +249,7 @@ export default function ForgotPassword({
         </div>
 
         {/* Card */}
-        <div className="glass" style={{ padding: "32px 28px" }}>
+        <div className="glass p-5 sm:px-7 sm:py-8">
           {/* STEP 1: Enter Email */}
           {step === "request" && (
             <div>
@@ -497,11 +456,7 @@ export default function ForgotPassword({
                     Enter 6-Digit Verification Code
                   </label>
                   <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "center",
-                      gap: 8,
-                    }}
+                    className="flex justify-center gap-1.5 sm:gap-2"
                     onPaste={handlePasteOtp}
                   >
                     {otp.map((digit, index) => (
@@ -514,22 +469,14 @@ export default function ForgotPassword({
                         value={digit}
                         onChange={(e) => handleOtpChange(index, e.target.value)}
                         onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                        className="h-11 w-10 rounded-lg text-center text-base font-bold text-white outline-none transition-all sm:h-12 sm:w-11 sm:text-lg"
                         style={{
-                          width: 44,
-                          height: 48,
-                          textAlign: "center",
-                          fontSize: 18,
-                          fontWeight: 700,
-                          borderRadius: 8,
                           border: digit
                             ? "1px solid rgba(124, 58, 237, 0.7)"
                             : "1px solid rgba(255, 255, 255, 0.12)",
                           background: digit
                             ? "rgba(124, 58, 237, 0.15)"
                             : "rgba(255, 255, 255, 0.05)",
-                          color: "#fff",
-                          outline: "none",
-                          transition: "all 0.2s",
                         }}
                       />
                     ))}

@@ -6,7 +6,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Calendar,
   ClipboardList,
   Download,
   Eye,
@@ -15,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import api from "@/lib/axios";
+import { SquareSpin } from "@/components/ui/loader";
 import {
   Tooltip,
   TooltipContent,
@@ -26,6 +26,7 @@ import {
   UserSubscriptionInfo,
 } from "@/services/subscriptionService";
 import {
+  DatePicker,
   StatCard,
   SearchInput,
   EmptyState,
@@ -162,6 +163,7 @@ export default function ReportsPage() {
   const [analysisHistory, setAnalysisHistory] = useState<AnalysisItem[]>([]);
   const [interviewHistory, setInterviewHistory] = useState<InterviewItem[]>([]);
   const [summaryStats, setSummaryStats] = useState(initialSummaryStats);
+  const [loading, setLoading] = useState(true);
 
   // Search, date filter, and score up/down sorting state
   const [searchQuery, setSearchQuery] = useState("");
@@ -201,6 +203,7 @@ export default function ReportsPage() {
   // Sync data dynamically with backend if user has real records
   useEffect(() => {
     async function fetchUserReports() {
+      setLoading(true);
       try {
         // Fetch stats
         const statsRes = await api.get("/reports/stats").catch(() => null);
@@ -328,6 +331,8 @@ export default function ReportsPage() {
       } catch {
         setAnalysisHistory([]);
         setInterviewHistory([]);
+      } finally {
+        setLoading(false);
       }
     }
 
@@ -426,27 +431,25 @@ export default function ReportsPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl pb-8 pt-2 text-white">
+    <main className="mx-auto w-full max-w-7xl pb-8 pt-2 text-white 2xl:max-w-screen-2xl">
       <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-[26px] font-extrabold tracking-tight">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
             Reports & <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">History</span>
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400/70">
-            Complete history of analyses, interviews, and candidate progress.
-          </p>
+         
         </div>
         <button
           type="button"
           onClick={exportSummary}
-          className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 min-[481px]:w-auto sm:min-h-0"
         >
           <Download size={15} aria-hidden="true" />
           Export Report Summary
         </button>
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {summaryStats.map((stat) => (
           <StatCard
             key={stat.label}
@@ -485,9 +488,9 @@ export default function ReportsPage() {
       </div>
 
       {/* Top Filter Bar - All Controls Aligned to the Right Side (Search placeholder to the left of Date) */}
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3.5 shadow-sm">
+      <div className="mb-4 flex flex-col items-stretch gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3.5 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
         {/* Search input with placeholder (left side of date) */}
-        <div className="min-w-[200px] sm:w-64">
+        <div className="w-full sm:w-64">
           <SearchInput
             value={searchQuery}
             onChange={setSearchQuery}
@@ -500,14 +503,15 @@ export default function ReportsPage() {
         </div>
 
         {/* Date Filter (according to date) */}
-        <div className="flex items-center gap-1.5">
-          <div className="relative">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="date"
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
+          <div className="flex-1 sm:flex-none">
+            <DatePicker
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="rounded-xl border border-white/10 bg-[#0d0c24] py-2 pl-9 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none focus:ring-1 focus:ring-violet-400/40 [color-scheme:dark]"
+              onChange={setDateFilter}
+              placeholder="Filter by date"
+              allowClear
+              aria-label="Filter by date"
+              className="w-full rounded-xl border border-white/10 bg-[#0d0c24] px-3 py-2 text-xs text-slate-200 hover:border-white/20 hover:text-white focus:border-violet-400/50 focus:ring-1 focus:ring-violet-400/40 sm:w-auto"
             />
           </div>
           {dateFilter && (
@@ -608,7 +612,11 @@ export default function ReportsPage() {
                 </button>
                 <div style={tableHeaderStyle}>VIEW</div>
               </div>
-              {filteredAnalysis.length === 0 ? (
+              {loading ? (
+                <div className="p-10">
+                  <SquareSpin size="md" text="Loading ATS analysis history..." minHeight={180} />
+                </div>
+              ) : filteredAnalysis.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-12 text-center">
                   <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border border-violet-400/20 bg-violet-500/10 text-violet-300">
                     <FileText className="size-6" />
@@ -697,7 +705,11 @@ export default function ReportsPage() {
                   );
                 })}
               </div>
-              {filteredInterviews.length === 0 ? (
+              {loading ? (
+                <div className="p-10">
+                  <SquareSpin size="md" text="Loading interview history..." minHeight={180} />
+                </div>
+              ) : filteredInterviews.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-12 text-center">
                   <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-500/10 text-cyan-300">
                     <ClipboardList className="size-6" />
@@ -802,7 +814,7 @@ export default function ReportsPage() {
               </Tooltip>
             </div>
 
-            <div className="mb-5 grid grid-cols-2 gap-3">
+            <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <ScoreCard label="Overall JD Match" score={selectedAnalysis.score} color={getScoreColor(selectedAnalysis.score)} />
               <ScoreCard label="ATS Parse Score" score={selectedAnalysis.ats} color={selectedAnalysis.ats >= 80 ? "#34d399" : "#22d3ee"} />
             </div>

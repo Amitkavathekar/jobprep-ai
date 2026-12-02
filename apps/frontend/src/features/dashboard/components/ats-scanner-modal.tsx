@@ -260,7 +260,7 @@ export function AtsScannerModal({
             </Tooltip>
           </header>
 
-          <div className="mb-5 grid gap-3 sm:grid-cols-2">
+          <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-4 text-center">
               <div className="mb-1.5 text-xs text-slate-400">Resume File</div>
               <div className="flex min-w-0 items-center justify-center gap-1.5 text-sm font-semibold text-cyan-400">
@@ -339,19 +339,19 @@ export function AtsScannerModal({
               aria-label="ATS analysis results"
               className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5"
             >
-              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+              <div className="flex flex-col items-start justify-between gap-3 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                     Overall ATS Match Score
                   </p>
-                  <p className="mt-1 text-4xl font-extrabold leading-none text-emerald-400">
+                  <p className="mt-1 text-3xl font-extrabold leading-none text-emerald-400 sm:text-4xl">
                     {analysis.score}
                     <span className="ml-1 text-sm font-medium text-slate-500">
                       / 100
                     </span>
                   </p>
                 </div>
-                <div className="max-w-[45%] text-right">
+                <div className="text-left sm:max-w-[45%] sm:text-right">
                   <p className="text-xs text-slate-400">Analyzed for</p>
                   <p className="mt-1 text-sm font-semibold text-cyan-400">
                     {analysis.targetJobRole}

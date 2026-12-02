@@ -57,6 +57,7 @@ interface AdminSidebarProps {
   onLogout: () => void;
   isOpen: boolean;
   onToggle: () => void;
+  isMobileDrawer?: boolean;
 }
 
 export default function AdminSidebar({
@@ -65,6 +66,7 @@ export default function AdminSidebar({
   onLogout,
   isOpen,
   onToggle,
+  isMobileDrawer = false,
 }: AdminSidebarProps) {
   const width = isOpen ? 238 : 64;
 
@@ -153,7 +155,7 @@ export default function AdminSidebar({
               }
             />
             <TooltipContent side="right" sideOffset={8}>
-              Super Admin Portal
+             Admin Portal
             </TooltipContent>
           </Tooltip>
         )}
@@ -162,11 +164,12 @@ export default function AdminSidebar({
             render={
               <button
                 type="button"
-                aria-label={isOpen ? "Collapse admin sidebar" : "Expand admin sidebar"}
+                aria-label={isMobileDrawer ? "Close admin menu" : isOpen ? "Collapse admin sidebar" : "Expand admin sidebar"}
                 onClick={onToggle}
+                className={isMobileDrawer ? "min-h-[44px] min-w-[44px]" : ""}
                 style={{
-                  width: 24,
-                  height: 24,
+                  width: isMobileDrawer ? 36 : 24,
+                  height: isMobileDrawer ? 36 : 24,
                   borderRadius: 6,
                   border: "1px solid rgba(255,255,255,0.12)",
                   background: "rgba(255,255,255,0.06)",
@@ -175,12 +178,12 @@ export default function AdminSidebar({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  fontSize: 12,
+                  fontSize: isMobileDrawer ? 14 : 12,
                   flexShrink: 0,
                   transition: "all 0.2s",
                 }}
               >
-                {isOpen ? "‹" : "›"}
+                {isMobileDrawer ? "✕" : isOpen ? "‹" : "›"}
               </button>
             }
           />
@@ -271,8 +274,7 @@ export default function AdminSidebar({
       {/* System Version String at Sidebar Bottom */}
       {isOpen ? (
         <div style={{ padding: "10px 12px", fontSize: 10, color: "#94a3b8", fontFamily: "JetBrains Mono", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span>v2.4.0</span>
-          <span style={{ color: "#34d399", fontWeight: 700 }}>● LIVE</span>
+          
         </div>
       ) : (
         <Tooltip>

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import AdminMembershipScreen from "@/components/admin/AdminMembershipScreen";
 import PlanModal, { PlanData } from "@/components/admin/PlanModal";
 import { ConfirmModal } from "@/components/common";
+import { SquareSpin } from "@/components/ui/loader";
 import { Coupon } from "@/types";
 import { fetchCouponsApi } from "@/services/couponService";
 import { fetchAdminUsersApi } from "@/services/adminUserService";
@@ -138,10 +139,11 @@ export default function AdminPlansPage() {
   };
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc", position: "relative" }}>
+    <div className="relative mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {isLoading && (
-        <div style={{ color: "#94a3b8", fontSize: 12, marginBottom: 12 }}>
-          Loading plans...
+        <div className="mb-3 flex items-center gap-2.5 text-xs text-slate-400">
+          <SquareSpin size="sm" />
+          <span>Loading plans...</span>
         </div>
       )}
 

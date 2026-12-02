@@ -84,7 +84,7 @@ export default function AdminRolesPermissionsPage() {
   };
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Screen Header */}
       <div style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: "white" }}>
@@ -103,7 +103,7 @@ export default function AdminRolesPermissionsPage() {
       )}
 
       {!loading && (
-        <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 24 }}>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
           {/* Roles Navigation Sidebar */}
           <div
             className="glass-card"
@@ -204,15 +204,10 @@ export default function AdminRolesPermissionsPage() {
                   return (
                     <label
                       key={perm.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-4 py-3 cursor-pointer"
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "12px 16px",
-                        borderRadius: 10,
                         background: isChecked ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.01)",
                         border: isChecked ? "1px solid rgba(255,255,255,0.12)" : "1px solid rgba(255,255,255,0.04)",
-                        cursor: "pointer",
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

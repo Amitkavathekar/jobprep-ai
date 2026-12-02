@@ -20,6 +20,8 @@ import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
 import EmptyState from "./EmptyState";
 import KpiDrilldownModal, { KpiModalType } from "./KpiDrilldownModal";
+import { SquareSpin } from "@/components/ui/loader";
+import { DatePicker } from "@/components/common";
 
 export interface AdminPanelProps {
   onLogout?: () => void;
@@ -308,19 +310,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   let currentDonutOffset = 0;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px", minHeight: "100%", background: "#090919", color: "#f8fafc" }}>
+    <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-5 bg-[#090919] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Selected Candidate User Detail View Modal */}
       {selectedUserDetail && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(10, 10, 26, 0.9)",
-            backdropFilter: "blur(8px)",
-            zIndex: 10000,
-            overflowY: "auto",
-            padding: 24,
-          }}
+          className="fixed inset-0 z-[10000] overflow-y-auto bg-[rgba(10,10,26,0.9)] p-4 backdrop-blur-md sm:p-6"
         >
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
@@ -391,16 +385,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       )}
 
       {/* TOP HEADER & TIMEFRAME SELECTOR BAR */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 16,
-        }}
-      >
-        <div>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0">
           <h1
             style={{
               margin: 0,
@@ -413,128 +399,110 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             JobPrepAI Admin Module
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Real-time subscription &amp; candidate activity metrics
+            Real-time subscription &amp; candidate activity data
           </p>
         </div>
 
-        {/* TIMEFRAME Filter Capsule */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            background: "rgba(255, 255, 255, 0.04)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
-            borderRadius: 10,
-            padding: "4px 6px",
-            gap: 4,
-          }}
-        >
+        {/* TIMEFRAME Filter Capsule (Right-aligned, single row on sm+) */}
+        <div className="flex flex-col items-end gap-2 xl:shrink-0">
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "0 8px 0 4px",
-              fontFamily: "JetBrains Mono, monospace",
-              fontSize: 11,
-              fontWeight: 700,
-              color: "#94a3b8",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
-            }}
+            className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap"
           >
-            <span>📅</span>
-            <span>TIMEFRAME:</span>
+            <div
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]"
+            >
+              <span>📅</span>
+              <span>TIMEFRAME:</span>
+            </div>
+
+            {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
+              const isActive = dashboardDateFilter === filter;
+              return (
+                <button
+                  key={filter}
+                  onClick={() => {
+                    setDashboardDateFilter(filter);
+                    setDashboardTablePage(1);
+                    setCardTableFilter("all");
+                  }}
+                  className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
+                  style={{
+                    fontWeight: isActive ? 700 : 500,
+                    border: "none",
+                    background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
+                    color: isActive ? "#ffffff" : "#cbd5e1",
+                    boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  {filter}
+                </button>
+              );
+            })}
           </div>
 
-          {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
-            const isActive = dashboardDateFilter === filter;
-            return (
-              <button
-                key={filter}
-                onClick={() => {
-                  setDashboardDateFilter(filter);
+          {/* Optional Custom Date Inputs when Custom is selected */}
+          {dashboardDateFilter === "Custom" && (
+            <div
+              className="ml-auto flex w-full flex-wrap items-center justify-end gap-3 self-end rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 sm:w-fit"
+            >
+              <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
+              <DatePicker
+                value={customStartDate}
+                onChange={(val) => {
+                  setCustomStartDate(val);
                   setDashboardTablePage(1);
-                  setCardTableFilter("all");
                 }}
+                aria-label="Custom start date"
                 style={{
-                  padding: "5px 12px",
+                  padding: "4px 10px",
                   fontSize: 12,
-                  fontWeight: isActive ? 700 : 500,
-                  borderRadius: 8,
-                  border: "none",
-                  background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
-                  color: isActive ? "#ffffff" : "#cbd5e1",
-                  boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
                 }}
-              >
-                {filter}
-              </button>
-            );
-          })}
+              />
+              <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
+              <DatePicker
+                value={customEndDate}
+                onChange={(val) => {
+                  setCustomEndDate(val);
+                  setDashboardTablePage(1);
+                }}
+                align="end"
+                aria-label="Custom end date"
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 12,
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Optional Custom Date Inputs when Custom is selected */}
-      {dashboardDateFilter === "Custom" && (
+      {isLoading ? (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 12,
-            padding: "6px 12px",
-            background: "rgba(255,255,255,0.03)",
-            borderRadius: 8,
+            background: "rgba(16, 16, 38, 0.6)",
+            border: "1px solid rgba(255, 255, 255, 0.07)",
+            borderRadius: 14,
+            padding: 32,
           }}
         >
-          <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
-          <input
-            type="date"
-            value={customStartDate}
-            onChange={(e) => {
-              setCustomStartDate(e.target.value);
-              setDashboardTablePage(1);
-            }}
-            style={{
-              padding: "4px 10px",
-              fontSize: 12,
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 6,
-              color: "white",
-            }}
-          />
-          <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
-          <input
-            type="date"
-            value={customEndDate}
-            onChange={(e) => {
-              setCustomEndDate(e.target.value);
-              setDashboardTablePage(1);
-            }}
-            style={{
-              padding: "4px 10px",
-              fontSize: 12,
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 6,
-              color: "white",
-            }}
-          />
+          <SquareSpin size="lg" text="Loading admin dashboard data..." minHeight={260} />
         </div>
-      )}
-
-      {/* FOUR KPI STAT CARDS */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: 16,
-        }}
-      >
+      ) : (
+        <>
+          {/* FOUR KPI STAT CARDS */}
+          <div
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4"
+          >
         {/* Card 1: TOTAL USERS */}
         <div
           role="button"
@@ -599,9 +567,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(0, 229, 163, 0.1)",
-                border: "1px solid rgba(0, 229, 163, 0.35)",
-                color: "#00e5a3",
-                padding: "3px 10px",
+                // border: "1px solid rgba(0, 229, 163, 0.35)",
+                // color: "#00e5a3",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -609,8 +577,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>👤</span>
-              <span>VIEW LIST</span>
+              {/* <span>👤</span>
+              <span>VIEW LIST</span> */}
             </button>
           </div>
           <div
@@ -693,9 +661,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(0, 194, 255, 0.1)",
-                border: "1px solid rgba(0, 194, 255, 0.35)",
-                color: "#00c2ff",
-                padding: "3px 10px",
+                // border: "1px solid rgba(0, 194, 255, 0.35)",
+                // color: "#00c2ff",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -703,8 +671,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>⚡</span>
-              <span>VIEW ACTIVE</span>
+              {/* <span>⚡</span>
+              <span>VIEW ACTIVE</span> */}
             </button>
           </div>
           <div
@@ -787,9 +755,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(255, 42, 122, 0.1)",
-                border: "1px solid rgba(255, 42, 122, 0.35)",
-                color: "#fbbf24",
-                padding: "3px 10px",
+                // border: "1px solid rgba(255, 42, 122, 0.35)",
+                // color: "#fbbf24",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -797,8 +765,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>⚠️</span>
-              <span>VIEW LIST</span>
+              {/* <span>⚠️</span>
+              <span>VIEW LIST</span> */}
             </button>
           </div>
           <div
@@ -881,9 +849,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(255, 138, 0, 0.1)",
-                border: "1px solid rgba(255, 138, 0, 0.35)",
-                color: "#ff8a00",
-                padding: "3px 10px",
+                // border: "1px solid rgba(255, 138, 0, 0.35)",
+                // color: "#ff8a00",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -891,8 +859,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>👁</span>
-              <span>VIEW LOGS</span>
+              {/* <span>👁</span>
+              <span>VIEW LOGS</span> */}
             </button>
           </div>
           <div
@@ -914,28 +882,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
       {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1.25fr 1fr",
-          gap: 16,
-          marginTop: 4,
-        }}
+        className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]"
       >
         {/* Left Chart: Revenue Growth (₹) */}
         <div
-          style={{
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "20px 24px",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-          }}
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-6 sm:py-5"
         >
           {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-2">
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span>📈</span>
@@ -962,14 +916,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
           {/* Bar Chart Area */}
           <div
-            style={{
-              height: 220,
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "space-between",
-              padding: "0 14px",
-              gap: 12,
-            }}
+            className="flex h-[220px] items-end justify-between gap-1.5 overflow-x-auto px-1 sm:gap-3 sm:px-3.5"
           >
             {revenueChartData.map((bar, idx) => (
               <div
@@ -1124,13 +1071,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
           {/* Donut Legend (2x2 Grid) */}
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "8px 24px",
-              marginTop: 10,
-              fontSize: 12,
-            }}
+            className="mt-2.5 grid grid-cols-1 gap-x-6 gap-y-2 text-xs min-[400px]:grid-cols-2"
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00c2ff" }} />
@@ -1166,16 +1107,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
       {/* SUMMARY STRIP ROW */}
       <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "10px 14px",
-          marginTop: 6,
-          fontSize: 13,
-          color: "#94a3b8",
-          fontWeight: 600,
-        }}
+        className="mt-1.5 flex flex-col gap-2 px-3.5 py-2.5 text-[13px] font-semibold text-slate-400 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
       >
         <div>
           Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{directoryCandidates.length}</span>
@@ -1207,7 +1139,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             </h2>
           </div>
           <p style={{ margin: "4px 0 0", fontSize: 12, color: "#ec4899" }}>
-            Live candidate breakdown filtered by {dashboardDateFilter}
+            {/* Live candidate breakdown filtered by {dashboardDateFilter} */}
             {cardTableFilter !== "all" && (
               <span style={{ marginLeft: 8, color: "#94a3b8" }}>
                 (showing {cardTableFilter === "active" ? "active plan members" : "non-plan members"}) &bull;{" "}
@@ -1363,14 +1295,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
         {/* Table Pagination Footer */}
         <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: 18,
-            paddingTop: 12,
-            borderTop: "1px solid rgba(255,255,255,0.06)",
-          }}
+          className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
         >
           <span style={{ fontSize: 12, color: "#64748b" }}>
             Showing Page {directoryCandidates.length === 0 ? 0 : dashboardTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
@@ -1413,6 +1338,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Screen fallback if rendered standalone for other screens */}
       {activeAdminScreen === "admin-users" && (

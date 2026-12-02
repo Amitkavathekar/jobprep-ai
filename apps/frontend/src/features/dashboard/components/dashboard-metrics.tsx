@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import api from "@/lib/axios"
+import { SquareSpin } from "@/components/ui/loader"
 import {
   fetchMySubscriptionApi,
   UserSubscriptionInfo,
@@ -13,6 +14,7 @@ export function DashboardMetrics() {
   const [resumesCount, setResumesCount] = useState<number>(0)
   const [interviewsCount, setInterviewsCount] = useState<number>(0)
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+  const [loading, setLoading] = useState<boolean>(true)
 
   useEffect(() => {
     fetchMySubscriptionApi().then((data) => {
@@ -60,20 +62,19 @@ export function DashboardMetrics() {
       }
     }
 
-    const fetchLatestAnalysis = () => {
+    const fetchLatestAnalysis = async () => {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (!token) return
-      api.get("/ai-analysis/latest")
-        .then((res) => {
-          if (res.data?.success && res.data?.data) {
-            const data = res.data.data
-            if (typeof data.score === "number" && data.score > 0) {
-              setAtsScore(data.score)
-              setTargetRole(data.matchLevel || "Latest scan")
-            }
+      try {
+        const res = await api.get("/ai-analysis/latest")
+        if (res.data?.success && res.data?.data) {
+          const data = res.data.data
+          if (typeof data.score === "number" && data.score > 0) {
+            setAtsScore(data.score)
+            setTargetRole(data.matchLevel || "Latest scan")
           }
-        })
-        .catch(() => {})
+        }
+      } catch {}
     }
 
     // 3. Fetch user mock interview count directly from MongoDB database
@@ -130,24 +131,29 @@ export function DashboardMetrics() {
     }
 
     // 4. Fetch user resumes count directly from database
-    const fetchResumesCount = () => {
+    const fetchResumesCount = async () => {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (!token) return
-      api.get("/resume")
-        .then((res) => {
-          if (res.data?.success && Array.isArray(res.data.data)) {
-            setResumesCount(res.data.data.length)
-          }
-        })
-        .catch(() => {})
+      try {
+        const res = await api.get("/resume")
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          setResumesCount(res.data.data.length)
+        }
+      } catch {}
     }
 
-    const syncAllMetrics = () => {
+    const syncAllMetrics = async () => {
       const userId = getStoredUserId()
       syncUserScopedLatestAnalysis(userId)
-      fetchLatestAnalysis()
-      fetchInterviewsCount()
-      fetchResumesCount()
+      try {
+        await Promise.all([
+          fetchLatestAnalysis(),
+          fetchInterviewsCount(),
+          fetchResumesCount(),
+        ])
+      } finally {
+        setLoading(false)
+      }
     }
 
     syncAllMetrics()
@@ -202,7 +208,7 @@ export function DashboardMetrics() {
   return (
     <section
       aria-label="Dashboard metrics"
-      className="grid gap-4 sm:grid-cols-3"
+      className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
     >
       {metrics.map(({ label, value, unit, description, color, onClick }: any) => (
         <article
@@ -215,12 +221,18 @@ export function DashboardMetrics() {
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400/70">
             {label}
           </div>
-          <p className={`mt-3 text-3xl font-extrabold tracking-tight ${color}`}>
-            {value}
-            <span className="ml-0.5 text-base font-medium text-slate-400/70">
-              {unit}
-            </span>
-          </p>
+          <div className={`mt-3 flex min-h-9 items-center justify-center text-3xl font-extrabold tracking-tight ${color}`}>
+            {loading ? (
+              <SquareSpin size="sm" />
+            ) : (
+              <>
+                {value}
+                <span className="ml-0.5 text-base font-medium text-slate-400/70">
+                  {unit}
+                </span>
+              </>
+            )}
+          </div>
           <p className="mt-1 text-xs text-slate-400/70">
             {description}
           </p>

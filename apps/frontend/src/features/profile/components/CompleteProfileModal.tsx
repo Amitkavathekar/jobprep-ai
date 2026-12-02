@@ -181,21 +181,10 @@ export function CompleteProfileModal({
       }}
     >
       <div
-        className="glass custom-scrollbar"
+        className="glass custom-scrollbar relative w-full max-w-[860px] max-h-[92vh] overflow-y-auto rounded-3xl border border-violet-500/40 bg-[#0d0d2b] p-4 text-white box-border sm:p-8"
         style={{
-          width: "100%",
-          maxWidth: 860,
-          maxHeight: "92vh",
-          overflowY: "auto",
-          background: "#0d0d2b",
-          border: "1px solid rgba(124, 58, 237, 0.38)",
-          borderRadius: 24,
-          padding: "30px 34px",
           boxShadow:
             "0 24px 70px rgba(0, 0, 0, 0.85), 0 0 45px rgba(124, 58, 237, 0.35)",
-          color: "#ffffff",
-          position: "relative",
-          boxSizing: "border-box",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -284,15 +273,7 @@ export function CompleteProfileModal({
         >
           {/* Avatar upload section */}
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 20,
-              background: "rgba(255, 255, 255, 0.03)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: 16,
-              padding: "16px 20px",
-            }}
+            className="flex flex-col items-start gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:gap-5 sm:px-5 sm:py-4"
           >
             <div
               style={{
@@ -314,7 +295,7 @@ export function CompleteProfileModal({
             >
               {!formData.avatar_url && getInitials(formData.full_name)}
             </div>
-            <div style={{ flex: 1 }}>
+            <div className="w-full min-w-0 flex-1">
               <div
                 style={{
                   fontSize: 14,
@@ -325,26 +306,15 @@ export function CompleteProfileModal({
               >
                 Profile Photo / Avatar Upload
               </div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
                 <input
-                  className="glass-input"
-                  style={{ padding: "8px 14px", fontSize: 13, flex: 1 }}
+                  className="glass-input flex-1 px-3.5 py-2 text-[13px]"
                   placeholder="Paste Image URL (https://...)"
                   value={formData.avatar_url || ""}
                   onChange={(e) => handleChange("avatar_url", e.target.value)}
                 />
                 <label
-                  className="btn-ghost"
-                  style={{
-                    padding: "8px 16px",
-                    fontSize: 12,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    borderRadius: 10,
-                  }}
+                  className="btn-ghost inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-4 py-2 text-xs sm:min-h-0"
                 >
                   <span>📷 Upload</span>
                   <input
@@ -370,13 +340,7 @@ export function CompleteProfileModal({
           </div>
 
           {/* Full Name & Login Password */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 16,
-            }}
-          >
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label
                 style={{
@@ -479,13 +443,7 @@ export function CompleteProfileModal({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {/* Professional Title & Phone Number */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 16,
-                }}
-              >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label
                     style={{
@@ -552,13 +510,7 @@ export function CompleteProfileModal({
               </div>
 
               {/* Portfolio URL, GitHub & LinkedIn Links */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr 1fr",
-                  gap: 16,
-                }}
-              >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
                   <label
                     style={{
@@ -656,15 +608,7 @@ export function CompleteProfileModal({
             }}
           >
             <div
-              style={{
-                fontSize: 14,
-                fontWeight: 700,
-                color: "#a78bfa",
-                marginBottom: 16,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-[#a78bfa]"
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span>🎓</span> Education &amp; Degree Qualification
@@ -727,13 +671,7 @@ export function CompleteProfileModal({
                       gap: 14,
                     }}
                   >
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 14,
-                      }}
-                    >
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label
                           style={{
@@ -820,13 +758,7 @@ export function CompleteProfileModal({
                       />
                     </div>
 
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 14,
-                      }}
-                    >
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label
                           style={{
@@ -899,37 +831,20 @@ export function CompleteProfileModal({
 
           {/* Action Buttons */}
           <div
-            style={{
-              marginTop: 10,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-              paddingTop: 18,
-            }}
+            className="mt-2.5 flex flex-col-reverse items-stretch justify-between gap-3 border-t border-white/[0.08] pt-4.5 sm:flex-row sm:items-center"
           >
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost min-h-[44px] w-full px-5 py-2.5 text-[13px] sm:min-h-0 sm:w-auto"
               onClick={onClose}
-              style={{ padding: "10px 20px", fontSize: 13 }}
             >
               Skip for Now
             </button>
 
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
               {showSuccess && (
                 <div
-                  className="fade-in"
-                  style={{
-                    color: "#10b981",
-                    fontSize: 13,
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
+                  className="fade-in flex items-center justify-center gap-1.5 text-[13px] font-bold text-[#10b981]"
                 >
                   ✓ Profile Saved Successfully!
                 </div>
@@ -937,16 +852,8 @@ export function CompleteProfileModal({
 
               <button
                 type="submit"
-                className="btn-primary"
+                className="btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-6 py-2.5 text-sm font-bold sm:min-h-0 sm:w-auto"
                 disabled={isSaving}
-                style={{
-                  padding: "11px 26px",
-                  fontSize: 14,
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
               >
                 {isSaving ? (
                   <>

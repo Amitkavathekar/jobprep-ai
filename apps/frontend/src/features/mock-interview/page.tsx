@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Screen } from "@/types";
 import api from "@/lib/axios";
+import { SquareSpin } from "@/components/ui/loader";
 import { getStoredUserId } from "@/utils/user";
 import {
   fetchMySubscriptionApi,
@@ -1446,43 +1447,14 @@ export default function MockInterview({
 
     return (
       <div
-        className="fade-in page-container"
-        style={{
-          height: "100%",
-          minHeight: 0,
-          overflowY: "auto",
-          display: "flex",
-          flexDirection: "column",
-        }}
+        className="fade-in mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-y-auto 2xl:max-w-screen-2xl"
       >
         <div
-          className="glass fade-in"
-          style={{
-            maxWidth: 1120,
-            width: "100%",
-            margin: "0 auto",
-            borderRadius: 16,
-            overflow: "hidden",
-            border: "1px solid rgba(124,58,237,0.35)",
-            boxShadow: "0 10px 40px rgba(7,7,26,0.6)",
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 580,
-            flex: 1,
-          }}
+          className="glass fade-in mx-auto flex min-h-[460px] w-full max-w-[1120px] flex-1 flex-col overflow-hidden rounded-2xl border border-violet-500/35 shadow-[0_10px_40px_rgba(7,7,26,0.6)] sm:min-h-[580px]"
         >
           {/* Chatbot Header */}
           <div
-            style={{
-              padding: "14px 22px",
-              background: "rgba(124,58,237,0.12)",
-              borderBottom: "1px solid rgba(255,255,255,0.08)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 16,
-              flexShrink: 0,
-            }}
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-violet-600/12 px-4 py-3 sm:px-5 sm:py-3.5"
           >
             <div
               style={{
@@ -1523,26 +1495,11 @@ export default function MockInterview({
               </div>
               <div>
                 <div
-                  style={{
-                    fontSize: 15,
-                    fontWeight: 700,
-                    color: "white",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
+                  className="flex flex-wrap items-center gap-2 text-sm font-bold text-white sm:text-[15px]"
                 >
-                  Alex · AI Interview Chatbot Assistant
+                  <span>Alex · AI Interview Chatbot Assistant</span>
                   <span
-                    style={{
-                      fontSize: 10,
-                      padding: "2px 8px",
-                      borderRadius: 12,
-                      background: "rgba(16, 185, 129, 0.2)",
-                      color: "#34d399",
-                      border: "1px solid rgba(16, 185, 129, 0.4)",
-                      fontFamily: "JetBrains Mono",
-                    }}
+                    className="rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] text-emerald-400"
                   >
                     ⚡ Groq AI Active
                   </span>
@@ -1578,15 +1535,7 @@ export default function MockInterview({
 
           {/* Chatbot Message Stream */}
           <div
-            style={{
-              flex: 1,
-              padding: "20px 22px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 18,
-              background: "rgba(7,7,26,0.3)",
-              overflowY: "auto",
-            }}
+            className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#07071a]/30 p-3 sm:gap-4.5 sm:p-5"
           >
             {chatMessages.map((msg) => {
               const isUser = msg.sender === "user";
@@ -1621,7 +1570,7 @@ export default function MockInterview({
                     {isUser ? currentUser.name.slice(0, 2).toUpperCase() : "🤖"}
                   </div>
 
-                  <div style={{ maxWidth: "82%" }}>
+                  <div className="min-w-0 max-w-[88%] sm:max-w-[82%]">
                     <div
                       style={{
                         fontSize: 10,
@@ -1685,7 +1634,7 @@ export default function MockInterview({
                       }}
                     >
                       {editingMsgId === msg.id ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 280 }}>
+                        <div className="flex w-full min-w-0 flex-col gap-2.5 sm:min-w-[280px]">
                           <textarea
                             className="glass-textarea"
                             rows={5}
@@ -1785,12 +1734,7 @@ export default function MockInterview({
                             1. SELECT INTERVIEW TYPE:
                           </div>
                           <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns:
-                                "repeat(auto-fit, minmax(200px, 1fr))",
-                              gap: 8,
-                            }}
+                            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
                           >
                             {interviewTypeOptions.map((opt) => {
                               const isSel = selectedType === opt.id;
@@ -1946,10 +1890,15 @@ export default function MockInterview({
                                       }}
                                     >
                                       <span>TARGET UPLOADED JD:</span>
-                                      <span style={{ color: "white" }}>
-                                        {isLoadingTargetRole && targetRoleInfo.hasJd === undefined
-                                          ? "Syncing JD..."
-                                          : targetRoleInfo.jobTitle || "Your Target Role"}
+                                      <span style={{ color: "white", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                        {isLoadingTargetRole && targetRoleInfo.hasJd === undefined ? (
+                                          <>
+                                            <SquareSpin size="sm" />
+                                            <span>Syncing JD...</span>
+                                          </>
+                                        ) : (
+                                          targetRoleInfo.jobTitle || "Your Target Role"
+                                        )}
                                       </span>
                                     </div>
                                     <div
@@ -1984,16 +1933,7 @@ export default function MockInterview({
                           )}
 
                           <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "1fr 1fr",
-                              gap: 14,
-                              background: "rgba(0,0,0,0.25)",
-                              padding: 12,
-                              borderRadius: 10,
-                              border: "1px solid rgba(255,255,255,0.06)",
-                            }}
-                            className="stack-on-mobile"
+                            className="grid grid-cols-1 gap-3.5 rounded-[10px] border border-white/[0.06] bg-black/25 p-3 md:grid-cols-2"
                           >
                             <div>
                               <label
@@ -2121,9 +2061,7 @@ export default function MockInterview({
                                     gap: 10,
                                   }}
                                 >
-                                  <span style={{ fontSize: 16 }} className="pulse-glow">
-                                    ⚡
-                                  </span>
+                                  <SquareSpin size="sm" />
                                   <span style={{ fontSize: 12, color: "#c4b5fd", fontWeight: 600 }}>
                                     Generating {targetQuestionCount} questions specifically from your uploaded JD for{" "}
                                     <strong style={{ color: "white" }}>{targetRoleInfo.jobTitle}</strong> using Groq AI...
@@ -2489,15 +2427,7 @@ export default function MockInterview({
 
           {/* Chatbot Input Footer Bar */}
           <div
-            style={{
-              padding: "14px 20px",
-              background: "rgba(255,255,255,0.03)",
-              borderTop: "1px solid rgba(255,255,255,0.08)",
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-end",
-              flexShrink: 0,
-            }}
+            className="flex shrink-0 flex-col items-stretch gap-2.5 border-t border-white/[0.08] bg-white/[0.03] p-3 min-[481px]:flex-row min-[481px]:items-end sm:px-5 sm:py-3.5"
           >
             <textarea
               ref={chatInputRef}
@@ -2538,9 +2468,8 @@ export default function MockInterview({
               }}
             />
             <button
-              className="btn-primary"
+              className="btn-primary min-h-[44px] w-full shrink-0 px-5 py-2.5 text-[13px] min-[481px]:w-auto sm:min-h-0"
               disabled={isBotTyping || !chatInputText.trim()}
-              style={{ padding: "10px 22px", fontSize: 13, flexShrink: 0 }}
               onClick={handleSendMessage}
             >
               Send ↵
@@ -2713,19 +2642,12 @@ export default function MockInterview({
 
     return (
       <div
-        className="fade-in page-container"
+        className="fade-in mx-auto w-full max-w-7xl pb-8 2xl:max-w-screen-2xl"
         style={{ height: "100%", overflowY: "auto" }}
       >
         {/* Header Bar */}
         <div
-          className="stack-on-mobile"
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 20,
-            gap: 12,
-          }}
+          className="mb-5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center"
         >
           <div
             style={{
@@ -2899,18 +2821,10 @@ export default function MockInterview({
 
         {/* Answer Input */}
         <div
-          className="glass"
-          style={{ padding: "22px 24px", marginBottom: 20 }}
+          className="glass mb-5 p-4 sm:p-6"
         >
           <div
-            className="stack-on-mobile"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 14,
-              gap: 10,
-            }}
+            className="mb-3.5 flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-center"
           >
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 14, fontWeight: 700, color: "white" }}>
@@ -2967,12 +2881,10 @@ export default function MockInterview({
 
         {/* Footer */}
         <div
-          className="stack-on-mobile"
-          style={{ display: "flex", justifyContent: "space-between", gap: 12 }}
+          className="flex flex-col-reverse justify-between gap-3 sm:flex-row"
         >
           <button
-            className="btn-ghost"
-            style={{ padding: "10px 20px", fontSize: 13 }}
+            className="btn-ghost min-h-[44px] w-full px-5 py-2.5 text-[13px] sm:min-h-0 sm:w-auto"
             onClick={() => {
               const nextAnswers = [...userAnswers, "Skipped"];
               setUserAnswers(nextAnswers);
@@ -2988,8 +2900,7 @@ export default function MockInterview({
           </button>
 
           <button
-            className="btn-primary"
-            style={{ padding: "10px 24px", fontSize: 14 }}
+            className="btn-primary min-h-[44px] w-full px-6 py-2.5 text-sm sm:min-h-0 sm:w-auto"
             onClick={handleNextQuestion}
           >
             {currentQIndex < interviewQuestions.length - 1
@@ -3006,18 +2917,11 @@ export default function MockInterview({
 
   return (
     <div
-      className="fade-in page-container"
+      className="fade-in mx-auto w-full max-w-7xl pb-8 2xl:max-w-screen-2xl"
       style={{ height: "100%", overflowY: "auto" }}
     >
       <div
-        className="stack-on-mobile"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          marginBottom: 24,
-          gap: 12,
-        }}
+        className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center"
       >
         <div>
           <div
@@ -3072,7 +2976,7 @@ export default function MockInterview({
         </div>
       </div>
 
-      <div className="grid-responsive-sidebar">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]">
         <div
           className="glass"
           style={{ padding: "28px 20px", textAlign: "center" }}

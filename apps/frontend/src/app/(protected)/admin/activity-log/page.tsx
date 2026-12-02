@@ -4,9 +4,11 @@ import React, { useState, useEffect } from "react";
 import ActivityLogScreen from "@/components/admin/ActivityLogScreen";
 import { ActivityLogItem } from "@/types";
 import { fetchActivityLogsApi, getStoredActivityLogs } from "@/services/activityLogService";
+import { SquareSpin } from "@/components/ui/loader";
 
 export default function AdminActivityLogPage() {
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const refreshLogs = async () => {
     try {
@@ -14,6 +16,8 @@ export default function AdminActivityLogPage() {
       setLogs(data);
     } catch {
       setLogs(getStoredActivityLogs());
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -35,8 +39,12 @@ export default function AdminActivityLogPage() {
   }, []);
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      <ActivityLogScreen logs={logs} />
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
+      {loading ? (
+        <SquareSpin size="md" text="Loading activity logs..." minHeight={260} />
+      ) : (
+        <ActivityLogScreen logs={logs} />
+      )}
     </div>
   );
 }

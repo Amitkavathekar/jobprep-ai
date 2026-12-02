@@ -157,7 +157,7 @@ export default function NotificationSettingsScreen() {
       : settings.filter((s) => s.category === activeTab);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px" }}>
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Screen Header */}
       <div
         style={{
@@ -172,27 +172,10 @@ export default function NotificationSettingsScreen() {
           <h3 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "white" }}>
             🔔 Notifications Settings
           </h3>
-          <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-            Automated notifications, alerts and triggers configured and persisted in MongoDB database.
-          </p>
+          
         </div>
 
-        <button
-          onClick={() => setIsModalOpen(true)}
-          style={{
-            background: "linear-gradient(135deg, #ec4899, #7c3aed)",
-            color: "white",
-            border: "none",
-            borderRadius: 10,
-            padding: "8px 16px",
-            fontSize: 12,
-            fontWeight: 700,
-            cursor: "pointer",
-            boxShadow: "0 4px 14px rgba(236,72,153,0.3)",
-          }}
-        >
-          + Add Notification Rule
-        </button>
+        
       </div>
 
       {/* CATEGORY FILTER TABS */}
@@ -250,12 +233,8 @@ export default function NotificationSettingsScreen() {
               return (
                 <div
                   key={targetId}
+                  className="flex flex-col items-start justify-between gap-3 rounded-[10px] p-3.5 sm:flex-row sm:items-center"
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: 14,
-                    borderRadius: 10,
                     background: item.enabled
                       ? "rgba(255,255,255,0.03)"
                       : "rgba(255,255,255,0.01)",
@@ -439,7 +418,7 @@ export default function NotificationSettingsScreen() {
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                 Category:
@@ -543,7 +522,7 @@ export default function NotificationSettingsScreen() {
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                 Maintenance Window:

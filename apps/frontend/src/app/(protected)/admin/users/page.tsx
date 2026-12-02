@@ -15,6 +15,7 @@ import { PlanData } from "@/components/admin/PlanModal";
 import { logAdminActivity } from "@/services/activityLogService";
 import UserDirectory from "@/features/admin/components/UserDirectory";
 import UserDetailView from "@/features/admin/components/UserDetailView";
+import { SquareSpin } from "@/components/ui/loader";
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -74,7 +75,7 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Page Header */}
       <div style={{ marginBottom: 24 }}>
         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "white" }}>
@@ -92,23 +93,9 @@ export default function AdminUsersPage() {
             padding: 40,
             textAlign: "center",
             color: "#94a3b8",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 12,
           }}
         >
-          <div
-            style={{
-              width: 20,
-              height: 20,
-              border: "2px solid rgba(236, 72, 153, 0.3)",
-              borderTopColor: "#ec4899",
-              borderRadius: "50%",
-              animation: "spin 1s linear infinite",
-            }}
-          />
-          <span>Loading candidates from MongoDB database...</span>
+          <SquareSpin size="md" text="Loading candidates from MongoDB database..." />
         </div>
       ) : (
         /* 4. USERS: USER DIRECTORY & USER DETAIL VIEW */
@@ -163,7 +150,7 @@ export default function AdminUsersPage() {
               <Suspense
                 fallback={
                   <div className="glass-card" style={{ padding: 40, textAlign: "center", color: "#94a3b8" }}>
-                    Loading candidate directory...
+                    <SquareSpin size="md" text="Loading candidate directory..." />
                   </div>
                 }
               >

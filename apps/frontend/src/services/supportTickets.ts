@@ -132,7 +132,7 @@ export async function updateTicketStatusApi(
   const res = await api.put(`/admin/support-tickets/${encodeURIComponent(ticketId)}`, {
     status: newStatus,
     responseMessage: adminResponse,
-    responder: "Super Admin",
+    responder: " Admin",
   });
 
   if (!res.data?.success || !res.data.data) {

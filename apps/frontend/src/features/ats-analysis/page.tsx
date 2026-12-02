@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { SquareSpin } from "@/components/ui/loader";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
@@ -1010,7 +1010,7 @@ export default function ATSAnalysis({
   if (checkingAccess) {
     return (
       <div className="flex h-full min-h-[480px] flex-col items-center justify-center gap-3 text-slate-300">
-        <Loader2 className="size-8 animate-spin text-violet-400" />
+        <SquareSpin size="lg" />
         <p className="text-sm font-medium">Loading ATS Analysis...</p>
       </div>
     );
@@ -1049,7 +1049,7 @@ export default function ATSAnalysis({
 
   return (
     <div
-      className="fade-in page-container"
+      className="fade-in mx-auto w-full max-w-7xl pb-8 2xl:max-w-screen-2xl"
       style={{
         height: "100%",
         overflowY: isResumeModalOpen ? "hidden" : "auto",
@@ -1065,57 +1065,28 @@ export default function ATSAnalysis({
       />
 
       <div
-        className="stack-on-mobile"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 20,
-          gap: 16,
-        }}
+        className="mb-5 flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center"
       >
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h1
-            style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: "white",
-              margin: 0,
-              letterSpacing: "-0.02em",
-            }}
-          >
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             ATS <span className="gradient-text">Analysis</span>
           </h1>
-          <p style={{ color: "rgba(148,163,184,0.6)", fontSize: 14, margin: "6px 0 0" }}>
-            Applicant Tracking System compatibility check for {targetRole}.
+          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
             {uploadedFileName && (
-              <span style={{ color: "#67e8f9", marginLeft: 8, fontWeight: 600 }}>
+              <span className="ml-2 inline-block break-all font-semibold text-cyan-300">
                 [Resume: {uploadedFileName}]
               </span>
             )}
           </p>
         </div>
         <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "center",
-            flexWrap: "nowrap",
-            flexShrink: 0,
-          }}
+          className="flex w-full flex-col gap-2.5 min-[481px]:flex-row min-[481px]:flex-wrap min-[481px]:items-center lg:w-auto"
         >
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 px-4 py-2 text-[13px] min-[481px]:w-auto sm:min-h-0"
             style={{
-              padding: "9px 16px",
-              fontSize: 13,
               background: "linear-gradient(135deg, #7c3aed, #06b6d4)",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
               cursor: "pointer",
             }}
             onClick={() => setIsResumeModalOpen(true)}
@@ -1125,15 +1096,8 @@ export default function ATSAnalysis({
           </button>
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 px-4 py-2 text-[13px] min-[481px]:w-auto sm:min-h-0"
             style={{
-              padding: "9px 16px",
-              fontSize: 13,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
               background: isLimitReached ? "rgba(239, 68, 68, 0.25)" : undefined,
               border: isLimitReached ? "1px solid rgba(239, 68, 68, 0.45)" : undefined,
               color: isLimitReached ? "#fca5a5" : undefined,
@@ -1149,13 +1113,7 @@ export default function ATSAnalysis({
           </button>
           <button
             type="button"
-            className="btn-ghost"
-            style={{
-              padding: "9px 16px",
-              fontSize: 13,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-            }}
+            className="btn-ghost inline-flex min-h-[44px] w-full shrink-0 items-center justify-center px-4 py-2 text-[13px] min-[481px]:w-auto sm:min-h-0"
             onClick={() => handleNav("resume-editor")}
           >
             Edit Resume in Step 3 →
@@ -1206,21 +1164,9 @@ export default function ATSAnalysis({
           >
             {/* Modal Header */}
             <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "18px 24px",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-                background: "rgba(10, 10, 30, 0.98)",
-                gap: 12,
-                flexShrink: 0,
-                position: "sticky",
-                top: 0,
-                zIndex: 10,
-              }}
+              className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0a0a1e]/98 px-4 py-3.5 sm:px-6 sm:py-4"
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div className="flex min-w-0 items-center gap-3">
                 <div
                   style={{
                     width: 38,
@@ -1232,20 +1178,21 @@ export default function ATSAnalysis({
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 18,
+                    flexShrink: 0,
                   }}
                 >
                   📄
                 </div>
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "#fff", letterSpacing: "-0.01em" }}>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="m-0 text-sm font-extrabold tracking-tight text-white sm:text-base">
                       Analyzed Resume Preview
                     </h3>
                     <span className="tag tag-green" style={{ fontSize: 10, padding: "2px 8px" }}>
                       Source of Truth: Step 3
                     </span>
                   </div>
-                  <div style={{ fontSize: 11.5, fontFamily: "JetBrains Mono", color: "rgba(148, 163, 184, 0.7)", marginTop: 2 }}>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400/75">
                     {uploadedFileName || analyzedResumeName || "My_Resume.pdf"} · {analyzedSections.length > 0 ? `${analyzedSections.length} Sections` : "Full Resume"}
                   </div>
                 </div>
@@ -1347,42 +1294,25 @@ export default function ATSAnalysis({
 
             {/* Modal Footer */}
             <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "12px 24px",
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                background: "rgba(10, 10, 30, 0.98)",
-                gap: 12,
-                flexShrink: 0,
-                position: "sticky",
-                bottom: 0,
-                zIndex: 10,
-              }}
+              className="sticky bottom-0 z-10 flex shrink-0 flex-col items-stretch justify-between gap-3 border-t border-white/[0.08] bg-[#0a0a1e]/98 px-4 py-3 sm:flex-row sm:items-center sm:px-6"
             >
-              <div style={{ fontSize: 11.5, color: "rgba(148, 163, 184, 0.7)", flex: 1, minWidth: 0 }}>
+              <div className="min-w-0 flex-1 text-[11.5px] text-slate-400/75">
                 This is the exact content evaluated by ATS for match score, keywords, and formatting checks.
               </div>
 
-              <div style={{ display: "flex", gap: 10, flexShrink: 0 }}>
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:gap-2.5">
                 <button
                   type="button"
-                  className="btn-ghost"
-                  style={{ padding: "8px 16px", fontSize: 12, cursor: "pointer" }}
+                  className="btn-ghost min-h-[40px] px-4 py-2 text-xs cursor-pointer sm:min-h-0"
                   onClick={() => setIsResumeModalOpen(false)}
                 >
                   Close
                 </button>
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn-primary min-h-[40px] px-4 py-2 text-xs cursor-pointer sm:min-h-0 sm:whitespace-nowrap"
                   style={{
-                    padding: "8px 18px",
-                    fontSize: 12,
                     background: "linear-gradient(135deg, #7c3aed, #06b6d4)",
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
                   }}
                   onClick={() => {
                     setIsResumeModalOpen(false);
@@ -1399,19 +1329,9 @@ export default function ATSAnalysis({
 
       {(isLimitReached || limitError) && (
         <div
-          style={{
-            marginBottom: 16,
-            padding: "12px 16px",
-            borderRadius: 12,
-            background: "rgba(239, 68, 68, 0.14)",
-            border: "1px solid rgba(239, 68, 68, 0.4)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
+          className="mb-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3 sm:flex-row sm:items-center"
         >
-          <span style={{ fontSize: 13, color: "#fecaca", fontWeight: 600 }}>
+          <span className="text-[13px] font-semibold text-red-200">
             ⚠️ {limitError || `Your ${currentPlanName} ATS Analysis limit (${atsUsage?.limit ?? 0} scans) has been reached. Upgrade your plan to run more scans.`}
           </span>
           <button
@@ -1421,12 +1341,9 @@ export default function ATSAnalysis({
                 limitError || "Your ATS Analysis limit has been reached. Upgrade your plan to continue."
               )
             }
-            className="btn-primary"
+            className="btn-primary min-h-[40px] w-full shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs sm:min-h-0 sm:w-auto"
             style={{
-              padding: "6px 14px",
-              fontSize: 12,
               background: "linear-gradient(135deg, #7c3aed, #ec4899)",
-              whiteSpace: "nowrap",
             }}
           >
             Upgrade Plan →
@@ -1434,7 +1351,7 @@ export default function ATSAnalysis({
         </div>
       )}
 
-      <div className="grid-responsive-3col" style={{ gap: 16, marginBottom: 20 }}>
+      <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {/* Card 1: Score Gauge */}
         <div
           className="glass"
@@ -1596,27 +1513,17 @@ export default function ATSAnalysis({
           return (
             <div
               key={`${r.priority}-${i}`}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 16,
-                padding: "13px 16px",
-                borderRadius: 10,
-                background: "rgba(255,255,255,0.03)",
-                border: "1px solid rgba(255,255,255,0.06)",
-                flexWrap: "wrap",
-              }}
+              className="flex flex-col items-start gap-3 rounded-[10px] border border-white/[0.06] bg-white/[0.03] px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
             >
-              <span className={`tag ${tc}`} style={{ padding: "4px 10px", fontSize: 11 }}>
+              <span className={`tag ${tc} shrink-0 px-2.5 py-1 text-[11px]`}>
                 {r.priority}
               </span>
-              <span style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,0.8)", minWidth: 200 }}>
+              <span className="min-w-0 flex-1 text-[13px] text-slate-200/80">
                 {r.text}
               </span>
               <button
                 type="button"
-                className="btn-ghost"
-                style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
+                className="btn-ghost min-h-[40px] w-full shrink-0 px-3.5 py-1.5 text-xs sm:min-h-0 sm:w-auto"
                 onClick={() => handleNav("resume-editor")}
               >
                 {r.fix}

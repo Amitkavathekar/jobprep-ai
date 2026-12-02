@@ -156,7 +156,7 @@ export default function AdminCouponsPage() {
   const expiredCoupons = coupons.filter((c) => c.status === "Expired").length;
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Header */}
       <div
         style={{
@@ -175,9 +175,9 @@ export default function AdminCouponsPage() {
               Coupon Management
             </h1>
           </div>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
+          {/* <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
             Create, configure and manage promotional discount codes for subscription plans.
-          </p>
+          </p> */}
         </div>
 
         <button
@@ -203,12 +203,7 @@ export default function AdminCouponsPage() {
 
       {/* Stats Overview */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 16,
-          marginBottom: 24,
-        }}
+        className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4"
       >
         <StatCard
           title="Total Coupons"
@@ -251,8 +246,8 @@ export default function AdminCouponsPage() {
           justifyContent: "space-between",
         }}
       >
-        <div style={{ display: "flex", gap: 12, flex: 1, minWidth: 260, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ flex: 1, minWidth: 220, maxWidth: 320 }}>
+        <div className="flex w-full min-w-0 flex-1 flex-wrap items-center gap-3">
+          <div className="w-full min-w-0 sm:flex-1 sm:max-w-[320px]">
             <SearchInput
               placeholder="Search coupon code or type..."
               value={search}

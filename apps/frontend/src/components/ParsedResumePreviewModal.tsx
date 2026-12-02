@@ -1105,7 +1105,7 @@ export function ParsedResumePreviewContent({
   }
 
   return (
-    <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-6 sm:p-8">
+    <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
       {/* Personal Details */}
       <div>
         <h3
@@ -1178,7 +1178,7 @@ export function ParsedResumePreviewModal({
         role="dialog"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <FileText aria-hidden="true" className="size-4 shrink-0 text-violet-300" />
             <div className="min-w-0">
@@ -1217,12 +1217,12 @@ export function ParsedResumePreviewModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <ParsedResumePreviewContent resume={resume} />
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-white/10 px-6 py-4">
+        <div className="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-white/10 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
           <p className="text-xs text-slate-400">
             Extracted directly from your uploaded resume and saved to your account.
           </p>

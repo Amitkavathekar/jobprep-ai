@@ -12,6 +12,8 @@ import {
   fetchSupportTicketsApi,
   updateTicketStatusApi,
 } from "@/services/supportTickets";
+import { SquareSpin } from "@/components/ui/loader";
+import { FilterDropdown } from "@/components/common";
 
 export default function SupportTicketsScreen() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -167,9 +169,9 @@ export default function SupportTicketsScreen() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "28px 32px" }}>
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Top Header & Metrics Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         <div style={{ padding: 18, borderRadius: 16, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ fontSize: 12, color: "#94a3b8", fontWeight: 600 }}>Total Support Queries</div>
           <div style={{ fontSize: 26, fontWeight: 800, color: "white", marginTop: 4 }}>{totalCount}</div>
@@ -232,7 +234,7 @@ export default function SupportTicketsScreen() {
         </div>
 
         {/* Search & Category Filter */}
-        <div style={{ display: "flex", gap: 10, flex: 1, maxWidth: 450 }}>
+        <div className="flex w-full flex-col gap-2.5 sm:flex-row lg:w-auto lg:flex-1 lg:max-w-[450px]">
           <input
             type="text"
             placeholder="Search candidate name, email, subject, or ticket ID..."
@@ -250,26 +252,27 @@ export default function SupportTicketsScreen() {
             }}
           />
 
-          <select
+          <FilterDropdown
+            aria-label="Filter tickets by category"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            style={{
+            onChange={setCategoryFilter}
+            options={[
+              { label: "All Categories", value: "All" },
+              { label: "Technical Issue", value: "Technical Issue" },
+              { label: "Billing & Payment", value: "Billing & Payment" },
+              { label: "Resume AI", value: "Resume AI" },
+              { label: "Mock Interview", value: "Mock Interview" },
+              { label: "Account & Other", value: "Account & Other" },
+            ]}
+            triggerStyle={{
               padding: "8px 12px",
               borderRadius: 8,
               background: "rgba(255,255,255,0.05)",
               border: "1px solid rgba(255,255,255,0.12)",
               color: "white",
               fontSize: 12,
-              outline: "none",
             }}
-          >
-            <option value="All" style={{ background: "#0f172a" }}>All Categories</option>
-            <option value="Technical Issue" style={{ background: "#0f172a" }}>Technical Issue</option>
-            <option value="Billing & Payment" style={{ background: "#0f172a" }}>Billing & Payment</option>
-            <option value="Resume AI" style={{ background: "#0f172a" }}>Resume AI</option>
-            <option value="Mock Interview" style={{ background: "#0f172a" }}>Mock Interview</option>
-            <option value="Account & Other" style={{ background: "#0f172a" }}>Account & Other</option>
-          </select>
+          />
         </div>
       </div>
 
@@ -286,7 +289,7 @@ export default function SupportTicketsScreen() {
               color: "#94a3b8",
             }}
           >
-            <p style={{ margin: 0, fontSize: 13 }}>Loading support tickets...</p>
+            <SquareSpin size="md" text="Loading support tickets..." />
           </div>
         ) : filteredTickets.length === 0 ? (
           <div
@@ -366,7 +369,7 @@ export default function SupportTicketsScreen() {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span
                         style={{
                           padding: "6px 14px",
@@ -466,7 +469,7 @@ export default function SupportTicketsScreen() {
             })}
 
             {/* Pagination Controls */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, background: "rgba(255,255,255,0.02)", padding: 14, borderRadius: 12, border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5">
               <span style={{ fontSize: 12, color: "#94a3b8" }}>
                 Showing Page {currentPage} of {totalPages} ({filteredTickets.length} total tickets)
               </span>
@@ -575,16 +578,7 @@ export default function SupportTicketsScreen() {
             <div style={{ padding: 24, overflowY: "auto", display: "flex", flexDirection: "column", gap: 18 }}>
               {/* Candidate Metadata */}
               <div
-                style={{
-                  padding: 14,
-                  borderRadius: 12,
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 10,
-                  fontSize: 12,
-                }}
+                className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5 text-xs sm:grid-cols-2"
               >
                 <div>
                   <span style={{ color: "#94a3b8" }}>Candidate:</span>{" "}
@@ -633,25 +627,26 @@ export default function SupportTicketsScreen() {
                 <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#cbd5e1", marginBottom: 6 }}>
                   Update Ticket Status
                 </label>
-                <select
+                <FilterDropdown
+                  fullWidth
+                  aria-label="Update Ticket Status"
                   value={modalStatus}
-                  onChange={(e) => setModalStatus(e.target.value as any)}
-                  style={{
-                    width: "100%",
+                  onChange={(val) => setModalStatus(val as SupportTicket["status"])}
+                  options={[
+                    { label: "Open (Pending Review)", value: "Open" },
+                    { label: "In Progress (Under Investigation)", value: "In Progress" },
+                    { label: "✓ Resolved (Issue Fixed)", value: "Resolved" },
+                    { label: "Closed (Archived)", value: "Closed" },
+                  ]}
+                  triggerStyle={{
                     padding: "10px 14px",
                     borderRadius: 10,
                     background: "rgba(255,255,255,0.06)",
                     border: "1px solid rgba(255,255,255,0.15)",
                     color: "white",
                     fontSize: 13,
-                    outline: "none",
                   }}
-                >
-                  <option value="Open" style={{ background: "#0f172a" }}>Open (Pending Review)</option>
-                  <option value="In Progress" style={{ background: "#0f172a" }}>In Progress (Under Investigation)</option>
-                  <option value="Resolved" style={{ background: "#0f172a" }}>✓ Resolved (Issue Fixed)</option>
-                  <option value="Closed" style={{ background: "#0f172a" }}>Closed (Archived)</option>
-                </select>
+                />
               </div>
 
               {/* Admin Response Input */}

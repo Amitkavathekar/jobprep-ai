@@ -10,6 +10,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import api from "@/lib/axios";
+import { SquareSpin } from "@/components/ui/loader";
 
 interface UserActivity {
   id: string;
@@ -184,44 +185,50 @@ export function RecentActivity() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 custom-scrollbar">
-        {activities.map(
-          ({ id, icon: Icon, text, description, time, color, background, border }) => (
-            <article
-              className="flex gap-2.5 rounded-xl border border-white/5 bg-white/[0.02] p-2.5 transition-colors hover:bg-white/[0.05]"
-              key={id}
-            >
-              <span
-                className={`flex size-8 shrink-0 items-center justify-center rounded-full border ${background} ${border} ${color}`}
-              >
-                <Icon aria-hidden="true" className="size-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-medium leading-snug text-slate-200/90">
-                  {text}
-                </p>
-                {description && (
-                  <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400/70">
-                    {description}
-                  </p>
-                )}
-                <p className="mt-1 font-mono text-[11px] text-slate-400/60">
-                  {time}
+        {loading ? (
+          <SquareSpin size="md" text="Loading recent activity..." minHeight={220} />
+        ) : (
+          <>
+            {activities.map(
+              ({ id, icon: Icon, text, description, time, color, background, border }) => (
+                <article
+                  className="flex gap-2.5 rounded-xl border border-white/5 bg-white/[0.02] p-2.5 transition-colors hover:bg-white/[0.05]"
+                  key={id}
+                >
+                  <span
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-full border ${background} ${border} ${color}`}
+                  >
+                    <Icon aria-hidden="true" className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium leading-snug text-slate-200/90">
+                      {text}
+                    </p>
+                    {description && (
+                      <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400/70">
+                        {description}
+                      </p>
+                    )}
+                    <p className="mt-1 font-mono text-[11px] text-slate-400/60">
+                      {time}
+                    </p>
+                  </div>
+                </article>
+              )
+            )}
+
+            {activities.length === 0 && (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
+                <span className="mb-3 flex size-11 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/10 text-violet-300">
+                  <Clock3 aria-hidden="true" className="size-5 opacity-60" />
+                </span>
+                <p className="text-sm font-medium text-slate-200">No recent activity</p>
+                <p className="mt-1 max-w-[220px] text-xs text-slate-500">
+                  Activities will appear here when you run AI analysis, ATS scans, or mock interviews.
                 </p>
               </div>
-            </article>
-          )
-        )}
-
-        {activities.length === 0 && !loading && (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
-            <span className="mb-3 flex size-11 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/10 text-violet-300">
-              <Clock3 aria-hidden="true" className="size-5 opacity-60" />
-            </span>
-            <p className="text-sm font-medium text-slate-200">No recent activity</p>
-            <p className="mt-1 max-w-[220px] text-xs text-slate-500">
-              Activities will appear here when you run AI analysis, ATS scans, or mock interviews.
-            </p>
-          </div>
+            )}
+          </>
         )}
       </div>
     </section>
