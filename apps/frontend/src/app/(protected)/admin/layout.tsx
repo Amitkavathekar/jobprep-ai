@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { toast } from "sonner";
 import AdminSidebar from "@/components/admin-sidebar";
 import { ConfirmModal } from "@/components/common";
 import { usePathname, useRouter } from "next/navigation";
@@ -49,6 +50,7 @@ export default function AdminLayout({
     } catch (e) {
       console.error("Sign out error:", e);
     }
+    toast.info("Signed out of Admin Portal.");
     router.push("/login");
   };
 

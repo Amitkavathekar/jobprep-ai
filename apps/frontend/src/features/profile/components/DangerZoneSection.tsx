@@ -2,6 +2,7 @@
 
 import { AlertTriangle } from "lucide-react"
 import { useState } from "react"
+import { toast } from "sonner"
 import ConfirmModal from "@/components/common/confirm-modal"
 import { logoutUser } from "@/lib/auth"
 import { deleteUserAccountApi } from "@/services/userService"
@@ -26,12 +27,14 @@ export function DangerZoneSection({
       setDeleteError("")
       await deleteUserAccountApi()
       clearJobPrepWorkflowStorage(userId)
+      toast.success("Your account has been deleted.")
       logoutUser("/login")
     } catch (error: unknown) {
       const apiMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data
           ?.message || "We couldn't delete your account right now. Please try again."
       setDeleteError(apiMessage)
+      toast.error(apiMessage)
       setIsConfirmOpen(false)
     } finally {
       setIsDeleting(false)

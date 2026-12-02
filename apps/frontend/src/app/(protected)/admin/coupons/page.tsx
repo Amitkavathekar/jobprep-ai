@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { Coupon } from "@/types";
 import CouponModal from "@/components/admin/CouponModal";
 import {
@@ -35,7 +36,6 @@ export default function AdminCouponsPage() {
   const [couponToDelete, setCouponToDelete] = useState<Coupon | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Load coupons from backend API (or fallback to local storage)
   useEffect(() => {
@@ -49,6 +49,7 @@ export default function AdminCouponsPage() {
         }
       } catch (err) {
         console.error("Error loading coupons:", err);
+        toast.error("Failed to load coupons from database.");
       } finally {
         if (mounted) setLoading(false);
       }
@@ -58,11 +59,6 @@ export default function AdminCouponsPage() {
       mounted = false;
     };
   }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
 
   const handleOpenCreate = () => {
     setEditingCoupon(null);
@@ -75,22 +71,27 @@ export default function AdminCouponsPage() {
   };
 
   const handleSaveCoupon = async (savedCoupon: Coupon) => {
-    if (editingCoupon && (editingCoupon.id || editingCoupon.code)) {
-      const idToUpdate = editingCoupon.id || editingCoupon.code;
-      const updated = await updateCouponApi(idToUpdate, savedCoupon);
-      setCoupons((prev) =>
-        prev.map((c) =>
-          c.id === idToUpdate || c.code === editingCoupon.code ? { ...c, ...updated } : c
-        )
-      );
-      showToast(`Coupon ${savedCoupon.code} updated successfully`);
-    } else {
-      const created = await createCouponApi(savedCoupon);
-      setCoupons((prev) => [created, ...prev.filter((c) => c.code !== created.code)]);
-      showToast(`Coupon ${savedCoupon.code} created successfully`);
+    try {
+      if (editingCoupon && (editingCoupon.id || editingCoupon.code)) {
+        const idToUpdate = editingCoupon.id || editingCoupon.code;
+        const updated = await updateCouponApi(idToUpdate, savedCoupon);
+        setCoupons((prev) =>
+          prev.map((c) =>
+            c.id === idToUpdate || c.code === editingCoupon.code ? { ...c, ...updated } : c
+          )
+        );
+        toast.success(`Coupon ${savedCoupon.code} updated successfully`);
+      } else {
+        const created = await createCouponApi(savedCoupon);
+        setCoupons((prev) => [created, ...prev.filter((c) => c.code !== created.code)]);
+        toast.success(`Coupon ${savedCoupon.code} created successfully`);
+      }
+      setIsModalOpen(false);
+      setEditingCoupon(null);
+    } catch (err) {
+      console.error("Error saving coupon:", err);
+      toast.error("Failed to save coupon. Please try again.");
     }
-    setIsModalOpen(false);
-    setEditingCoupon(null);
   };
 
   const handleDeleteCoupon = (coupon: Coupon) => {
@@ -106,11 +107,11 @@ export default function AdminCouponsPage() {
       setCoupons((prev) =>
         prev.filter((c) => (c.id ? c.id !== idToDelete : c.code !== couponToDelete.code))
       );
-      showToast(`Coupon ${couponToDelete.code} deleted`);
+      toast.success(`Coupon ${couponToDelete.code} deleted`);
       setCouponToDelete(null);
     } catch (err) {
       console.error("Error deleting coupon:", err);
-      showToast("Failed to delete coupon");
+      toast.error("Failed to delete coupon");
     } finally {
       setIsDeleting(false);
     }
@@ -120,6 +121,7 @@ export default function AdminCouponsPage() {
     if (navigator?.clipboard) {
       navigator.clipboard.writeText(code);
       setCopiedCode(code);
+      toast.info(`Copied coupon code "${code}"`);
       setTimeout(() => setCopiedCode(null), 2000);
     }
   };
@@ -155,31 +157,6 @@ export default function AdminCouponsPage() {
 
   return (
     <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.9)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 700,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>✓</span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Header */}
       <div
         style={{

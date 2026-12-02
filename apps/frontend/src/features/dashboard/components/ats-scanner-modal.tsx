@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, type ChangeEvent } from "react"
+import { toast } from "sonner"
 import { Dialog } from "@base-ui/react/dialog"
 import {
   AlertCircle,
@@ -96,6 +97,7 @@ export function AtsScannerModal({
       setResume(null)
       event.target.value = ""
       setError("Please select a PDF or DOCX resume.")
+      toast.warning("Please select a PDF or DOCX resume.")
       return
     }
 
@@ -103,6 +105,7 @@ export function AtsScannerModal({
       setResume(null)
       event.target.value = ""
       setError("Your resume must be 10 MB or smaller.")
+      toast.warning("Your resume must be 10 MB or smaller.")
       return
     }
 
@@ -126,11 +129,13 @@ export function AtsScannerModal({
 
     if (!resume) {
       setError("Please upload your resume first.")
+      toast.warning("Please upload your resume first.")
       return
     }
 
     if (!targetJobRole.trim()) {
       setError("Please enter your target job role.")
+      toast.warning("Please enter your target job role.")
       return
     }
 
@@ -173,12 +178,14 @@ export function AtsScannerModal({
       }
 
       setAnalysis(result.data)
+      toast.success(`ATS scan complete! Score: ${result.data.score}%`)
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Something went wrong. Please try again.",
-      )
+          : "Something went wrong. Please try again."
+      setError(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -208,6 +215,7 @@ export function AtsScannerModal({
     link.download = `ATS_Audit_${resume.name.replace(/\.[^/.]+$/, "")}.txt`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast.success("ATS Audit Report downloaded.")
   }
 
   return (

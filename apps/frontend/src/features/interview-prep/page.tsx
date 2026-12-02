@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { FileText, Loader2, Sparkles, RefreshCw } from "lucide-react";
 import api from "@/lib/axios";
 import { Screen } from "@/types";
@@ -312,6 +313,7 @@ export default function InterviewPrep({
           setExpandedBank(questionBanks[0].category);
         }
         window.dispatchEvent(new Event("subscription-usage-updated"));
+        toast.success("Interview questions regenerated!");
       }
     } catch (err: any) {
       if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
@@ -323,6 +325,7 @@ export default function InterviewPrep({
         openUpgradeModal(msg);
       } else {
         console.error("Regeneration failed:", err);
+        toast.error("Failed to regenerate interview prep. Please try again.");
       }
     } finally {
       setRegenerating(false);

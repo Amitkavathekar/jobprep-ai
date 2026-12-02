@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
@@ -1070,6 +1071,11 @@ export default function ResumeEditor({
     setSuggestions(updated);
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
+    if (status === "accepted") {
+      toast.success("Suggestion applied to your resume!");
+    } else if (status === "rejected") {
+      toast.info("Suggestion dismissed.");
+    }
   };
 
   const startEdit = (s: Suggestion) => {
@@ -1115,6 +1121,7 @@ export default function ResumeEditor({
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
     setEditing(null);
+    toast.success("Edited suggestion applied to your resume!");
   };
 
   const handleStructuredResumeChange = (updated: ParsedResumeRecord) => {
@@ -1227,6 +1234,7 @@ export default function ResumeEditor({
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    toast.info(`Removed "${sectionTitle}" section.`);
   };
 
   const handleAddSection = () => {
@@ -1257,6 +1265,7 @@ export default function ResumeEditor({
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    toast.info("Added new section to your resume.");
   };
 
   const pendingSuggestionsCount = suggestions.filter((s) => s.status === "pending").length;
@@ -1281,6 +1290,7 @@ export default function ResumeEditor({
       a.download = `${fileName}.txt`;
       a.click();
       URL.revokeObjectURL(url);
+      toast.success("Resume exported as TXT!");
     } else if (exportFormat === "docx") {
       const docHtml = `
         <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
@@ -1302,6 +1312,7 @@ export default function ResumeEditor({
       a.download = `${fileName}.docx`;
       a.click();
       URL.revokeObjectURL(url);
+      toast.success("Resume exported as DOCX!");
     } else {
       // PDF print / save window
       const printWin = window.open("", "_blank");
@@ -1334,6 +1345,9 @@ export default function ResumeEditor({
           </html>
         `);
         printWin.document.close();
+        toast.info("Print preview opened for PDF export.");
+      } else {
+        toast.warning("Popup blocked. Allow popups to export as PDF.");
       }
     }
 

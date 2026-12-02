@@ -15,6 +15,7 @@ import {
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { toast } from "sonner"
 import api from "@/lib/axios"
 import { fetchCurrentUserApi } from "@/services/userService"
 import {
@@ -437,6 +438,7 @@ export function AppSidebar() {
     } catch (e) {
       console.error("Sign out error:", e)
     }
+    toast.info("Signed out successfully.")
     router.push("/login")
   }
 

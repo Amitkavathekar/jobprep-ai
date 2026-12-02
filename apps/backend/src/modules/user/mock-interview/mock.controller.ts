@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import {
   getMockInterviewTargetRole,
+  syncJobDescriptionForMock,
   chatWithAlex,
   evaluateAnswerWithGroq,
   generateDynamicQuestionsWithGroq,
@@ -46,9 +47,54 @@ export async function getTargetRoleController(
 ): Promise<void> {
   try {
     const userId = extractUserId(req);
-    const localJd = (req.query.localJd as string) || (req.query.resumeId as string);
-    const data = await getMockInterviewTargetRole(userId, localJd);
+    const localJd =
+      (typeof req.body?.localJd === "string" ? req.body.localJd : undefined) ||
+      (typeof req.body?.jobDescription === "string" ? req.body.jobDescription : undefined) ||
+      (req.query.localJd as string);
+    const resumeId =
+      (typeof req.body?.resumeId === "string" ? req.body.resumeId : undefined) ||
+      (req.query.resumeId as string);
+    const data = await getMockInterviewTargetRole(userId, localJd, resumeId);
     res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function syncJdController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = extractUserId(req);
+    if (!userId) {
+      res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Authentication required to sync job description.",
+      });
+      return;
+    }
+
+    const jobDescription =
+      typeof req.body?.jobDescription === "string"
+        ? req.body.jobDescription
+        : typeof req.body?.localJd === "string"
+        ? req.body.localJd
+        : "";
+    const resumeId =
+      typeof req.body?.resumeId === "string" ? req.body.resumeId : undefined;
+
+    if (jobDescription.trim().length < 10) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: "Job description must be at least 10 characters long.",
+      });
+      return;
+    }
+
+    const data = await syncJobDescriptionForMock(userId, jobDescription, resumeId);
+    res.status(HTTP_STATUS.OK).json({ success: true, data });
   } catch (error) {
     next(error);
   }
@@ -78,13 +124,13 @@ export async function chatWithAlexController(
       }
     }
 
-    const { message, history, targetRole, category } = req.body;
+    const { message, history, targetRole, category, localJd } = req.body;
     if (!message || typeof message !== "string") {
       res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: "A message string is required." });
       return;
     }
 
-    const data = await chatWithAlex({ message, history, targetRole, category });
+    const data = await chatWithAlex({ userId, message, history, targetRole, category, localJd });
     res.status(HTTP_STATUS.OK).json({ success: true, data });
   } catch (error) {
     next(error);
@@ -117,7 +163,7 @@ export async function evaluateAnswerController(
       }
     }
 
-    const { question, category, hint, answer, difficulty, roleTitle } = req.body;
+    const { question, codeSnippet, category, hint, answer, difficulty, roleTitle, localJd } = req.body;
     if (!question) {
       res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: "Question is required." });
       return;
@@ -126,15 +172,24 @@ export async function evaluateAnswerController(
     const data = await evaluateAnswerWithGroq({
       userId,
       question,
+      codeSnippet,
       category,
       hint,
       answer: answer || "",
       difficulty,
       roleTitle,
+      localJd,
     });
 
     res.status(HTTP_STATUS.OK).json({ success: true, data });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.isAiEvaluationError) {
+      res.status(HTTP_STATUS.BAD_GATEWAY).json({
+        success: false,
+        message: error.message || "AI evaluation failed. Please retry your answer.",
+      });
+      return;
+    }
     next(error);
   }
 }
@@ -218,14 +273,16 @@ export async function generateScorecardController(
       }
     }
 
-    const { interviewType, difficulty, questions, answers, roleTitle } = req.body;
+    const { interviewType, difficulty, questions, answers, evaluations, roleTitle, localJd } = req.body;
 
     const data = await generateMockScorecardWithGroq({
       interviewType: interviewType || "Mock Interview",
       difficulty: difficulty || "Medium",
       questions: Array.isArray(questions) ? questions : [],
       answers: Array.isArray(answers) ? answers : [],
+      evaluations: Array.isArray(evaluations) ? evaluations : undefined,
       roleTitle,
+      localJd,
       userId,
     });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import {
   createNewTicketApi,
   fetchMySupportTicketsApi,
@@ -24,7 +25,6 @@ export default function FloatingSupportWidget() {
   const [candidateEmail, setCandidateEmail] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
@@ -86,11 +86,6 @@ export default function FloatingSupportWidget() {
     }
   }, [isOpen, activeTab, candidateEmail, candidateId]);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4000);
-  };
-
   const openSupport = () => {
     loadUser();
     setIsOpen(true);
@@ -103,7 +98,7 @@ export default function FloatingSupportWidget() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !description.trim()) {
-      showToast("Please fill in both Subject and Description.");
+      toast.warning("Please fill in both Subject and Description.");
       return;
     }
 
@@ -122,7 +117,7 @@ export default function FloatingSupportWidget() {
         priority,
       });
 
-      showToast(`Support query submitted! Ticket ID: ${newTicket.id}`);
+      toast.success(`Support query submitted! Ticket ID: ${newTicket.id}`);
       setSubject("");
       setDescription("");
       setPriority("Medium");
@@ -135,7 +130,7 @@ export default function FloatingSupportWidget() {
       }, 500);
     } catch (err) {
       console.error("Failed to submit support ticket:", err);
-      showToast("Could not submit ticket. Please try again.");
+      toast.error("Could not submit ticket. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -158,27 +153,6 @@ export default function FloatingSupportWidget() {
 
   return (
     <>
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 100,
-            right: 24,
-            zIndex: 10001,
-            padding: "12px 20px",
-            borderRadius: 12,
-            background: "linear-gradient(135deg, #10b981, #059669)",
-            color: "white",
-            fontWeight: 700,
-            fontSize: 13,
-            boxShadow: "0 10px 25px rgba(16, 185, 129, 0.45)",
-          }}
-        >
-          ✓ {toastMsg}
-        </div>
-      )}
-
       {/* Floating Support Button across all user routes */}
       <Tooltip>
         <TooltipTrigger

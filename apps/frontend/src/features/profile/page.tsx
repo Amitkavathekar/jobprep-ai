@@ -10,6 +10,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { toast } from "sonner"
 
 import type { Education, UserProfile } from "@/types"
 import { fetchCurrentUserApi, updateUserProfileApi } from "@/services/userService"
@@ -239,12 +240,13 @@ function ProfileSettings({
       setForm(isRecord(saved) ? toProfile(saved) : updatedProfile)
       setSaveError("")
       setSaveMessage("Your profile changes have been saved.")
+      toast.success("Your profile changes have been saved.")
     } catch (error) {
       console.error("Unable to save the user's profile.", error)
       setSaveMessage("")
-      setSaveError(
-        "We couldn't save your profile. Please check your connection and try again."
-      )
+      const msg = "We couldn't save your profile. Please check your connection and try again."
+      setSaveError(msg)
+      toast.error(msg)
     }
   }
 

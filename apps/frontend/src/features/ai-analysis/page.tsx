@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import api from "@/lib/axios";
 import { Screen, AIAnalysisProps, ResumeSection, AnalysisData } from "./types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
@@ -718,6 +719,7 @@ export default function AIAnalysis({
       persistAppliedSuggestions(nextSet, nextSections, nextParsed);
       return nextSections;
     });
+    toast.success("Suggestion applied to resume preview!");
   };
 
   const handleUndoSuggestion = (s: AnalysisData["suggestions"][0]) => {
@@ -748,6 +750,7 @@ export default function AIAnalysis({
       persistAppliedSuggestions(nextSet, nextSections, nextParsed);
       return nextSections;
     });
+    toast.info("Suggestion reverted.");
   };
 
   const handleParsedResumeEdit = (updated: ParsedResumeRecord) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import { toast } from "sonner";
 import {
   ArrowDown,
   ArrowUp,
@@ -400,6 +401,7 @@ export default function ReportsPage() {
       ),
     ].join("\n");
     downloadTextFile("JobPrep_AI_Performance_Report.txt", content);
+    toast.success("Performance report exported!");
   }
 
   if (reportsLockedMsg) {

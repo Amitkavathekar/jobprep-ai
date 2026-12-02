@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
@@ -552,6 +553,7 @@ export default function ATSAnalysis({
           window.dispatchEvent(new Event("subscription-usage-updated"));
           window.dispatchEvent(new Event("activity-updated"));
         }
+        toast.success("ATS score analysis updated!");
       }
     } catch (err: any) {
       if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
@@ -567,6 +569,7 @@ export default function ATSAnalysis({
         openUpgradeModal(msg);
       } else {
         console.warn("Real ATS Analysis error, keeping previous score:", err);
+        toast.error("Could not refresh ATS analysis right now.");
       }
     } finally {
       setAnalyzing(false);

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Bell, Check, CheckCheck, Copy, Sparkles, Tag, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
 import {
@@ -174,6 +175,7 @@ export default function UserNotificationsWidget() {
       await markUserNotificationReadApi(id);
     } catch (err) {
       console.error("Failed to mark notification read:", err);
+      toast.error("Failed to mark notification as read.");
     }
   };
 
@@ -183,8 +185,10 @@ export default function UserNotificationsWidget() {
 
     try {
       await markAllUserNotificationsReadApi();
+      toast.success("All notifications marked as read.");
     } catch (err) {
       console.error("Failed to mark all notifications read:", err);
+      toast.error("Failed to mark all notifications as read.");
     }
   };
 
@@ -192,6 +196,7 @@ export default function UserNotificationsWidget() {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(code).catch(() => {});
       setCopiedCode(code);
+      toast.success(`Coupon code "${code}" copied to clipboard!`);
       setTimeout(() => setCopiedCode(null), 2000);
     }
   };

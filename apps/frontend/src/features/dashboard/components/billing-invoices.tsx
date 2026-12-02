@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Download, Eye, FileText, Loader2, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, LoadingSpinner, Modal, StatusBadge } from "@/components/common";
@@ -105,7 +106,9 @@ export function BillingInvoices() {
       setPreviewUrl(objectUrl);
     } catch (err) {
       console.error("Failed to preview invoice PDF:", err);
-      setError("Unable to load the PDF preview. Please try downloading instead.");
+      const msg = "Unable to load the PDF preview. Please try downloading instead.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoadingPdfId(null);
     }
@@ -124,9 +127,12 @@ export function BillingInvoices() {
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+      toast.success("Invoice PDF downloaded.");
     } catch (err) {
       console.error("Failed to download invoice PDF:", err);
-      setError("Unable to download invoice PDF. Please try again.");
+      const msg = "Unable to download invoice PDF. Please try again.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setDownloadingId(null);
     }

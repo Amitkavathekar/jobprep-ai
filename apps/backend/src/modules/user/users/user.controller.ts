@@ -1,10 +1,15 @@
 import { Request, Response, NextFunction } from "express";
-import { getAllUsers } from "./user.service";
+import {
+  getAllUsers,
+  changeUserPassword,
+  deleteUserAccount,
+} from "./user.service";
 import { UserModel } from "./user.model";
 import { getUserActivities, logUserActivity } from "./user-activity.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { getUserSubscriptionAndUsage } from "../subscriptions/subscription-limit.service";
+import { ApiError } from "../../../errors/ApiError";
 
 // GET /api/users/me - strictly retrieves the calling user's live profile from MongoDB
 export const getCurrentUserHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -31,13 +36,15 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
       });
     }
 
-    const user = await UserModel.findById(userId).select("-passwordHash").lean();
+    const user = await UserModel.findById(userId).lean();
     if (!user) {
       return res.status(HTTP_STATUS.NOT_FOUND).json({
         success: false,
         message: "User not found",
       });
     }
+
+    const { passwordHash, ...safeUser } = user;
 
     let subscriptionDetails: any = null;
     try {
@@ -47,8 +54,9 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
     }
 
     const userData: any = {
-      ...user,
+      ...safeUser,
       id: user._id.toString(),
+      hasPassword: Boolean(passwordHash),
       hasActiveSubscription: Boolean(subscriptionDetails?.hasActiveSubscription),
       isSubscribed: Boolean(subscriptionDetails?.hasActiveSubscription),
       plan: subscriptionDetails?.plan?.name || user.plan || "Free",
@@ -238,6 +246,76 @@ export const createUserActivityHandler = async (req: Request, res: Response, nex
       data: activity,
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/users/change-password - change password for the authenticated user
+export const changeUserPasswordHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    const result = await changeUserPassword(userId, {
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: { hasPassword: true },
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// DELETE /api/users/account - permanently delete the authenticated user's account and associated data
+export const deleteCurrentUserHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const result = await deleteUserAccount(userId);
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
     next(error);
   }
 };

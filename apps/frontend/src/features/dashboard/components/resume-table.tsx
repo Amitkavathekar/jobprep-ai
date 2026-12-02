@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useRef, useState, useMemo } from "react"
+import { toast } from "sonner"
 import api from "@/lib/axios"
 import { Button } from "@/components/ui/button"
 import {
@@ -124,14 +125,6 @@ export function ResumeTable() {
   } | null>(null)
   const [resumeToDelete, setResumeToDelete] = useState<ResumeData | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
-  const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null)
-
-  const showToast = (text: string, type: "success" | "error" = "success") => {
-    setNotification({ type, text })
-    setTimeout(() => {
-      setNotification((curr) => (curr?.text === text ? null : curr))
-    }, 4000)
-  }
 
   const fetchResumes = async () => {
     try {
@@ -206,14 +199,14 @@ export function ResumeTable() {
               return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
             })
         )
-        showToast(
+        toast.success(
           res.data.data.is_pinned
             ? `Pinned "${resume.resume_title}"`
             : `Unpinned "${resume.resume_title}"`
         )
       }
     } catch {
-      showToast("Failed to update pin status", "error")
+      toast.error("Failed to update pin status")
     }
   }
 
@@ -225,10 +218,10 @@ export function ResumeTable() {
       if (res.data?.success && res.data.data) {
         setResumes((current) => [res.data.data, ...current])
         notifyResumesUpdated()
-        showToast(`Created copy of "${resume.resume_title}"`)
+        toast.success(`Created copy of "${resume.resume_title}"`)
       }
     } catch {
-      showToast("Failed to duplicate resume", "error")
+      toast.error("Failed to duplicate resume")
     } finally {
       setActionLoading(false)
     }
@@ -243,13 +236,13 @@ export function ResumeTable() {
       if (res.data?.success) {
         setResumes((current) => current.filter((r) => r._id !== resumeToDelete._id))
         notifyResumesUpdated()
-        showToast(`Deleted "${resumeToDelete.resume_title}"`)
+        toast.success(`Deleted "${resumeToDelete.resume_title}"`)
         setResumeToDelete(null)
       } else {
-        showToast(res.data?.message || "Failed to delete resume", "error")
+        toast.error(res.data?.message || "Failed to delete resume")
       }
     } catch {
-      showToast("Failed to delete resume", "error")
+      toast.error("Failed to delete resume")
     } finally {
       setActionLoading(false)
     }
@@ -342,6 +335,7 @@ export function ResumeTable() {
       anchor.download = `${safeTitle}.txt`
       anchor.click()
       URL.revokeObjectURL(url)
+      toast.success(`Exported "${resume.resume_title}" as TXT`)
       return
     }
 
@@ -427,6 +421,7 @@ export function ResumeTable() {
       anchor.download = `${safeTitle}.docx`
       anchor.click()
       URL.revokeObjectURL(url)
+      toast.success(`Exported "${resume.resume_title}" as DOCX`)
       return
     }
 
@@ -436,28 +431,14 @@ export function ResumeTable() {
         `<!DOCTYPE html><html><head><title>${esc(safeTitle)}</title><style>body{font-family:'Inter',-apple-system,sans-serif;padding:40px;color:#1e293b;max-width:800px;margin:0 auto;line-height:1.6;}h1{color:#0f172a;margin:0 0 4px;font-size:26px;font-weight:800;}.role{font-size:14px;font-weight:600;color:#6366f1;margin-bottom:6px;}.contact{font-size:12px;color:#64748b;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #e2e8f0;}.sec{margin-bottom:18px;}.sec-title{font-size:12px;font-weight:700;color:#6366f1;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px;}.sec-text{font-size:13px;color:#334155;white-space:pre-wrap;margin:4px 0 8px;}.item{margin-bottom:10px;}.item-head{display:flex;justify-content:space-between;gap:12px;font-size:13px;}.muted{color:#64748b;font-size:12px;font-weight:400;}</style></head><body><h1>${esc(candidateHeading)}</h1>${resume.job_title ? `<div class="role">${esc(resume.job_title)}</div>` : ""}${resume.contact_info ? `<div class="contact">${esc(resume.contact_info)}</div>` : ""}${sectionBlocks.join("")}<script>window.onload=function(){window.print();}</script></body></html>`
       )
       printWin.document.close()
+      toast.info(`Print preview opened for "${resume.resume_title}"`)
+    } else {
+      toast.warning("Popup blocked. Allow popups to export as PDF.")
     }
   }
 
   return (
     <>
-      {notification && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-2xl backdrop-blur-md transition-all ${
-            notification.type === "success"
-              ? "border-emerald-500/40 bg-emerald-950/80 text-emerald-200 shadow-emerald-900/30"
-              : "border-red-500/40 bg-red-950/80 text-red-200 shadow-red-900/30"
-          }`}
-        >
-          {notification.type === "success" ? (
-            <Check className="size-4 text-emerald-400" />
-          ) : (
-            <X className="size-4 text-red-400" />
-          )}
-          <span>{notification.text}</span>
-        </div>
-      )}
-
       <section
         aria-labelledby="dashboard-resumes-heading"
         className="flex min-h-[395px] flex-col rounded-2xl border border-white/10 bg-linear-to-br from-violet-300/10 via-slate-900/60 to-cyan-300/5 p-5 sm:p-6"
@@ -768,7 +749,7 @@ export function ResumeTable() {
               prev ? { ...prev, resume: updatedResume } : null
             )
             notifyResumesUpdated()
-            showToast(`Resume "${updatedResume.resume_title}" updated successfully!`)
+            toast.success(`Resume "${updatedResume.resume_title}" updated successfully!`)
           }}
         />
       )}

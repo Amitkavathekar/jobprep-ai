@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { toast } from "sonner";
 import { PlanData } from "@/components/admin/PlanModal";
 import {
   Tooltip,
@@ -270,7 +271,7 @@ export default function UserMembershipModal({
                       setProcessingPlanId(plan.id);
                       await onSubscribe(plan);
                     } catch (err: any) {
-                      alert(err?.response?.data?.message || err?.message || "Failed to initiate payment");
+                      toast.error(err?.response?.data?.message || err?.message || "Failed to initiate payment");
                     } finally {
                       setProcessingPlanId(null);
                     }

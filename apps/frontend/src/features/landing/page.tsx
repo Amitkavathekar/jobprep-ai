@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PricingCard, type PricingPlan } from "@/components/landing/PricingCard";
 import api from "@/lib/axios";
@@ -74,6 +75,7 @@ export default function LandingPage() {
     }
     setIsAuthenticated(false);
     setUserRole(null);
+    toast.info("Signed out successfully.");
     router.push("/login");
   };
 

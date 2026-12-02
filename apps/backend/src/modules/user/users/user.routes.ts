@@ -6,6 +6,8 @@ import {
   updateCurrentUserHandler,
   getUserActivitiesHandler,
   createUserActivityHandler,
+  changeUserPasswordHandler,
+  deleteCurrentUserHandler,
 } from "./user.controller";
 
 const router = Router();
@@ -18,6 +20,12 @@ router.put("/profile", authenticate, updateCurrentUserHandler);
 router.put("/me", authenticate, updateCurrentUserHandler);
 router.patch("/profile", authenticate, updateCurrentUserHandler);
 router.patch("/me", authenticate, updateCurrentUserHandler);
+
+// PUT /api/users/change-password - update account password
+router.put("/change-password", authenticate, changeUserPasswordHandler);
+
+// DELETE /api/users/account - permanently delete user account & associated data
+router.delete("/account", authenticate, deleteCurrentUserHandler);
 
 // GET /api/users/getUsers
 router.get("/getUsers", getUsers);

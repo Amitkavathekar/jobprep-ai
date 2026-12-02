@@ -897,10 +897,17 @@ export async function clearLatestAnalysis(userId?: string): Promise<void> {
   if (!userId || !Types.ObjectId.isValid(userId)) {
     return;
   }
-  await AiAnalysis.updateMany(
-    { user_id: new Types.ObjectId(userId), is_cleared: { $ne: true } },
-    { $set: { is_cleared: true } }
-  );
+  const userObjectId = new Types.ObjectId(userId);
+  await Promise.all([
+    AiAnalysis.updateMany(
+      { user_id: userObjectId, is_cleared: { $ne: true } },
+      { $set: { is_cleared: true } }
+    ),
+    JobResume.updateMany(
+      { user_id: userObjectId, job_description_raw: { $exists: true, $ne: "" } },
+      { $set: { job_description_raw: "" } }
+    ),
+  ]);
 }
 
 export interface EditorSuggestionItem {

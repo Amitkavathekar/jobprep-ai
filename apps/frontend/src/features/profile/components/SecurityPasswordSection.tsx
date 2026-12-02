@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff } from "lucide-react"
 import { useState, type FormEvent } from "react"
+import { toast } from "sonner"
 import {
   Tooltip,
   TooltipContent,
@@ -108,16 +109,19 @@ export function SecurityPasswordSection({
 
     if (hasPassword !== false && !currentPassword) {
       setErrorMessage("Please enter your current password.")
+      toast.warning("Please enter your current password.")
       return
     }
 
     if (newPassword.length < 8) {
       setErrorMessage("New password must be at least 8 characters long.")
+      toast.warning("New password must be at least 8 characters long.")
       return
     }
 
     if (newPassword !== confirmPassword) {
       setErrorMessage("New password and confirmation do not match.")
+      toast.warning("New password and confirmation do not match.")
       return
     }
 
@@ -132,12 +136,15 @@ export function SecurityPasswordSection({
       setCurrentPassword("")
       setNewPassword("")
       setConfirmPassword("")
-      setSuccessMessage(response?.message || "Password updated successfully.")
+      const successMsg = response?.message || "Password updated successfully."
+      setSuccessMessage(successMsg)
+      toast.success(successMsg)
     } catch (error: unknown) {
       const apiMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data
           ?.message || "Unable to update your password. Please try again."
       setErrorMessage(apiMessage)
+      toast.error(apiMessage)
     } finally {
       setIsSubmitting(false)
     }

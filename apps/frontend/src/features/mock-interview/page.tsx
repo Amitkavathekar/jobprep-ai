@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Screen } from "@/types";
 import api from "@/lib/axios";
 import { getStoredUserId } from "@/utils/user";
@@ -1191,7 +1192,7 @@ export default function MockInterview({
         err?.response?.data?.message ||
         err?.message ||
         "Could not re-evaluate the edited answer right now.";
-      alert(errMessage);
+      toast.error(errMessage);
     } finally {
       setIsReEvaluatingEdit(false);
     }
@@ -1214,14 +1215,14 @@ export default function MockInterview({
     }
 
     if (!targetRoleInfo.hasJd) {
-      alert(
+      toast.warning(
         "No Job Description (JD) found for your account! Please upload your target JD in the ATS Resume Analyzer or Resume section first."
       );
       return;
     }
     if (activeQuestions.length === 0) {
       if (isGeneratingQuestions) {
-        alert("Questions are currently generating from your uploaded JD. Please wait a moment...");
+        toast.info("Questions are currently generating from your uploaded JD. Please wait a moment...");
       } else {
         fetchJdQuestions(selectedType, targetQuestionCount, difficulty);
       }
@@ -1302,14 +1303,14 @@ export default function MockInterview({
     }
 
     if (!targetRoleInfo.hasJd) {
-      alert(
+      toast.warning(
         "No Job Description (JD) found for your account! Please upload your target JD in the ATS Resume Analyzer or Resume section first."
       );
       return;
     }
     if (activeQuestions.length === 0) {
       if (isGeneratingQuestions) {
-        alert("Questions are currently generating from your uploaded JD. Please wait a moment...");
+        toast.info("Questions are currently generating from your uploaded JD. Please wait a moment...");
       } else {
         fetchJdQuestions(selectedType, targetQuestionCount, difficulty);
       }

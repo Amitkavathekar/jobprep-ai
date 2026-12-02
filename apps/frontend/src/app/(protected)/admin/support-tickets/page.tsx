@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { SupportTicket } from "@/types";
 import {
   Tooltip,
@@ -23,7 +24,6 @@ export default function SupportTicketsScreen() {
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
   const [replyText, setReplyText] = useState("");
   const [modalStatus, setModalStatus] = useState<SupportTicket["status"]>("Open");
-  const [toastMsg, setToastMsg] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
@@ -35,7 +35,7 @@ export default function SupportTicketsScreen() {
       setTickets(list);
     } catch (err) {
       console.error("Error loading support tickets from database:", err);
-      showToast("Failed to load support tickets from server.");
+      toast.error("Failed to load support tickets from server.");
     } finally {
       if (showLoader) setIsLoading(false);
     }
@@ -69,11 +69,6 @@ export default function SupportTicketsScreen() {
     return () => window.removeEventListener("support_tickets_updated", handleUpdate);
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 3000);
-  };
-
   const handleQuickResolve = async (ticket: SupportTicket) => {
     try {
       setUpdatingId(ticket.id);
@@ -83,10 +78,10 @@ export default function SupportTicketsScreen() {
         ticket.adminResponse || "Marked as resolved by Admin."
       );
       setTickets((prev) => replaceTicketInList(prev, updated, ticket));
-      showToast(`Ticket ${ticket.id} marked as Resolved!`);
+      toast.success(`Ticket ${ticket.id} marked as Resolved!`);
     } catch (err) {
       console.error("Failed to resolve support ticket:", err);
-      showToast("Failed to update ticket status. Please try again.");
+      toast.error("Failed to update ticket status. Please try again.");
     } finally {
       setUpdatingId(null);
     }
@@ -108,11 +103,11 @@ export default function SupportTicketsScreen() {
         replyText.trim() || undefined
       );
       setTickets((prev) => replaceTicketInList(prev, updated, selectedTicket));
-      showToast(`Ticket ${selectedTicket.id} updated successfully!`);
+      toast.success(`Ticket ${selectedTicket.id} updated successfully!`);
       setSelectedTicket(null);
     } catch (err) {
       console.error("Failed to update support ticket:", err);
-      showToast("Failed to save response. Please try again.");
+      toast.error("Failed to save response. Please try again.");
     } finally {
       setIsSaving(false);
     }
@@ -173,27 +168,6 @@ export default function SupportTicketsScreen() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "28px 32px" }}>
-      {/* Toast message */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            zIndex: 10000,
-            padding: "12px 20px",
-            borderRadius: 12,
-            background: "linear-gradient(135deg, #10b981, #059669)",
-            color: "white",
-            fontWeight: 700,
-            fontSize: 13,
-            boxShadow: "0 10px 25px rgba(16, 185, 129, 0.4)",
-          }}
-        >
-          ✓ {toastMsg}
-        </div>
-      )}
-
       {/* Top Header & Metrics Grid */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
         <div style={{ padding: 18, borderRadius: 16, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>

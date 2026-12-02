@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { Modal, LoadingSpinner } from "@/components/common";
 import {
   Tooltip,
@@ -21,7 +22,6 @@ export default function NotificationSettingsScreen() {
     "all" | "monetization" | "support" | "system"
   >("all");
   const [loading, setLoading] = useState(true);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // New setting modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -40,11 +40,6 @@ export default function NotificationSettingsScreen() {
   const [broadcastExpiresAt, setBroadcastExpiresAt] = useState("");
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
-  };
-
   // Load from database on mount
   useEffect(() => {
     let mounted = true;
@@ -57,6 +52,7 @@ export default function NotificationSettingsScreen() {
         }
       } catch (err) {
         console.error("Error loading notification settings from database:", err);
+        toast.error("Failed to load notification settings.");
       } finally {
         if (mounted) setLoading(false);
       }
@@ -82,10 +78,10 @@ export default function NotificationSettingsScreen() {
 
     try {
       await updateNotificationSettingApi(targetId, { enabled: newStatus });
-      showToast(`Notification setting updated in database!`);
+      toast.success("Notification setting updated in database!");
     } catch (err) {
       console.error("Failed to update notification setting in database:", err);
-      showToast("Error updating notification setting");
+      toast.error("Error updating notification setting");
     }
   };
 
@@ -104,10 +100,10 @@ export default function NotificationSettingsScreen() {
       setIsModalOpen(false);
       setNewTitle("");
       setNewDesc("");
-      showToast("New notification rule saved to database!");
+      toast.success("New notification rule saved to database!");
     } catch (err) {
       console.error("Failed to create notification setting:", err);
-      showToast("Error saving notification rule");
+      toast.error("Error saving notification rule");
     }
   };
 
@@ -121,7 +117,10 @@ export default function NotificationSettingsScreen() {
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!broadcastTarget || !broadcastMessage.trim()) return;
+    if (!broadcastTarget || !broadcastMessage.trim()) {
+      toast.warning("Please enter a broadcast message.");
+      return;
+    }
 
     const targetId =
       broadcastTarget.id || broadcastTarget._id || broadcastTarget.notificationId || "";
@@ -135,7 +134,7 @@ export default function NotificationSettingsScreen() {
         expiresAt: broadcastExpiresAt ? new Date(broadcastExpiresAt).toISOString() : null,
       });
       setBroadcastTarget(null);
-      showToast(res.message);
+      toast.success(res.message);
     } catch (err: unknown) {
       console.error("Failed to broadcast notification:", err);
       const axiosMsg =
@@ -146,7 +145,7 @@ export default function NotificationSettingsScreen() {
           "string"
           ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
           : undefined;
-      showToast(axiosMsg || "Error sending notification");
+      toast.error(axiosMsg || "Error sending notification");
     } finally {
       setIsBroadcasting(false);
     }
@@ -159,29 +158,6 @@ export default function NotificationSettingsScreen() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px" }}>
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            top: 20,
-            right: 20,
-            zIndex: 1100,
-            background: "rgba(16, 185, 129, 0.9)",
-            border: "1px solid #10b981",
-            color: "white",
-            padding: "10px 16px",
-            borderRadius: 10,
-            fontSize: 12,
-            fontWeight: 700,
-            backdropFilter: "blur(12px)",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.6)",
-          }}
-        >
-          ✓ {toastMsg}
-        </div>
-      )}
-
       {/* Screen Header */}
       <div
         style={{

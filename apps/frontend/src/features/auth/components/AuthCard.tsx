@@ -19,6 +19,7 @@ import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
+import { toast } from "sonner";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -152,8 +153,10 @@ export default function AuthCard({ type }: AuthCardProps) {
       }
 
       if (role === "admin") {
+        toast.success("Welcome back, Admin!");
         router.push("/admin/dashboard");
       } else {
+        toast.success("Signed in successfully!");
         router.push("/user/dashboard");
       }
     } catch (error: any) {
@@ -161,6 +164,7 @@ export default function AuthCard({ type }: AuthCardProps) {
         const message =
         error.response?.data?.message || "Invalid emailid or password";
     setAuthError(message);
+    toast.error(message);
     }
   };
 
@@ -174,11 +178,13 @@ export default function AuthCard({ type }: AuthCardProps) {
         password: data.password,
       });
 
+      toast.success("Account created successfully! Please sign in.");
       router.push("/login");
     } catch (error: any) {
       const message =
         error.response?.data?.message || "Registration failed. Please try again.";
       setAuthError(message);
+      toast.error(message);
     }
   };
 

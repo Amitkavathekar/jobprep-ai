@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { toast } from "sonner";
 import UserMembershipModal from "./UserMembershipModal";
 import { PlanData } from "@/components/admin/PlanModal";
 import api from "@/lib/axios";
@@ -9,11 +10,6 @@ import {
   verifyRazorpayPaymentApi,
 } from "@/services/paymentService";
 import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -34,30 +30,36 @@ export default function MembershipModalProvider() {
   const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
   const [upgradeMessage, setUpgradeMessage] = useState<string | null>(null);
   const [plans, setPlans] = useState<PlanData[]>([]);
-  const [planToast, setPlanToast] = useState<{
-    id: number;
-    title: string;
-    message: string;
-    variant: "expired" | "limit";
-  } | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAutoToastKeyRef = useRef<string | null>(null);
+  const activePlanToastIdRef = useRef<string | number | null>(null);
 
   const triggerTopRightToast = useCallback(
     (message: string, variant: "expired" | "limit" = "limit") => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
+      const title =
+        variant === "expired" ? "Membership Plan Expired" : "Plan Limit Reached";
+      const action = {
+        label: "Upgrade Plan →",
+        onClick: () => {
+          setUpgradeMessage(message);
+          setIsOpen(true);
+        },
+      };
+
+      if (variant === "expired") {
+        activePlanToastIdRef.current = toast.error(title, {
+          id: "plan-status-toast",
+          description: message,
+          duration: 7000,
+          action,
+        });
+      } else {
+        activePlanToastIdRef.current = toast.warning(title, {
+          id: "plan-status-toast",
+          description: message,
+          duration: 7000,
+          action,
+        });
       }
-      setPlanToast({
-        id: Date.now(),
-        title: variant === "expired" ? "Membership Plan Expired" : "Plan Limit Reached",
-        message,
-        variant,
-      });
-      toastTimerRef.current = setTimeout(() => {
-        setPlanToast(null);
-        toastTimerRef.current = null;
-      }, 7000);
     },
     []
   );
@@ -171,7 +173,10 @@ export default function MembershipModalProvider() {
       const customEvent = e as CustomEvent<{ plan?: PlanData }>;
       const plan = customEvent?.detail?.plan;
       lastAutoToastKeyRef.current = null;
-      setPlanToast(null);
+      if (activePlanToastIdRef.current !== null) {
+        toast.dismiss(activePlanToastIdRef.current);
+        activePlanToastIdRef.current = null;
+      }
       if (plan?.id) {
         setCurrentPlanId(plan.id);
       }
@@ -183,9 +188,6 @@ export default function MembershipModalProvider() {
     window.addEventListener("subscription-usage-updated", handleUsageUpdated);
 
     return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
       window.removeEventListener("open-membership-modal", handleOpen);
       window.removeEventListener("plan-limit-toast", handleToast);
       window.removeEventListener("subscription-updated", handleSubUpdated);
@@ -196,7 +198,7 @@ export default function MembershipModalProvider() {
   const handleSubscribe = async (plan: PlanData) => {
     const isLoaded = await loadRazorpayScript();
     if (!isLoaded) {
-      alert("Razorpay payment gateway failed to load. Please check your internet connection.");
+      toast.error("Razorpay payment gateway failed to load. Please check your internet connection.");
       return;
     }
 
@@ -248,6 +250,7 @@ export default function MembershipModalProvider() {
 
             setCurrentPlanId(plan.id);
             setIsOpen(false);
+            toast.success(`${plan.name} membership activated!`);
 
             if (typeof window !== "undefined") {
               window.dispatchEvent(
@@ -257,7 +260,7 @@ export default function MembershipModalProvider() {
           }
         } catch (err: any) {
           console.error("Payment verification failed:", err);
-          alert(
+          toast.error(
             err?.response?.data?.message ||
               "Payment verification failed. Please contact support."
           );
@@ -265,7 +268,7 @@ export default function MembershipModalProvider() {
       },
       modal: {
         ondismiss: function () {
-          console.log("Payment dismissed by user");
+          toast.info("Payment cancelled.");
         },
       },
     };
@@ -275,137 +278,16 @@ export default function MembershipModalProvider() {
   };
 
   return (
-    <>
-      {planToast && (
-        <div
-          key={planToast.id}
-          role="alert"
-          style={{
-            position: "fixed",
-            top: 20,
-            right: 24,
-            zIndex: 10050,
-            width: "min(380px, calc(100vw - 32px))",
-            background: "rgba(15, 23, 42, 0.96)",
-            border:
-              planToast.variant === "expired"
-                ? "1px solid rgba(239, 68, 68, 0.55)"
-                : "1px solid rgba(245, 158, 11, 0.55)",
-            borderRadius: 14,
-            padding: "14px 16px",
-            boxShadow: "0 18px 40px rgba(0, 0, 0, 0.7)",
-            backdropFilter: "blur(16px)",
-            color: "#f8fafc",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 12,
-          }}
-        >
-          <span
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 10,
-              background:
-                planToast.variant === "expired"
-                  ? "rgba(239, 68, 68, 0.18)"
-                  : "rgba(245, 158, 11, 0.18)",
-              border:
-                planToast.variant === "expired"
-                  ? "1px solid rgba(239, 68, 68, 0.45)"
-                  : "1px solid rgba(245, 158, 11, 0.45)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 16,
-              flexShrink: 0,
-            }}
-          >
-            ⚠️
-          </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                color: planToast.variant === "expired" ? "#fca5a5" : "#fcd34d",
-              }}
-            >
-              {planToast.title}
-            </div>
-            <p
-              style={{
-                fontSize: 12.5,
-                color: "#e2e8f0",
-                margin: "4px 0 10px",
-                lineHeight: 1.45,
-              }}
-            >
-              {planToast.message}
-            </p>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setUpgradeMessage(planToast.message);
-                  setIsOpen(true);
-                }}
-                style={{
-                  padding: "5px 12px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: "linear-gradient(135deg, #7c3aed, #ec4899)",
-                  color: "white",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Upgrade Plan →
-              </button>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      onClick={() => setPlanToast(null)}
-                      style={{
-                        marginLeft: "auto",
-                        background: "transparent",
-                        border: "none",
-                        color: "#94a3b8",
-                        fontSize: 12,
-                        cursor: "pointer",
-                        padding: "2px 6px",
-                      }}
-                      aria-label="Dismiss plan notification"
-                    >
-                      ✕
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Dismiss
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <UserMembershipModal
-        isOpen={isOpen}
-        onClose={() => {
-          setIsOpen(false);
-          setUpgradeMessage(null);
-        }}
-        plans={plans}
-        currentPlanId={currentPlanId}
-        upgradeMessage={upgradeMessage}
-        onSubscribe={handleSubscribe}
-      />
-    </>
+    <UserMembershipModal
+      isOpen={isOpen}
+      onClose={() => {
+        setIsOpen(false);
+        setUpgradeMessage(null);
+      }}
+      plans={plans}
+      currentPlanId={currentPlanId}
+      upgradeMessage={upgradeMessage}
+      onSubscribe={handleSubscribe}
+    />
   );
 }

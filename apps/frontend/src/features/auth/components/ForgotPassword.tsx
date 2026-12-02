@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import api from "@/lib/axios";
 import {
   Tooltip,
@@ -46,6 +47,7 @@ export default function ForgotPassword({
 
     if (!email || !email.includes("@")) {
       setError("Please enter a valid email address.");
+      toast.warning("Please enter a valid email address.");
       return;
     }
 
@@ -54,6 +56,7 @@ export default function ForgotPassword({
       await api.post("/auth/forgot-password/send-otp", {
         email: email.trim().toLowerCase(),
       });
+      toast.success("Verification code sent to your email.");
       setStep("verify");
       setResendCountdown(45);
     } catch (err: any) {
@@ -61,6 +64,7 @@ export default function ForgotPassword({
       const message =
         err.response?.data?.message || "Failed to send verification code. Please try again.";
       setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -109,16 +113,19 @@ export default function ForgotPassword({
     const enteredOtp = otp.join("").trim();
     if (enteredOtp.length < 6) {
       setError("Please enter the complete 6-digit verification code.");
+      toast.warning("Please enter the complete 6-digit verification code.");
       return;
     }
 
     if (newPassword.length < 6) {
       setError("Password must be at least 6 characters long.");
+      toast.warning("Password must be at least 6 characters long.");
       return;
     }
 
     if (newPassword !== confirmPassword) {
       setError("Passwords do not match.");
+      toast.warning("Passwords do not match.");
       return;
     }
 
@@ -129,12 +136,14 @@ export default function ForgotPassword({
         otp: enteredOtp,
         newPassword,
       });
+      toast.success("Password reset successfully!");
       setStep("success");
     } catch (err: any) {
       console.error("reset password error:", err);
       const message =
         err.response?.data?.message || "Failed to reset password. Please try again.";
       setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -148,12 +157,14 @@ export default function ForgotPassword({
       await api.post("/auth/forgot-password/send-otp", {
         email: email.trim().toLowerCase(),
       });
+      toast.info("New verification code sent to your email.");
       setResendCountdown(45);
     } catch (err: any) {
       console.error("resend otp error:", err);
       const message =
         err.response?.data?.message || "Failed to resend code. Please try again.";
       setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }

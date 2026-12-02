@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import CompleteProfileModal from "@/features/profile/components/CompleteProfileModal";
 import type { UserProfile, Education } from "@/types";
 import { fetchCurrentUserApi, updateUserProfileApi } from "@/services/userService";
@@ -161,8 +162,10 @@ export default function CompleteProfileModalProvider() {
 
       localStorage.removeItem("show_complete_profile_modal");
       setProfile(result ? parseStoredUser() : updated);
+      toast.success("Profile saved successfully!");
     } catch (e) {
       console.error("Failed to save profile into database:", e);
+      toast.warning("Saved locally. Could not sync profile to server.");
       // Fallback: update local storage if offline
       try {
         const raw = localStorage.getItem("user");

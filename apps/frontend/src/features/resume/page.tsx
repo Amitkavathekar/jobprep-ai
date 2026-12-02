@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import {
   AlertTriangle,
   ArrowRight,
@@ -454,6 +455,7 @@ export default function ResumePage() {
         }
 
         window.dispatchEvent(new Event("jobprep_resumes_updated"))
+        toast.success("Resume parsed successfully!")
         return savedId || null
       }
       return null
@@ -464,6 +466,7 @@ export default function ResumePage() {
           err?.message ||
           "Could not parse the uploaded resume."
         setFileError(msg)
+        toast.error(msg)
       }
       return null
     } finally {
@@ -477,14 +480,17 @@ export default function ResumePage() {
     const extension = `.${file.name.split(".").pop()?.toLowerCase() ?? ""}`
     if (!ACCEPTED_EXTENSIONS.includes(extension)) {
       setFileError("Choose a PDF, DOCX, or TXT file.")
+      toast.warning("Choose a PDF, DOCX, or TXT file.")
       return
     }
     if (file.size > MAX_FILE_SIZE) {
       setFileError("Your file is larger than the 5MB limit.")
+      toast.warning("Your file is larger than the 5MB limit.")
       return
     }
     if (file.size === 0) {
       setFileError("This file is empty. Choose a different resume.")
+      toast.warning("This file is empty. Choose a different resume.")
       return
     }
 
@@ -627,6 +633,7 @@ export default function ResumePage() {
           window.dispatchEvent(new Event("storage"))
           window.dispatchEvent(new Event("subscription-usage-updated"))
           window.dispatchEvent(new Event("jobprep_resumes_updated"))
+          toast.success("AI resume analysis ready!")
           router.push("/user/ai-analysis")
           return
         } else {
@@ -663,6 +670,7 @@ export default function ResumePage() {
         }
 
         setFileError("Please choose your resume file to run AI analysis.")
+        toast.warning("Please choose your resume file to run AI analysis.")
       }
     } catch (err: any) {
       console.error("AI Analysis error:", err)
@@ -676,6 +684,8 @@ export default function ResumePage() {
           if (data) setSubInfo(data)
         })
         openUpgradeModal(msg)
+      } else {
+        toast.error(msg)
       }
     } finally {
       setIsAnalyzing(false)

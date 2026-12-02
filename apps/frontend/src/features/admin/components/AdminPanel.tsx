@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
@@ -59,14 +60,6 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [notification, setNotification] = useState<string | null>(null);
-
-  const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification((curr) => (curr === msg ? null : curr));
-    }, 3500);
-  };
 
   const addAuditLog = (action: string, targetId: string, type: string = "User Action") => {
     logAdminActivity({
@@ -262,14 +255,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   }, [activeKpiModal, dashboardFilteredUsers]);
 
   const promptSuspendUser = async (user: AdminUser) => {
+    const toastId = toast.loading(`Updating status for ${user.name}...`);
     try {
-      showNotification(`Updating status for ${user.name}...`);
       const updated = await suspendUserApi(user.id);
       setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
-      showNotification(`Account status for ${user.name} is now ${updated.status}`);
+      toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
         user.id,
@@ -284,7 +277,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
-      showNotification(`Account status updated to ${newStatus}`);
+      toast.warning(`Account status updated to ${newStatus}`, { id: toastId });
     }
   };
 
@@ -316,31 +309,6 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px", minHeight: "100%", background: "#090919", color: "#f8fafc" }}>
-      {/* Toast Notification */}
-      {notification && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.95)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 9999,
-            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>✅</span>
-          <span>{notification}</span>
-        </div>
-      )}
-
       {/* Selected Candidate User Detail View Modal */}
       {selectedUserDetail && (
         <div
@@ -369,31 +337,31 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                     ...updated,
                     plan: newPlan,
                   });
-                  showNotification(`Plan updated to ${newPlan}`);
+                  toast.success(`Plan updated to ${newPlan}`);
                   addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, "User Action");
                 } catch (err: any) {
                   const updated = { ...usr, plan: newPlan };
                   setUsers((prev) => prev.map((u) => (u.id === usr.id ? updated : u)));
                   setSelectedUserDetail(updated);
-                  showNotification(`Plan updated to ${newPlan}`);
+                  toast.warning(`Plan updated to ${newPlan}`);
                 }
               }}
               onIssueRefund={async (usr, amt) => {
                 try {
                   await issueUserRefundApi(usr.id, amt);
-                  showNotification(`Refund of ${amt} issued to ${usr.name}`);
+                  toast.success(`Refund of ${amt} issued to ${usr.name}`);
                   addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, "User Action");
                 } catch (err: any) {
-                  showNotification(`Refund of ${amt} recorded for ${usr.name}`);
+                  toast.error(err?.message || `Failed to issue refund to ${usr.name}`);
                 }
               }}
               onResetPassword={async (usr) => {
                 try {
                   await resetUserPasswordApi(usr.id);
-                  showNotification(`Password reset link emailed to ${usr.email}`);
+                  toast.success(`Password reset link emailed to ${usr.email}`);
                   addAuditLog(`Reset password for ${usr.name}`, usr.id, "User Action");
                 } catch (err: any) {
-                  showNotification(`Password reset link generated for ${usr.email}`);
+                  toast.error(err?.message || `Failed to send reset link to ${usr.email}`);
                 }
               }}
             />
@@ -1455,25 +1423,25 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             try {
               const updated = await changeUserPlanApi(usr.id, newPlan);
               setUsers((prev) => prev.map((u) => (u.id === usr.id ? updated : u)));
-              showNotification(`Plan updated to ${newPlan}`);
+              toast.success(`Plan updated to ${newPlan}`);
             } catch (err: any) {
-              showNotification(err?.message || "Failed to update plan");
+              toast.error(err?.message || "Failed to update plan");
             }
           }}
           onIssueRefund={async (usr, amt) => {
             try {
               await issueUserRefundApi(usr.id, amt);
-              showNotification(`Refund of ${amt} issued to ${usr.name}`);
+              toast.success(`Refund of ${amt} issued to ${usr.name}`);
             } catch (err: any) {
-              showNotification(err?.message || "Failed to issue refund");
+              toast.error(err?.message || "Failed to issue refund");
             }
           }}
           onResetPassword={async (usr) => {
             try {
               await resetUserPasswordApi(usr.id);
-              showNotification(`Password reset link emailed to ${usr.email}`);
+              toast.success(`Password reset link emailed to ${usr.email}`);
             } catch (err: any) {
-              showNotification(err?.message || "Failed to send reset link");
+              toast.error(err?.message || "Failed to send reset link");
             }
           }}
         />

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import api from "@/lib/axios";
 import {
   StatCard,
@@ -44,12 +45,6 @@ export default function AdminPaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
 
   const loadPayments = async () => {
     try {
@@ -63,6 +58,7 @@ export default function AdminPaymentsPage() {
       }
     } catch (err) {
       console.error("Failed to fetch payments from database:", err);
+      toast.error("Failed to load payments from database.");
     } finally {
       setLoading(false);
     }
@@ -83,9 +79,9 @@ export default function AdminPaymentsPage() {
       setTransactions((prev) =>
         prev.map((t) => (t.transactionId === txn.transactionId ? { ...t, status: "Refunded" } : t))
       );
-      showToast(`Refund processed for transaction ${txn.transactionId}`);
+      toast.success(`Refund processed for transaction ${txn.transactionId}`);
     } catch {
-      showToast(`Error processing refund`);
+      toast.error("Error processing refund");
     }
   };
 
@@ -102,26 +98,6 @@ export default function AdminPaymentsPage() {
 
   return (
     <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.9)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 700,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            zIndex: 9999,
-          }}
-        >
-          ✓ {toastMessage}
-        </div>
-      )}
-
       {/* Screen Header */}
       <div style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: "white" }}>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { toast } from "sonner";
 import {
   Tooltip,
   TooltipContent,
@@ -87,16 +88,6 @@ export default function AiModelsPage() {
   const [newProvider, setNewProvider] = useState("Groq");
   const [targetFeatureId, setTargetFeatureId] = useState("mock-interview");
 
-  // Toast feedback
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((curr) => (curr === msg ? null : curr));
-    }, 3200);
-  };
-
   const handleProviderChange = (featureId: string, newProv: string) => {
     const availableModels = providersCatalog[newProv] || [];
     const fallbackModel = availableModels[0] || "Default Model";
@@ -108,19 +99,22 @@ export default function AiModelsPage() {
           : ft
       )
     );
-    showToast(`Updated router for ${features.find((f) => f.id === featureId)?.name}: ${newProv}`);
+    toast.info(`Updated router for ${features.find((f) => f.id === featureId)?.name}: ${newProv}`);
   };
 
   const handleModelChange = (featureId: string, newModel: string) => {
     setFeatures((prev) =>
       prev.map((ft) => (ft.id === featureId ? { ...ft, model: newModel } : ft))
     );
-    showToast(`Model updated to ${newModel}`);
+    toast.success(`Model updated to ${newModel}`);
   };
 
   const handleRegisterNewModel = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newModelName.trim()) return;
+    if (!newModelName.trim()) {
+      toast.warning("Please enter a model name.");
+      return;
+    }
 
     const trimmedModel = newModelName.trim();
     const trimmedProvider = newProvider.trim();
@@ -150,7 +144,7 @@ export default function AiModelsPage() {
 
     setIsRegisterModalOpen(false);
     setNewModelName("");
-    showToast(`Registered "${trimmedModel}" under ${trimmedProvider} successfully!`);
+    toast.success(`Registered "${trimmedModel}" under ${trimmedProvider} successfully!`);
   };
 
   return (
@@ -165,31 +159,6 @@ export default function AiModelsPage() {
         gap: 22,
       }}
     >
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.95)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 9999,
-            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>✅</span>
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
       {/* TOP MODULE HEADER */}
       <div>
         <h1
