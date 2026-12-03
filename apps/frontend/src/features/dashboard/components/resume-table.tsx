@@ -1156,25 +1156,16 @@ function ResumePreviewEditModal({
                 </>
               )}
             </button>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label="Close resume modal"
-                    className="text-slate-300 hover:text-white"
-                    disabled={submitting}
-                    onClick={onClose}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <X aria-hidden="true" className="size-4" />
-                  </Button>
-                }
-              />
-              <TooltipContent side="left" sideOffset={6}>
-                Close
-              </TooltipContent>
-            </Tooltip>
+            <Button
+              aria-label="Close resume modal"
+              className="text-slate-300 hover:text-white"
+              disabled={submitting}
+              onClick={onClose}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </Button>
           </div>
         </div>
 

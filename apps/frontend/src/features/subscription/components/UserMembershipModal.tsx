@@ -3,11 +3,6 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { PlanData } from "@/components/admin/PlanModal";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 export interface UserMembershipModalProps {
   isOpen: boolean;
@@ -27,8 +22,11 @@ export default function UserMembershipModal({
   onSubscribe,
 }: UserMembershipModalProps) {
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
+  const [hoveredPlanId, setHoveredPlanId] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const hasActivePlan = Boolean(currentPlanId && currentPlanId.trim());
 
   return (
     <div
@@ -65,36 +63,27 @@ export default function UserMembershipModal({
             </h2>
 
           </div>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Close Modal"
-                  onClick={onClose}
-                  style={{
-                    background: "rgba(255, 255, 255, 0.08)",
-                    border: "1px solid rgba(255, 255, 255, 0.12)",
-                    color: "rgba(255, 255, 255, 0.7)",
-                    borderRadius: "50%",
-                    width: 36,
-                    height: 36,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    fontSize: 18,
-                    transition: "all 0.2s ease",
-                  }}
-                >
-                  ✕
-                </button>
-              }
-            />
-            <TooltipContent side="left" sideOffset={6}>
-              Close Modal
-            </TooltipContent>
-          </Tooltip>
+          <button
+            type="button"
+            aria-label="Close Modal"
+            onClick={onClose}
+            style={{
+              background: "rgba(255, 255, 255, 0.08)",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              color: "rgba(255, 255, 255, 0.7)",
+              borderRadius: "50%",
+              width: 36,
+              height: 36,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              fontSize: 18,
+              transition: "all 0.2s ease",
+            }}
+          >
+            ✕
+          </button>
         </div>
 
         {/* Upgrade alert notification if limit reached or subscription expired */}
@@ -136,27 +125,44 @@ export default function UserMembershipModal({
                 currentPlanId.toLowerCase() === plan.name.toLowerCase())
             );
             const isPopular = plan.popular || plan.badge?.toLowerCase().includes("popular");
+            const isHovered = hoveredPlanId === plan.id;
+            const isButtonDisabled = Boolean(isCurrent || hasActivePlan || processingPlanId);
 
             return (
               <div
                 key={plan.id}
+                onMouseEnter={() => setHoveredPlanId(plan.id)}
+                onMouseLeave={() => setHoveredPlanId((prev) => (prev === plan.id ? null : prev))}
                 style={{
                   position: "relative",
-                  background: isPopular
-                    ? "linear-gradient(160deg, rgba(124, 58, 237, 0.2), rgba(15, 15, 42, 0.9))"
-                    : "rgba(255, 255, 255, 0.03)",
-                  border: isPopular
-                    ? "2px solid rgba(124, 58, 237, 0.7)"
-                    : "1px solid rgba(255, 255, 255, 0.08)",
+                  background: isHovered
+                    ? isPopular
+                      ? "linear-gradient(160deg, rgba(124, 58, 237, 0.28), rgba(15, 15, 42, 0.95))"
+                      : "rgba(255, 255, 255, 0.06)"
+                    : isPopular
+                      ? "linear-gradient(160deg, rgba(124, 58, 237, 0.2), rgba(15, 15, 42, 0.9))"
+                      : "rgba(255, 255, 255, 0.03)",
+                  border: isHovered
+                    ? isPopular
+                      ? "2px solid rgba(167, 139, 250, 0.95)"
+                      : "1px solid rgba(139, 92, 246, 0.55)"
+                    : isPopular
+                      ? "2px solid rgba(124, 58, 237, 0.7)"
+                      : "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: 18,
                   padding: "18px 18px",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  boxShadow: isPopular
-                    ? "0 12px 30px rgba(124, 58, 237, 0.3)"
-                    : undefined,
-                  transition: "transform 0.2s ease, border-color 0.2s ease",
+                  transform: isHovered ? "translateY(-6px)" : "translateY(0)",
+                  boxShadow: isHovered
+                    ? isPopular
+                      ? "0 18px 42px rgba(124, 58, 237, 0.42)"
+                      : "0 14px 32px rgba(124, 58, 237, 0.22)"
+                    : isPopular
+                      ? "0 12px 30px rgba(124, 58, 237, 0.3)"
+                      : undefined,
+                  transition: "transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease",
                 }}
               >
                 {plan.badge && (
@@ -241,7 +247,14 @@ export default function UserMembershipModal({
                 {/* Button */}
                 <button
                   type="button"
-                  className={isPopular ? "btn-primary" : "btn-ghost"}
+                  className={`${isPopular ? "btn-primary" : "btn-ghost"} disabled:pointer-events-none`}
+                  title={
+                    isCurrent
+                      ? "This is your currently active plan"
+                      : hasActivePlan
+                        ? "You already have an active membership plan"
+                        : undefined
+                  }
                   style={{
                     width: "100%",
                     padding: "9px 12px",
@@ -252,12 +265,12 @@ export default function UserMembershipModal({
                     background: isCurrent ? "rgba(16, 185, 129, 0.2)" : undefined,
                     borderColor: isCurrent ? "#10b981" : undefined,
                     color: isCurrent ? "#10b981" : undefined,
-                    opacity: processingPlanId === plan.id ? 0.7 : 1,
-                    cursor: isCurrent || processingPlanId ? "not-allowed" : "pointer",
+                    opacity: isCurrent ? 1 : isButtonDisabled ? 0.45 : 1,
+                    cursor: isButtonDisabled ? "not-allowed" : "pointer",
                   }}
-                  disabled={Boolean(isCurrent || processingPlanId)}
+                  disabled={isButtonDisabled}
                   onClick={async () => {
-                    if (isCurrent || processingPlanId) return;
+                    if (isButtonDisabled) return;
                     try {
                       setProcessingPlanId(plan.id);
                       await onSubscribe(plan);

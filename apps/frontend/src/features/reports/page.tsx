@@ -795,23 +795,14 @@ export default function ReportsPage() {
                   <span className="font-normal text-slate-400"> · {selectedAnalysis.date}</span>
                 </p>
               </div>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="Close analysis report"
-                      onClick={() => setSelectedAnalysis(null)}
-                      className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
-                    >
-                      <X size={16} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Close
-                </TooltipContent>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="Close analysis report"
+                onClick={() => setSelectedAnalysis(null)}
+                className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
+              >
+                <X size={16} />
+              </button>
             </div>
 
             <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -876,23 +867,14 @@ export default function ReportsPage() {
                   <span className="font-normal text-slate-400"> · {selectedInterview.date} ({selectedInterview.duration})</span>
                 </p>
               </div>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="Close interview scorecard"
-                      onClick={() => setSelectedInterview(null)}
-                      className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
-                    >
-                      <X size={16} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Close
-                </TooltipContent>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="Close interview scorecard"
+                onClick={() => setSelectedInterview(null)}
+                className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-slate-300 transition hover:bg-white/10"
+              >
+                <X size={16} />
+              </button>
             </div>
 
             <div className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.07] p-5 sm:flex-row sm:items-center">

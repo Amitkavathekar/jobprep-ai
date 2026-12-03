@@ -25,6 +25,7 @@ export interface AdminUser {
   name: string;
   email: string;
   plan: string; // 'Basic' | 'Plus' | 'Pro' | 'Elite' | 'None'
+  purchasedPlan?: string;
   planExpiry?: string;
   status: 'Active' | 'Suspended' | 'Expired';
   joined: string;

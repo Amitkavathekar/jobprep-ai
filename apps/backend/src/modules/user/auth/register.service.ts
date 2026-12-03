@@ -4,7 +4,27 @@ import { BadRequestError } from "../../../errors/BadRequestError";
 import { hashPassword } from "../../../shared/utils/password.util";
 
 export const registerUser = async (data: RegisterUserInput) => {
-  const email = data.email;
+  const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+  const fullName = typeof data.fullName === "string" ? data.fullName.trim() : "";
+  const password = typeof data.password === "string" ? data.password : "";
+
+  if (!fullName || fullName.length < 2 || fullName.length > 50) {
+    throw new BadRequestError("Full name must be between 2 and 50 characters");
+  }
+
+  if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(fullName)) {
+    throw new BadRequestError("Full name can only contain letters and spaces");
+  }
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new BadRequestError("Please provide a valid email address");
+  }
+
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+    throw new BadRequestError(
+      "Password must be at least 8 characters and include at least one uppercase letter and one number"
+    );
+  }
 
   const existingUser = await UserModel.findOne({
     email,
@@ -14,11 +34,12 @@ export const registerUser = async (data: RegisterUserInput) => {
     throw new BadRequestError("User already exists in database");
   }
 
-  const { password, ...userData } = data;
+  const { password: _password, ...userData } = data;
   const passwordHash = await hashPassword(password);
 
   const user = await UserModel.create({
     ...userData,
+    fullName,
     email,
     passwordHash,
   });

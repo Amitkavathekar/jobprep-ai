@@ -45,8 +45,10 @@ const registerSchema = z
   .object({
     fullName: z
       .string()
+      .trim()
       .min(2, "Full name must be at least 2 characters")
-      .max(50, "Full name must be less than 50 characters"),
+      .max(50, "Full name must be less than 50 characters")
+      .regex(/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/, "Full name can only contain letters and spaces"),
 
     email: z
       .string()
@@ -112,6 +114,7 @@ export default function AuthCard({ type }: AuthCardProps) {
   //register form
   const registerForm = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
+    mode: "onChange",
     defaultValues: {
       fullName: "",
       email: "",
@@ -119,6 +122,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       confirmPassword: "",
     },
   });
+  const fullNameField = registerForm.register("fullName");
 //submit
 
   const onLogin = async (data: LoginFormData) => {
@@ -380,7 +384,14 @@ export default function AuthCard({ type }: AuthCardProps) {
                       type="text"
                       placeholder="Amit K"
                       autoComplete="name"
-                      {...registerForm.register("fullName")}
+                      {...fullNameField}
+                      onChange={(e) => {
+                        const sanitized = e.target.value.replace(/[^A-Za-z\s]/g, "");
+                        if (sanitized !== e.target.value) {
+                          e.target.value = sanitized;
+                        }
+                        fullNameField.onChange(e);
+                      }}
                       className="h-9 rounded-lg border-white/10 bg-white/4 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                     />
 
@@ -436,6 +447,11 @@ export default function AuthCard({ type }: AuthCardProps) {
                         id="password"
                         type={showRegisterPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          toast.warning("Pasting into the password field is not allowed.");
+                        }}
+                        onDrop={(e) => e.preventDefault()}
                         {...registerForm.register("password")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
@@ -486,6 +502,11 @@ export default function AuthCard({ type }: AuthCardProps) {
                         id="confirmPassword"
                         type={showRegisterConfirmPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          toast.warning("Pasting into the password field is not allowed.");
+                        }}
+                        onDrop={(e) => e.preventDefault()}
                         {...registerForm.register("confirmPassword")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
@@ -526,7 +547,8 @@ export default function AuthCard({ type }: AuthCardProps) {
 
                   <Button
                     type="submit"
-                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 sm:h-9"
+                    disabled={!registerForm.formState.isValid || registerForm.formState.isSubmitting}
+                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 sm:h-9"
                   >
                     Create Account →
                   </Button>

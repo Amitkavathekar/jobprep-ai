@@ -1,13 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import api from "@/lib/axios";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 interface ForgotPasswordProps {
   onBackToLogin: () => void;
@@ -15,18 +11,17 @@ interface ForgotPasswordProps {
   defaultEmail?: string;
 }
 
+export const FORGOT_PASSWORD_RESET_STORAGE_KEY = "forgot_password_reset_session";
+
 export default function ForgotPassword({
   onBackToLogin,
   onBackToLanding,
   defaultEmail = "",
 }: ForgotPasswordProps) {
-  const [step, setStep] = useState<"request" | "verify" | "success">("request");
+  const router = useRouter();
+  const [step, setStep] = useState<"request" | "verify">("request");
   const [email, setEmail] = useState(defaultEmail);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendCountdown, setResendCountdown] = useState(45);
@@ -71,15 +66,14 @@ export default function ForgotPassword({
   };
 
   const handleOtpChange = (index: number, value: string) => {
-    if (value.length > 1) {
-      value = value.slice(-1);
-    }
+    const numeric = value.replace(/\D/g, "");
+    const digit = numeric.length > 1 ? numeric.slice(-1) : numeric;
     const newOtp = [...otp];
-    newOtp[index] = value;
+    newOtp[index] = digit;
     setOtp(newOtp);
 
     // Auto-focus next input
-    if (value && index < 5) {
+    if (digit && index < 5) {
       const nextInput = document.getElementById(`otp-input-${index + 1}`);
       nextInput?.focus();
     }
@@ -106,7 +100,7 @@ export default function ForgotPassword({
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -117,31 +111,28 @@ export default function ForgotPassword({
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError("Password must be at least 6 characters long.");
-      toast.warning("Password must be at least 6 characters long.");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setError("Passwords do not match.");
-      toast.warning("Passwords do not match.");
-      return;
-    }
+    const normalizedEmail = email.trim().toLowerCase();
 
     try {
       setLoading(true);
-      await api.post("/auth/forgot-password/reset-password", {
-        email: email.trim().toLowerCase(),
+      await api.post("/auth/forgot-password/verify-otp", {
+        email: normalizedEmail,
         otp: enteredOtp,
-        newPassword,
       });
-      toast.success("Password reset successfully!");
-      setStep("success");
+
+      try {
+        sessionStorage.setItem(
+          FORGOT_PASSWORD_RESET_STORAGE_KEY,
+          JSON.stringify({ email: normalizedEmail, otp: enteredOtp })
+        );
+      } catch {}
+
+      toast.success("OTP verified! Please set your new password.");
+      router.push("/forgot-password/reset-password");
     } catch (err: any) {
-      console.error("reset password error:", err);
+      console.error("verify otp error:", err);
       const message =
-        err.response?.data?.message || "Failed to reset password. Please try again.";
+        err.response?.data?.message || "Invalid or expired verification code.";
       setError(message);
       toast.error(message);
     } finally {
@@ -169,22 +160,6 @@ export default function ForgotPassword({
       setLoading(false);
     }
   };
-
-  // Password strength check
-  const getPasswordStrength = (pwd: string) => {
-    if (!pwd) return { score: 0, label: "", color: "" };
-    let score = 0;
-    if (pwd.length >= 8) score++;
-    if (/[A-Z]/.test(pwd)) score++;
-    if (/[0-9]/.test(pwd)) score++;
-    if (/[^A-Za-z0-9]/.test(pwd)) score++;
-
-    if (score <= 1) return { score: 1, label: "Weak", color: "#ef4444" };
-    if (score === 2 || score === 3) return { score: 2, label: "Good", color: "#f59e0b" };
-    return { score: 3, label: "Strong", color: "#10b981" };
-  };
-
-  const strength = getPasswordStrength(newPassword);
 
   return (
     <div className="mesh-bg relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden px-4 py-12">
@@ -379,7 +354,7 @@ export default function ForgotPassword({
             </div>
           )}
 
-          {/* STEP 2: Verify Code & Set New Password */}
+          {/* STEP 2: Verify OTP Code */}
           {step === "verify" && (
             <div>
               <div style={{ textAlign: "center", marginBottom: 20 }}>
@@ -401,14 +376,17 @@ export default function ForgotPassword({
                   ✉️
                 </div>
                 <h2 style={{ fontSize: 20, fontWeight: 700, color: "#fff", marginBottom: 6 }}>
-                  Reset Your Password
+                  Verify Your Code
                 </h2>
                 <p style={{ fontSize: 13, color: "rgba(148,163,184,0.8)", lineHeight: 1.4 }}>
                   Code sent to <span style={{ color: "#67e8f9", fontWeight: 600 }}>{email}</span>
                   {" • "}
                   <button
                     type="button"
-                    onClick={() => setStep("request")}
+                    onClick={() => {
+                      setError(null);
+                      setStep("request");
+                    }}
                     style={{
                       background: "none",
                       border: "none",
@@ -441,7 +419,7 @@ export default function ForgotPassword({
                 </div>
               )}
 
-              <form onSubmit={handleResetPassword} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <form onSubmit={handleVerifyOtp} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div>
                   <label
                     style={{
@@ -480,149 +458,6 @@ export default function ForgotPassword({
                         }}
                       />
                     ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 500,
-                      color: "rgba(148,163,184,0.8)",
-                      display: "block",
-                      marginBottom: 6,
-                    }}
-                  >
-                    New Password
-                  </label>
-                  <div style={{ position: "relative" }}>
-                    <input
-                      className="glass-input"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Minimum 6 characters"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      style={{ width: "100%", paddingRight: 40 }}
-                      required
-                    />
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={showPassword ? "Hide password" : "Show password"}
-                            onClick={() => setShowPassword(!showPassword)}
-                            style={{
-                              position: "absolute",
-                              right: 10,
-                              top: "50%",
-                              transform: "translateY(-50%)",
-                              background: "none",
-                              border: "none",
-                              color: "rgba(148,163,184,0.8)",
-                              cursor: "pointer",
-                              fontSize: 14,
-                              padding: 4,
-                            }}
-                          >
-                            {showPassword ? "🙈" : "👁️"}
-                          </button>
-                        }
-                      />
-                      <TooltipContent side="top" sideOffset={6}>
-                        {showPassword ? "Hide password" : "Show password"}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  {/* Password strength indicator */}
-                  {newPassword && (
-                    <div style={{ marginTop: 6 }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          fontSize: 11,
-                          marginBottom: 4,
-                          color: "rgba(148,163,184,0.7)",
-                        }}
-                      >
-                        <span>Strength:</span>
-                        <span style={{ color: strength.color, fontWeight: 600 }}>{strength.label}</span>
-                      </div>
-                      <div
-                        style={{
-                          height: 4,
-                          width: "100%",
-                          background: "rgba(255,255,255,0.08)",
-                          borderRadius: 2,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <div
-                          style={{
-                            height: "100%",
-                            width: `${(strength.score / 3) * 100}%`,
-                            background: strength.color,
-                            transition: "all 0.3s ease",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 500,
-                      color: "rgba(148,163,184,0.8)",
-                      display: "block",
-                      marginBottom: 6,
-                    }}
-                  >
-                    Confirm New Password
-                  </label>
-                  <div style={{ position: "relative" }}>
-                    <input
-                      className="glass-input"
-                      type={showConfirmPassword ? "text" : "password"}
-                      placeholder="Re-enter new password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      style={{ width: "100%", paddingRight: 40 }}
-                      required
-                    />
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                            style={{
-                              position: "absolute",
-                              right: 10,
-                              top: "50%",
-                              transform: "translateY(-50%)",
-                              background: "none",
-                              border: "none",
-                              color: "rgba(148,163,184,0.8)",
-                              cursor: "pointer",
-                              fontSize: 14,
-                              padding: 4,
-                            }}
-                          >
-                            {showConfirmPassword ? "🙈" : "👁️"}
-                          </button>
-                        }
-                      />
-                      <TooltipContent side="top" sideOffset={6}>
-                        {showConfirmPassword ? "Hide password" : "Show password"}
-                      </TooltipContent>
-                    </Tooltip>
                   </div>
                 </div>
 
@@ -680,7 +515,7 @@ export default function ForgotPassword({
                       }}
                     />
                   ) : (
-                    "Reset Password & Finish →"
+                    "Verify OTP →"
                   )}
                 </button>
               </form>
@@ -700,62 +535,6 @@ export default function ForgotPassword({
                   ← Back to Sign In
                 </span>
               </div>
-            </div>
-          )}
-
-          {/* STEP 3: Success Screen */}
-          {step === "success" && (
-            <div style={{ textAlign: "center", padding: "10px 0" }}>
-              <div
-                style={{
-                  width: 60,
-                  height: 60,
-                  borderRadius: "50%",
-                  background: "rgba(16, 185, 129, 0.15)",
-                  border: "1px solid rgba(16, 185, 129, 0.4)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  margin: "0 auto 18px auto",
-                  fontSize: 28,
-                  color: "#34d399",
-                  boxShadow: "0 0 25px rgba(16, 185, 129, 0.3)",
-                }}
-              >
-                ✓
-              </div>
-
-              <h2 style={{ fontSize: 22, fontWeight: 700, color: "#fff", marginBottom: 8 }}>
-                Password Updated!
-              </h2>
-
-              <p
-                style={{
-                  fontSize: 14,
-                  color: "rgba(148,163,184,0.8)",
-                  lineHeight: 1.6,
-                  marginBottom: 24,
-                }}
-              >
-                Your password has been successfully reset. You can now securely sign in to JobPrep AI with your new password.
-              </p>
-
-              <button
-                type="button"
-                onClick={onBackToLogin}
-                className="btn-primary"
-                style={{
-                  width: "100%",
-                  padding: "13px 0",
-                  fontSize: 15,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                }}
-              >
-                Sign In Now →
-              </button>
             </div>
           )}
         </div>

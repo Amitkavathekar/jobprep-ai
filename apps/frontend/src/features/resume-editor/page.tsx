@@ -475,11 +475,11 @@ function replaceTextInParsedRecord(
     const nextExp = workExp.map((w, idx) =>
       idx === 0
         ? {
-            ...w,
-            description: w.description?.includes(cleanTo)
-              ? w.description
-              : `${w.description || ""}\n${cleanTo.startsWith("•") ? cleanTo : `• ${cleanTo}`}`.trim(),
-          }
+          ...w,
+          description: w.description?.includes(cleanTo)
+            ? w.description
+            : `${w.description || ""}\n${cleanTo.startsWith("•") ? cleanTo : `• ${cleanTo}`}`.trim(),
+        }
         : w
     );
     return {
@@ -731,10 +731,10 @@ export default function ResumeEditor({
         const aiSections: ResumeSectionItem[] =
           activeData?.resumeSections && Array.isArray(activeData.resumeSections) && activeData.resumeSections.length > 0
             ? activeData.resumeSections.map((s: any) => ({
-                title: s.title || "Section",
-                isHeader: Boolean(s.isHeader),
-                content: s.content || "",
-              }))
+              title: s.title || "Section",
+              isHeader: Boolean(s.isHeader),
+              content: s.content || "",
+            }))
             : [];
 
         if (aiSections.length > 0 || activeData?.parsedResume) {
@@ -909,16 +909,16 @@ export default function ResumeEditor({
               const tailored: Suggestion[] =
                 apiItems.length > 0
                   ? apiItems.map((item, idx) => ({
-                      id: typeof item.id === "number" ? item.id : idx + 1,
-                      section: String(item.section || "Resume"),
-                      type: String(item.type || "Alignment"),
-                      status: "pending" as Status,
-                      original: String(item.original || ""),
-                      suggested: String(item.suggested || ""),
-                      impact: (["high", "medium", "low"].includes(String(item.impact).toLowerCase())
-                        ? String(item.impact).toLowerCase()
-                        : "medium") as "high" | "medium" | "low",
-                    }))
+                    id: typeof item.id === "number" ? item.id : idx + 1,
+                    section: String(item.section || "Resume"),
+                    type: String(item.type || "Alignment"),
+                    status: "pending" as Status,
+                    original: String(item.original || ""),
+                    suggested: String(item.suggested || ""),
+                    impact: (["high", "medium", "low"].includes(String(item.impact).toLowerCase())
+                      ? String(item.impact).toLowerCase()
+                      : "medium") as "high" | "medium" | "low",
+                  }))
                   : buildFallbackSuggestionsFromAnalysis(baseRecord, activeData);
 
               if (!cancelled) {
@@ -1032,9 +1032,9 @@ export default function ResumeEditor({
   const optUsage = subInfo?.usage?.resumeOptimizations;
   const isOptDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.resumeOptimization === false ||
-        optUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.resumeOptimization === false ||
+      optUsage?.isDisabled)
   );
   const isOptLimitReached = Boolean(optUsage?.limitReached || isOptDisabled);
   const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
@@ -1046,8 +1046,8 @@ export default function ResumeEditor({
           subInfo?.isExpired
             ? "Your subscription has expired. Upgrade your plan to continue."
             : isOptDisabled
-            ? "Resume Editor optimization is not enabled on your current plan. Upgrade your plan to unlock access."
-            : `Your Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+              ? "Resume Editor optimization is not enabled on your current plan. Upgrade your plan to unlock access."
+              : `Your Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
         );
         return;
       }
@@ -1403,10 +1403,10 @@ export default function ResumeEditor({
     >
       {/* Header */}
       <div
-        className="mb-4 flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center"
+        className="mb-4  flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center"
       >
         <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+          <h1 className="m-0 text-2xl mt-6 font-extrabold tracking-tight text-white sm:text-3xl">
             Step 3: Resume <span className="gradient-text">Editor &amp; Refactor</span>
           </h1>
           <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
@@ -1644,70 +1644,7 @@ export default function ResumeEditor({
           <div
             className="custom-scrollbar flex flex-col gap-4 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-2"
           >
-            {/* Sticky Header with Title */}
-            <div
-              style={{
-                position: "sticky",
-                top: 0,
-                zIndex: 10,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                padding: "10px 14px",
-                background: "rgba(10, 10, 30, 0.95)",
-                backdropFilter: "blur(16px)",
-                borderRadius: 14,
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                boxShadow: "0 8px 32px rgba(0,0,0,0.45)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "7px 14px",
-                    borderRadius: 8,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    border: "1px solid rgba(124, 58, 237, 0.55)",
-                    background:
-                      "linear-gradient(135deg, rgba(124, 58, 237, 0.35), rgba(6, 182, 212, 0.2))",
-                    color: "#fff",
-                  }}
-                >
-                  <span>✨ AI Suggestions</span>
-                  {pendingSuggestionsCount > 0 ? (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        padding: "1px 7px",
-                        borderRadius: 10,
-                        background: "linear-gradient(135deg, #10b981, #059669)",
-                        color: "#fff",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {pendingSuggestionsCount} pending
-                    </span>
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        padding: "1px 7px",
-                        borderRadius: 10,
-                        background: "rgba(255, 255, 255, 0.08)",
-                        color: "rgba(226, 232, 240, 0.65)",
-                      }}
-                    >
-                      {suggestions.length}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+
 
             {/* Limit Reached Banner */}
             {isOptLimitReached && (
@@ -1718,8 +1655,8 @@ export default function ResumeEditor({
                   {subInfo?.isExpired
                     ? "⚠️ Your subscription has expired. Upgrade to apply optimizations."
                     : isOptDisabled
-                    ? `⚠️ Resume Editor AI optimizations are locked on the ${currentPlanName} plan.`
-                    : `⚠️ Your ${currentPlanName} Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached.`}
+                      ? `⚠️ Resume Editor AI optimizations are locked on the ${currentPlanName} plan.`
+                      : `⚠️ Your ${currentPlanName} Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached.`}
                 </span>
                 <button
                   type="button"
@@ -1963,8 +1900,8 @@ export default function ResumeEditor({
                                 {applyingId === s.id
                                   ? "Applying..."
                                   : isOptLimitReached
-                                  ? "🔒 Limit Reached"
-                                  : "✓ Apply"}
+                                    ? "🔒 Limit Reached"
+                                    : "✓ Apply"}
                               </button>
                               <button
                                 type="button"
@@ -2043,9 +1980,7 @@ export default function ResumeEditor({
                   {resumeFileName}
                 </div>
               </div>
-              <span className="tag tag-purple shrink-0 cursor-default px-2.5 py-1 text-[10px]">
-                ✎ Click text to edit
-              </span>
+
             </div>
 
             <div

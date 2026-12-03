@@ -547,31 +547,22 @@ export default function SupportTicketsScreen() {
                   Support Query Details & Reply
                 </h3>
               </div>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="Close ticket details"
-                      onClick={() => setSelectedTicket(null)}
-                      style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: "50%",
-                        border: "1px solid rgba(255,255,255,0.1)",
-                        background: "rgba(255,255,255,0.05)",
-                        color: "#94a3b8",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✕
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Close
-                </TooltipContent>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="Close ticket details"
+                onClick={() => setSelectedTicket(null)}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  background: "rgba(255,255,255,0.05)",
+                  color: "#94a3b8",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
             </div>
 
             {/* Modal Body */}

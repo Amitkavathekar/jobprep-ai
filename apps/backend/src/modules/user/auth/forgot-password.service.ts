@@ -69,13 +69,24 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   const email = data.email?.toLowerCase().trim();
   const otp = data.otp?.trim();
   const newPassword = data.newPassword;
+  const confirmPassword = data.confirmPassword;
 
   if (!email || !otp || !newPassword) {
     throw new BadRequestError("Email, verification code, and new password are required");
   }
 
-  if (newPassword.length < 6) {
-    throw new BadRequestError("Password must be at least 6 characters long");
+  if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+    throw new BadRequestError("Passwords do not match");
+  }
+
+  if (
+    newPassword.length < 8 ||
+    !/[A-Z]/.test(newPassword) ||
+    !/[0-9]/.test(newPassword)
+  ) {
+    throw new BadRequestError(
+      "Password must be at least 8 characters and include at least one uppercase letter and one number"
+    );
   }
 
   // Verify OTP

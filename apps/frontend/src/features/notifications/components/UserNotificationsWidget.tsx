@@ -264,31 +264,22 @@ export default function UserNotificationsWidget() {
                 >
                   {popupStyle.label}
                 </span>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label="Dismiss notification popup"
-                        onClick={() => handleMarkRead(latestUnreadPopup.id)}
-                        style={{
-                          background: "transparent",
-                          border: "none",
-                          color: "#94a3b8",
-                          cursor: "pointer",
-                          padding: 2,
-                          display: "flex",
-                          alignItems: "center",
-                        }}
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    }
-                  />
-                  <TooltipContent side="left" sideOffset={6}>
-                    Dismiss notification
-                  </TooltipContent>
-                </Tooltip>
+                <button
+                  type="button"
+                  aria-label="Dismiss notification popup"
+                  onClick={() => handleMarkRead(latestUnreadPopup.id)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#94a3b8",
+                    cursor: "pointer",
+                    padding: 2,
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <X className="size-3.5" />
+                </button>
               </div>
 
               <div style={{ fontSize: 13, fontWeight: 700, color: "white", marginTop: 2 }}>

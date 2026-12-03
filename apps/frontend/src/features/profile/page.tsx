@@ -215,7 +215,60 @@ function ProfileSettings({
     updateField("educationList", educationList)
   }
 
+  const isValidHttpUrl = (value: string) => {
+    try {
+      const parsed = new URL(value.trim())
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+    } catch {
+      return false
+    }
+  }
+
   const saveProfile = async () => {
+    const trimmedPhone = (form.phone_no || "").trim()
+    if (trimmedPhone) {
+      const digits = trimmedPhone.replace(/\D/g, "")
+      if (!/^\+?[\d\s\-()]+$/.test(trimmedPhone) || digits.length < 10 || digits.length > 15) {
+        const msg = "Please enter a valid phone number (10 to 15 digits)."
+        setSaveError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
+    if (form.portfolio_url?.trim() && !isValidHttpUrl(form.portfolio_url)) {
+      const msg = "Portfolio URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+    if (form.github?.trim() && !isValidHttpUrl(form.github)) {
+      const msg = "GitHub URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+    if (form.linkedin?.trim() && !isValidHttpUrl(form.linkedin)) {
+      const msg = "LinkedIn URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+
+    for (let i = 0; i < (form.educationList || []).length; i++) {
+      const edu = form.educationList![i]
+      if (
+        edu.start_year !== "" &&
+        edu.end_year !== "" &&
+        Number(edu.end_year) < Number(edu.start_year)
+      ) {
+        const msg = `Education ${i + 1}: End year must be greater than or equal to start year.`
+        setSaveError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
     try {
       const firstEducation = form.educationList?.[0]
       const updatedProfile: UserProfile = {

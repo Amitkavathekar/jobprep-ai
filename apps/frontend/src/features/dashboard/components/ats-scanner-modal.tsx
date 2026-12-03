@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ChangeEvent } from "react"
+import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { toast } from "sonner"
 import { Dialog } from "@base-ui/react/dialog"
 import {
@@ -14,11 +14,6 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { getApiBaseUrl } from "@/lib/axios"
 import {
   fetchMySubscriptionApi,
@@ -55,11 +50,28 @@ export function AtsScannerModal({
   initialJobRole,
 }: AtsScannerModalProps) {
   const [resume, setResume] = useState<File | null>(null)
+  const [scannedFileName, setScannedFileName] = useState("")
   const [targetJobRole, setTargetJobRole] = useState(initialJobRole)
   const [analysis, setAnalysis] = useState<ATSAnalysisResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  function clearSelectedResume() {
+    setResume(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
+  }
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      clearSelectedResume()
+      setError("")
+    }
+    onOpenChange(nextOpen)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -71,9 +83,9 @@ export function AtsScannerModal({
   const atsUsage = subInfo?.usage?.atsScans
   const isAtsDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.atsResumeAnalysis === false ||
-        atsUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.atsResumeAnalysis === false ||
+      atsUsage?.isDisabled)
   )
   const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled)
 
@@ -120,8 +132,8 @@ export function AtsScannerModal({
       const msg = subInfo?.isExpired
         ? "Your subscription has expired. Upgrade your plan to continue."
         : isAtsDisabled
-        ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
-        : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+          ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+          : `Your ATS Analysis limit (${atsUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
       onOpenChange(false)
       openUpgradeModal(msg)
       return
@@ -162,7 +174,7 @@ export function AtsScannerModal({
         onOpenChange(false)
         openUpgradeModal(
           result.message ||
-            "Your plan limit has been reached. Upgrade your plan to continue."
+          "Your plan limit has been reached. Upgrade your plan to continue."
         )
         return
       }
@@ -177,7 +189,9 @@ export function AtsScannerModal({
         window.dispatchEvent(new Event("subscription-usage-updated"))
       }
 
+      setScannedFileName(resume.name)
       setAnalysis(result.data)
+      clearSelectedResume()
       toast.success(`ATS scan complete! Score: ${result.data.score}%`)
     } catch (err) {
       const msg =
@@ -192,11 +206,12 @@ export function AtsScannerModal({
   }
 
   function downloadReport() {
-    if (!analysis || !resume) return
+    if (!analysis) return
+    const fileName = resume?.name || scannedFileName || "resume"
 
     const report = [
       "ATS Score Audit Report",
-      `File: ${resume.name}`,
+      `File: ${fileName}`,
       `Job: ${analysis.targetJobRole}`,
       `Score: ${analysis.score}%`,
       "",
@@ -212,14 +227,14 @@ export function AtsScannerModal({
     const url = URL.createObjectURL(new Blob([report], { type: "text/plain" }))
     const link = document.createElement("a")
     link.href = url
-    link.download = `ATS_Audit_${resume.name.replace(/\.[^/.]+$/, "")}.txt`
+    link.download = `ATS_Audit_${fileName.replace(/\.[^/.]+$/, "")}.txt`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     toast.success("ATS Audit Report downloaded.")
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={handleDialogOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#07071a]/75 backdrop-blur-md data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] max-w-[580px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-white/15 bg-[#0d0d2b] p-5 text-white shadow-[0_20px_60px_rgba(0,0,0,0.7),0_0_30px_rgba(124,58,237,0.25)] outline-none sm:p-6">
@@ -233,31 +248,20 @@ export function AtsScannerModal({
                   In-Dashboard ATS Score Scanner
                 </Dialog.Title>
               </div>
-              <Dialog.Description className="mt-1 text-xs leading-5 text-slate-400">
-                Upload a resume to analyze it against your target job role.
-              </Dialog.Description>
+
             </div>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Dialog.Close
-                    render={
-                      <Button
-                        aria-label="Close ATS scanner"
-                        className="size-8 rounded-full border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
-                        size="icon"
-                        variant="ghost"
-                      />
-                    }
-                  >
-                    <X aria-hidden="true" />
-                  </Dialog.Close>
-                }
-              />
-              <TooltipContent side="left" sideOffset={6}>
-                Close
-              </TooltipContent>
-            </Tooltip>
+            <Dialog.Close
+              render={
+                <Button
+                  aria-label="Close ATS scanner"
+                  className="size-8 rounded-full border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                  size="icon"
+                  variant="ghost"
+                />
+              }
+            >
+              <X aria-hidden="true" />
+            </Dialog.Close>
           </header>
 
           <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -267,13 +271,28 @@ export function AtsScannerModal({
                 <FileText aria-hidden="true" className="size-4 shrink-0" />
                 <span className="truncate">{resume?.name || "No file selected"}</span>
               </div>
-              <label
-                className="mt-2 inline-block cursor-pointer text-xs text-violet-300 underline underline-offset-2 hover:text-violet-200"
-                htmlFor="ats-modal-resume"
-              >
-                {resume ? "Change File" : "Choose File"}
-              </label>
+              <div className="mt-2 flex items-center justify-center gap-3">
+                <label
+                  className="inline-block cursor-pointer text-xs text-violet-300 underline underline-offset-2 hover:text-violet-200"
+                  htmlFor="ats-modal-resume"
+                >
+                  {resume ? "Change File" : "Choose File"}
+                </label>
+                {resume && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSelectedResume()
+                      setError("")
+                    }}
+                    className="cursor-pointer text-xs text-slate-400 underline underline-offset-2 hover:text-rose-300"
+                  >
+                    Clear File
+                  </button>
+                )}
+              </div>
               <input
+                ref={fileInputRef}
                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 className="sr-only"
                 id="ats-modal-resume"

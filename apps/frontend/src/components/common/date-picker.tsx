@@ -21,6 +21,8 @@ export interface DatePickerProps {
   align?: "start" | "center" | "end";
   startMonth?: Date;
   endMonth?: Date;
+  minDate?: string | Date;
+  maxDate?: string | Date;
   allowClear?: boolean;
   "aria-label"?: string;
 }
@@ -28,8 +30,12 @@ export interface DatePickerProps {
 /**
  * Parse a YYYY-MM-DD (or ISO) string into a local Date without UTC day-shift.
  */
-function parseDateValue(value?: string): Date | undefined {
+function parseDateValue(value?: string | Date): Date | undefined {
   if (!value) return undefined;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return undefined;
+    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
   if (match) {
     const parsed = new Date(
@@ -55,11 +61,25 @@ export default function DatePicker({
   align = "start",
   startMonth,
   endMonth,
+  minDate,
+  maxDate,
   allowClear = false,
   "aria-label": ariaLabel,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
   const selectedDate = React.useMemo(() => parseDateValue(value), [value]);
+  const parsedMinDate = React.useMemo(() => parseDateValue(minDate), [minDate]);
+  const parsedMaxDate = React.useMemo(() => parseDateValue(maxDate), [maxDate]);
+
+  const disabledMatcher = React.useMemo(() => {
+    if (!parsedMinDate && !parsedMaxDate) return undefined;
+    return (date: Date) => {
+      const normalized = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      if (parsedMinDate && normalized < parsedMinDate) return true;
+      if (parsedMaxDate && normalized > parsedMaxDate) return true;
+      return false;
+    };
+  }, [parsedMinDate, parsedMaxDate]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -93,6 +113,7 @@ export default function DatePicker({
           defaultMonth={selectedDate}
           startMonth={startMonth}
           endMonth={endMonth}
+          disabled={disabledMatcher}
           onSelect={(date) => {
             if (!date) {
               if (allowClear) {
@@ -101,6 +122,9 @@ export default function DatePicker({
               }
               return;
             }
+            const normalized = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            if (parsedMinDate && normalized < parsedMinDate) return;
+            if (parsedMaxDate && normalized > parsedMaxDate) return;
             onChange(format(date, "yyyy-MM-dd"));
             setOpen(false);
           }}

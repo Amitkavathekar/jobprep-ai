@@ -164,10 +164,10 @@ export default function FloatingSupportWidget() {
               aria-label="Open Help and Support"
               style={{
                 position: "fixed",
-                right: 24,
-                bottom: 24,
-                width: 64,
-                height: 64,
+                right: 45,
+                bottom: 40,
+                width: 50,
+                height: 50,
                 borderRadius: "50%",
                 border: "none",
                 background: "#3b82f6",
@@ -176,22 +176,22 @@ export default function FloatingSupportWidget() {
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: "pointer",
-                boxShadow: "0 8px 24px rgba(59, 130, 246, 0.45)",
+                boxShadow: "0 6px 18px rgba(59, 130, 246, 0.4)",
                 zIndex: 999,
                 transition: "transform 0.2s ease, box-shadow 0.2s ease",
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.transform = "scale(1.06)";
-                e.currentTarget.style.boxShadow = "0 10px 28px rgba(59, 130, 246, 0.6)";
+                e.currentTarget.style.boxShadow = "0 8px 22px rgba(59, 130, 246, 0.55)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.transform = "scale(1)";
-                e.currentTarget.style.boxShadow = "0 8px 24px rgba(59, 130, 246, 0.45)";
+                e.currentTarget.style.boxShadow = "0 6px 18px rgba(59, 130, 246, 0.4)";
               }}
             >
               <svg
-                width="28"
-                height="28"
+                width="20"
+                height="20"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -309,34 +309,25 @@ export default function FloatingSupportWidget() {
                 </div>
               </div>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="Close support modal"
-                      onClick={closeSupport}
-                      style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: "50%",
-                        border: "1px solid rgba(255, 255, 255, 0.1)",
-                        background: "rgba(255, 255, 255, 0.05)",
-                        color: "#94a3b8",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      ✕
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Close
-                </TooltipContent>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="Close support modal"
+                onClick={closeSupport}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  border: "1px solid rgba(255, 255, 255, 0.1)",
+                  background: "rgba(255, 255, 255, 0.05)",
+                  color: "#94a3b8",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                ✕
+              </button>
             </div>
 
             {/* Navigation Tabs */}

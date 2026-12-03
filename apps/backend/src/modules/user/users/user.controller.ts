@@ -127,24 +127,87 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
     const updateData: Record<string, any> = {};
 
     const resolvedFullName = fullName !== undefined ? fullName : full_name;
-    if (resolvedFullName !== undefined) updateData.fullName = resolvedFullName;
+    if (resolvedFullName !== undefined) {
+      const trimmedName = String(resolvedFullName).trim();
+      if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 50) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Full name must be between 2 and 50 characters",
+        });
+      }
+      if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(trimmedName)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Full name can only contain letters and spaces",
+        });
+      }
+      updateData.fullName = trimmedName;
+    }
 
     const resolvedAvatarUrl = avatarUrl !== undefined ? avatarUrl : avatar_url;
     if (resolvedAvatarUrl !== undefined) updateData.avatarUrl = resolvedAvatarUrl;
 
     const resolvedTitle = professionalTitle !== undefined ? professionalTitle : professional_title;
-    if (resolvedTitle !== undefined) updateData.professionalTitle = resolvedTitle;
+    if (resolvedTitle !== undefined) updateData.professionalTitle = String(resolvedTitle).trim();
 
     const resolvedPhone = phoneNo !== undefined ? phoneNo : phone_no;
-    if (resolvedPhone !== undefined) updateData.phoneNo = resolvedPhone;
+    if (resolvedPhone !== undefined) {
+      const trimmedPhone = String(resolvedPhone).trim();
+      if (trimmedPhone) {
+        const digitsOnly = trimmedPhone.replace(/\D/g, "");
+        if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+          return res.status(HTTP_STATUS.BAD_REQUEST).json({
+            success: false,
+            message: "Please enter a valid phone number (10 to 15 digits)",
+          });
+        }
+      }
+      updateData.phoneNo = trimmedPhone;
+    }
+
+    const isValidHttpUrl = (val: string) => {
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
 
     const resolvedPortfolio = portfolioUrl !== undefined ? portfolioUrl : portfolio_url;
-    if (resolvedPortfolio !== undefined) updateData.portfolioUrl = resolvedPortfolio;
+    if (resolvedPortfolio !== undefined) {
+      const trimmed = String(resolvedPortfolio).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Portfolio URL must be a valid http(s) URL",
+        });
+      }
+      updateData.portfolioUrl = trimmed;
+    }
 
-    if (bio !== undefined) updateData.bio = bio;
-    if (github !== undefined) updateData.github = github;
-    if (linkedin !== undefined) updateData.linkedin = linkedin;
-    if (location !== undefined) updateData.location = location;
+    if (bio !== undefined) updateData.bio = String(bio).trim();
+    if (github !== undefined) {
+      const trimmed = String(github).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "GitHub URL must be a valid http(s) URL",
+        });
+      }
+      updateData.github = trimmed;
+    }
+    if (linkedin !== undefined) {
+      const trimmed = String(linkedin).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "LinkedIn URL must be a valid http(s) URL",
+        });
+      }
+      updateData.linkedin = trimmed;
+    }
+    if (location !== undefined) updateData.location = String(location).trim();
     if (degree !== undefined) updateData.degree = degree;
     if (field_of_study !== undefined) updateData.field_of_study = field_of_study;
     if (institution !== undefined) updateData.institution = institution;

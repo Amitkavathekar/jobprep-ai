@@ -314,8 +314,8 @@ function applySuggestionToParsedRecord(
   const workExp = Array.isArray(record.work_experience)
     ? record.work_experience.map((w) => ({ ...w }))
     : Array.isArray(pd.work_experience)
-    ? pd.work_experience.map((w) => ({ ...w }))
-    : [];
+      ? pd.work_experience.map((w) => ({ ...w }))
+      : [];
 
   if (workExp.length > 0) {
     const bullet = `• ${s.text}`;
@@ -334,8 +334,8 @@ function applySuggestionToParsedRecord(
   const updatedSummary = currentSummary.includes(s.text)
     ? currentSummary
     : currentSummary
-    ? `${currentSummary}\n• ${s.text}`
-    : `• ${s.text}`;
+      ? `${currentSummary}\n• ${s.text}`
+      : `• ${s.text}`;
   return {
     ...record,
     resume_summary: updatedSummary,
@@ -817,9 +817,9 @@ export default function AIAnalysis({
   const aiUsage = subInfo?.usage?.aiAnalyses;
   const isAiDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.aiAnalysis === false ||
-        aiUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.aiAnalysis === false ||
+      aiUsage?.isDisabled)
   );
 
   if (loading || !analysisData) {
@@ -875,9 +875,9 @@ export default function AIAnalysis({
   return (
     <div className="fade-in mx-auto flex w-full max-w-7xl flex-col lg:h-full lg:overflow-hidden 2xl:max-w-screen-2xl">
       {/* Header */}
-      <div className="mb-5 flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center">
-        <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+      <div className="mb-5 mt-5 flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center">
+        <div className="min-w-0 ">
+          <h1 className=" text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Step 2: AI <span className="gradient-text">Analysis</span>
           </h1>
           <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
@@ -901,12 +901,12 @@ export default function AIAnalysis({
       </div>
 
       {/* Tabs */}
-      <div className="mb-5 flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/8 pb-3">
+      <div className="mb-5 mt-1 flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/8 pb-3">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => handleTabChange(t.id)}
-            className="min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-[13px] font-medium transition-all cursor-pointer sm:min-h-0"
+            className="min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-4 py-1 text-[13px] font-medium transition-all cursor-pointer sm:min-h-0"
             style={{
               border: activeTab === t.id ? "1px solid rgba(124,58,237,0.5)" : "1px solid transparent",
               background: activeTab === t.id ? "rgba(124,58,237,0.15)" : "transparent",
@@ -1189,8 +1189,7 @@ export default function AIAnalysis({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <span className="tag tag-purple shrink-0 cursor-default px-2.5 py-1 text-[10px]">
-                    ✎ Click text to edit
+                  <span className="">
                   </span>
                 }
               />

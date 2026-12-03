@@ -694,7 +694,7 @@ export default function ResumePage() {
 
   return (
     <main className="mx-auto mt-2 w-full max-w-6xl pb-8 sm:mt-4 xl:max-w-7xl 2xl:max-w-screen-2xl">
-      <header className="mb-6 sm:mb-7">
+      <header className="mt-12 mb-6 sm:mb-7">
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Step 1:{" "}

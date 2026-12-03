@@ -4,6 +4,7 @@ import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
 import { SubscriptionUsageModel } from "../../user/subscriptions/subscription-usage.model";
 import { MembershipPlanModel } from "../../user/subscriptions/membership-plan.model";
 import { StatusModel } from "../../user/payments/payment-status.model";
+import { PaymentModel } from "../../user/payments/payment.model";
 import { TransactionModel } from "../../user/payments/transaction.model";
 import { RefundModel } from "../../user/payments/refund";
 import { MockInterviewsReport } from "../../user/reports/mock-interview-report.model";
@@ -16,6 +17,7 @@ export interface AdminUserResponse {
   name: string;
   email: string;
   plan: string;
+  purchasedPlan?: string;
   planExpiry?: string;
   status: "Active" | "Suspended" | "Expired";
   joined: string;
@@ -26,40 +28,112 @@ export interface AdminUserResponse {
   atsCount?: number;
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Fetch all registered candidates directly from MongoDB, mapped to AdminUser
  */
 export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
   const users = await UserModel.find().sort({ createdAt: -1 }).lean();
 
-  // Load subscriptions to attach active plans
+  // Load subscriptions sorted newest first
   let subscriptions: any[] = [];
   try {
-    subscriptions = await SubscriptionModel.find().populate("membershipPlanId").lean();
+    subscriptions = await SubscriptionModel.find()
+      .populate("membershipPlanId")
+      .sort({ startDate: -1, createdAt: -1 })
+      .lean();
   } catch (err) {
     console.warn("Could not query subscriptions:", err);
   }
 
   const subMap = new Map<string, any>();
+  const purchasedSubMap = new Map<string, any>();
   for (const sub of subscriptions) {
     if (sub.userId) {
-      subMap.set(sub.userId.toString(), sub);
+      const uid = sub.userId.toString();
+      if (!subMap.has(uid)) {
+        subMap.set(uid, sub);
+      }
+      if (
+        typeof sub.subscriptionId === "string" &&
+        sub.subscriptionId.startsWith("SUB-pay_") &&
+        !purchasedSubMap.has(uid)
+      ) {
+        purchasedSubMap.set(uid, sub);
+      }
     }
   }
 
-  // Load transactions to calculate actual total spent per user
+  // Load verified payments sorted newest first to resolve the user's actual purchased plan
+  const purchasedPaymentMap = new Map<
+    string,
+    { planName: string; paidAt?: Date; expiryDate?: Date }
+  >();
+  try {
+    const payments = await PaymentModel.find()
+      .populate({
+        path: "subscriptionId",
+        populate: { path: "membershipPlanId" },
+      })
+      .sort({ paidAt: -1, createdAt: -1 })
+      .lean();
+
+    for (const pay of payments as any[]) {
+      const uid = pay.userId ? pay.userId.toString() : "";
+      if (!uid || purchasedPaymentMap.has(uid)) continue;
+      const subDoc = pay.subscriptionId;
+      const planName = subDoc?.membershipPlanId?.name;
+      if (planName) {
+        purchasedPaymentMap.set(uid, {
+          planName,
+          paidAt: pay.paidAt || pay.createdAt,
+          expiryDate: subDoc?.expiryDate,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("Could not query payments:", err);
+  }
+
+  // Load successful transactions sorted newest first to calculate spent & fallback purchased plan
   let transactions: any[] = [];
   try {
-    transactions = await TransactionModel.find({ status: "Success" }).lean();
+    transactions = await TransactionModel.find({ status: "Success" })
+      .populate("planId")
+      .sort({ completedAt: -1, createdAt: -1 })
+      .lean();
   } catch (err) {
     console.warn("Could not query transactions:", err);
   }
 
   const spentMap = new Map<string, number>();
-  for (const txn of transactions) {
+  const purchasedTxnByUserId = new Map<string, { planName: string; paidAt?: Date }>();
+  const purchasedTxnByEmail = new Map<string, { planName: string; paidAt?: Date }>();
+
+  for (const txn of transactions as any[]) {
     const emailKey = txn.userEmail?.toLowerCase()?.trim();
     if (emailKey) {
       spentMap.set(emailKey, (spentMap.get(emailKey) || 0) + (txn.amount || 0));
+    }
+
+    const resolvedTxnPlanName = txn.planId?.name || txn.planName;
+    const isRealPlan =
+      resolvedTxnPlanName &&
+      resolvedTxnPlanName !== "Membership Plan" &&
+      resolvedTxnPlanName !== "Candidate Refund";
+
+    if (isRealPlan) {
+      const paidAt = txn.completedAt || txn.createdAt;
+      const uid = txn.userId ? txn.userId.toString() : "";
+      if (uid && !purchasedTxnByUserId.has(uid)) {
+        purchasedTxnByUserId.set(uid, { planName: resolvedTxnPlanName, paidAt });
+      }
+      if (emailKey && !purchasedTxnByEmail.has(emailKey)) {
+        purchasedTxnByEmail.set(emailKey, { planName: resolvedTxnPlanName, paidAt });
+      }
     }
   }
 
@@ -95,16 +169,48 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
 
   return users.map((u: any) => {
     const id = u._id.toString();
+    const emailKey = u.email?.toLowerCase()?.trim();
     const sub = subMap.get(id);
+    const purchasedSub = purchasedSubMap.get(id);
 
-    // Determine plan
-    let plan = u.plan || "None";
-    if (plan === "None" && sub?.membershipPlanId) {
-      plan = sub.membershipPlanId.name || "None";
+    const purchasedRecord =
+      purchasedPaymentMap.get(id) ||
+      purchasedTxnByUserId.get(id) ||
+      (emailKey ? purchasedTxnByEmail.get(emailKey) : undefined) ||
+      (purchasedSub?.membershipPlanId?.name
+        ? {
+            planName: purchasedSub.membershipPlanId.name,
+            paidAt: purchasedSub.startDate || purchasedSub.createdAt,
+            expiryDate: purchasedSub.expiryDate,
+          }
+        : undefined);
+
+    const purchasedPlan = purchasedRecord?.planName || undefined;
+    const purchasedAt = purchasedRecord?.paidAt
+      ? new Date(purchasedRecord.paidAt).getTime()
+      : 0;
+    const adminAssignedAt = u.planAssignedAt
+      ? new Date(u.planAssignedAt).getTime()
+      : 0;
+
+    // Prefer the user's actual purchased plan unless an admin explicitly updated it after purchase
+    let plan = "None";
+    if (purchasedPlan && (!adminAssignedAt || purchasedAt >= adminAssignedAt)) {
+      plan = purchasedPlan;
+    } else if (u.plan && u.plan !== "None" && u.plan !== "Free") {
+      plan = u.plan;
+    } else if (sub?.membershipPlanId?.name) {
+      plan = sub.membershipPlanId.name;
     }
 
     // Determine plan expiry
-    let planExpiryDate = u.planExpiry || sub?.expiryDate;
+    let planExpiryDate =
+      purchasedPlan && plan === purchasedPlan && "expiryDate" in (purchasedRecord || {})
+        ? (purchasedRecord as any).expiryDate || u.planExpiry || sub?.expiryDate
+        : u.planExpiry || sub?.expiryDate;
+    if (plan === "None") {
+      planExpiryDate = undefined;
+    }
     let planExpiry: string | undefined = undefined;
     if (planExpiryDate) {
       try {
@@ -128,7 +234,6 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
       : "N/A";
 
     // Total spent
-    const emailKey = u.email?.toLowerCase()?.trim();
     const totalSpent = emailKey ? spentMap.get(emailKey) || 0 : 0;
     const spent = `₹${totalSpent.toLocaleString("en-IN")}`;
 
@@ -142,6 +247,7 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
       name: u.fullName || u.name || "Candidate",
       email: u.email,
       plan,
+      purchasedPlan,
       planExpiry,
       status,
       joined,
@@ -202,47 +308,62 @@ export async function changeAdminUserPlanService(
   }
 
   let durationMonths = 0;
-  try {
-    const foundPlan = await MembershipPlanModel.findOne({
-      name: new RegExp(`^${newPlan}$`, "i"),
-    });
-    if (foundPlan && foundPlan.durationMonths) {
-      durationMonths = foundPlan.durationMonths;
-    }
-  } catch {}
+  let planDoc: any = null;
+  const trimmedPlan = newPlan.trim();
+  const isNonePlan = trimmedPlan.toLowerCase() === "none";
 
-  if (durationMonths === 0) {
-    if (newPlan.toLowerCase().includes("basic") || newPlan === "Basic") durationMonths = 1;
-    else if (newPlan.toLowerCase().includes("plus") || newPlan === "Plus") durationMonths = 3;
-    else if (newPlan.toLowerCase().includes("pro") || newPlan === "Pro") durationMonths = 6;
-    else if (newPlan.toLowerCase().includes("elite") || newPlan === "Elite") durationMonths = 12;
+  if (!isNonePlan) {
+    try {
+      planDoc = await MembershipPlanModel.findOne({
+        name: new RegExp(`^${escapeRegex(trimmedPlan)}$`, "i"),
+      });
+      if (planDoc && planDoc.durationMonths) {
+        durationMonths = planDoc.durationMonths;
+      }
+    } catch {}
+
+    if (durationMonths === 0) {
+      if (trimmedPlan.toLowerCase().includes("basic")) durationMonths = 1;
+      else if (trimmedPlan.toLowerCase().includes("plus")) durationMonths = 3;
+      else if (trimmedPlan.toLowerCase().includes("pro")) durationMonths = 6;
+      else if (trimmedPlan.toLowerCase().includes("elite")) durationMonths = 12;
+      else durationMonths = 1;
+    }
   }
 
+  const now = new Date();
   let expiryDate: Date | null = null;
-  if (durationMonths > 0) {
-    expiryDate = new Date();
+  if (!isNonePlan && durationMonths > 0) {
+    expiryDate = new Date(now);
     expiryDate.setMonth(expiryDate.getMonth() + durationMonths);
   }
+
+  const resolvedPlanName = isNonePlan ? "None" : planDoc?.name || trimmedPlan;
 
   await UserModel.findByIdAndUpdate(
     id,
     {
       $set: {
-        plan: newPlan,
+        plan: resolvedPlanName,
         planExpiry: expiryDate,
-        status: "Active",
+        planAssignedAt: now,
+        status: (user as any).status === "Suspended" ? "Suspended" : "Active",
       },
     },
     { new: true }
   );
 
-  // Update or create subscription document if plan is not "None"
-  if (newPlan !== "None" && expiryDate) {
+  if (isNonePlan) {
     try {
-      const planDoc = await MembershipPlanModel.findOne({
-        name: new RegExp(`^${newPlan}$`, "i"),
-      });
-
+      await SubscriptionModel.updateMany(
+        { userId: user._id, expiryDate: { $gt: now } },
+        { $set: { expiryDate: now } }
+      );
+    } catch (subErr) {
+      console.warn("Could not deactivate existing subscriptions:", subErr);
+    }
+  } else if (expiryDate) {
+    try {
       let statusDoc = await StatusModel.findOne({ status: "Success" });
       if (!statusDoc) {
         statusDoc = await StatusModel.create({
@@ -252,7 +373,6 @@ export async function changeAdminUserPlanService(
       }
 
       if (planDoc) {
-        const now = new Date();
         const subDoc = await SubscriptionModel.create({
           subscriptionId: `SUB-${Date.now()}`,
           membershipPlanId: planDoc._id,
@@ -281,7 +401,7 @@ export async function changeAdminUserPlanService(
   }
 
   await logAdminActivity(
-    `Changed plan of ${user.fullName || user.email} to ${newPlan}`,
+    `Changed plan of ${user.fullName || user.email} to ${resolvedPlanName}`,
     `User: ${user.email}`,
     "User Action"
   );

@@ -1,11 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Coupon } from "@/types";
 import { DatePicker } from "@/components/common";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 interface CouponModalProps {
   isOpen: boolean;
@@ -128,32 +123,23 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
               <span style={{ fontSize: 12, color: "#94a3b8" }}>Set discount rules and applicable subscription plans</span>
             </div>
           </div>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Close coupon modal"
-                  onClick={onClose}
-                  style={{
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    color: "#94a3b8",
-                    width: 32,
-                    height: 32,
-                    borderRadius: 8,
-                    cursor: "pointer",
-                    fontSize: 16,
-                  }}
-                >
-                  ✕
-                </button>
-              }
-            />
-            <TooltipContent side="left" sideOffset={6}>
-              Close
-            </TooltipContent>
-          </Tooltip>
+          <button
+            type="button"
+            aria-label="Close coupon modal"
+            onClick={onClose}
+            style={{
+              background: "rgba(255,255,255,0.06)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#94a3b8",
+              width: 32,
+              height: 32,
+              borderRadius: 8,
+              cursor: "pointer",
+              fontSize: 16,
+            }}
+          >
+            ✕
+          </button>
         </div>
 
         {/* Modal Body */}

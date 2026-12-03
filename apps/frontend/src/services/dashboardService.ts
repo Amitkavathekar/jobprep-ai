@@ -9,12 +9,19 @@ export interface RevenueChartPoint {
   isHighlight: boolean;
 }
 
+export interface PlanTierDistribution {
+  count: number;
+  pct: number;
+  revenue?: number;
+  revenueFormatted?: string;
+}
+
 export interface PlanDistributionStats {
   totalWithPlan: number;
-  basic: { count: number; pct: number };
-  plus: { count: number; pct: number };
-  pro: { count: number; pct: number };
-  elite: { count: number; pct: number };
+  basic: PlanTierDistribution;
+  plus: PlanTierDistribution;
+  pro: PlanTierDistribution;
+  elite: PlanTierDistribution;
   revenueFormatted: string;
 }
 

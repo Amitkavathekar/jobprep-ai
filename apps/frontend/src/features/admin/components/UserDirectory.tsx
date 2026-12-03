@@ -11,7 +11,6 @@ interface UserDirectoryProps {
   users: AdminUser[];
   plans?: PlanData[];
   onSuspendUser: (user: AdminUser) => void;
-  onChangePlan: (user: AdminUser, newPlan: string) => void;
   onIssueRefund?: (user: AdminUser, amount: string) => void;
   onResetPassword?: (user: AdminUser) => void;
 }
@@ -20,7 +19,6 @@ export default function UserDirectory({
   users,
   plans,
   onSuspendUser,
-  onChangePlan,
   onIssueRefund = () => { },
   onResetPassword = () => { },
 }: UserDirectoryProps) {
@@ -42,6 +40,14 @@ export default function UserDirectory({
   const [statusFilter, setStatusFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
+
+  useEffect(() => {
+    if (!selectedUserDetail) return;
+    const latest = users.find((u) => u.id === selectedUserDetail.id);
+    if (latest && latest !== selectedUserDetail) {
+      setSelectedUserDetail(latest);
+    }
+  }, [users, selectedUserDetail]);
 
   const pageSize = 5;
 
@@ -188,10 +194,8 @@ export default function UserDirectory({
     return (
       <UserDetailView
         user={selectedUserDetail}
-        plans={availablePlans}
         onBack={() => setSelectedUserDetail(null)}
         onSuspend={onSuspendUser}
-        onChangePlan={onChangePlan}
         onIssueRefund={onIssueRefund}
         onResetPassword={onResetPassword}
       />
@@ -394,7 +398,7 @@ export default function UserDirectory({
                         fontSize: 12,
                       }}
                     >
-                      {usr.planExpiry || '2027-02-12'}
+                      {usr.planExpiry || 'N/A'}
                     </td>
 
                     {/* Status Badge */}

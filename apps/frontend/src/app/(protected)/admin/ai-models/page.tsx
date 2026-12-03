@@ -2,11 +2,6 @@
 
 import React, { useState } from "react";
 import { toast } from "sonner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { FilterDropdown } from "@/components/common";
 
 interface AiFeatureConfig {
@@ -399,32 +394,23 @@ export default function AiModelsPage() {
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
                 Register New AI Model
               </h3>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="Close register AI model modal"
-                      onClick={() => setIsRegisterModalOpen(false)}
-                      style={{
-                        background: "rgba(255, 255, 255, 0.06)",
-                        border: "1px solid rgba(255, 255, 255, 0.1)",
-                        color: "white",
-                        borderRadius: "50%",
-                        width: 30,
-                        height: 30,
-                        cursor: "pointer",
-                        fontSize: 14,
-                      }}
-                    >
-                      ✕
-                    </button>
-                  }
-                />
-                <TooltipContent side="left" sideOffset={6}>
-                  Close
-                </TooltipContent>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="Close register AI model modal"
+                onClick={() => setIsRegisterModalOpen(false)}
+                style={{
+                  background: "rgba(255, 255, 255, 0.06)",
+                  border: "1px solid rgba(255, 255, 255, 0.1)",
+                  color: "white",
+                  borderRadius: "50%",
+                  width: 30,
+                  height: 30,
+                  cursor: "pointer",
+                  fontSize: 14,
+                }}
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleRegisterNewModel} style={{ display: "flex", flexDirection: "column", gap: 14 }}>

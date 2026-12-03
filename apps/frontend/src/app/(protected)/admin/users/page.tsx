@@ -6,7 +6,6 @@ import { AdminUser, AdminScreen } from "@/types";
 import {
   fetchAdminUsersApi,
   suspendUserApi,
-  changeUserPlanApi,
   issueUserRefundApi,
   resetUserPasswordApi,
 } from "@/services/adminUserService";
@@ -104,27 +103,8 @@ export default function AdminUsersPage() {
             {selectedUserDetail ? (
               <UserDetailView
                 user={selectedUserDetail}
-                plans={plans}
                 onBack={() => setSelectedUserDetail(null)}
                 onSuspend={promptSuspendUser}
-                onChangePlan={async (usr, newPlan) => {
-                  try {
-                    const updated = await changeUserPlanApi(usr.id, newPlan);
-                    setUsers((prev) =>
-                      prev.map((u) => (u.id === usr.id ? updated : u))
-                    );
-                    setSelectedUserDetail({
-                      ...selectedUserDetail,
-                      ...updated,
-                      plan: newPlan,
-                    });
-                    toast.success(`Plan updated to ${newPlan}`);
-                    addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, 'User Action');
-                  } catch (err: any) {
-                    console.error("Failed to change plan:", err);
-                    toast.error(err?.message || "Failed to update plan in database");
-                  }
-                }}
                 onIssueRefund={async (usr, amt) => {
                   try {
                     await issueUserRefundApi(usr.id, amt);
@@ -158,19 +138,6 @@ export default function AdminUsersPage() {
                   users={users}
                   plans={plans}
                   onSuspendUser={promptSuspendUser}
-                  onChangePlan={async (usr, newPlan) => {
-                    try {
-                      const updated = await changeUserPlanApi(usr.id, newPlan);
-                      setUsers((prev) =>
-                        prev.map((u) => (u.id === usr.id ? updated : u))
-                      );
-                      toast.success(`Plan updated to ${newPlan}`);
-                      addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, 'User Action');
-                    } catch (err: any) {
-                      console.error("Failed to change plan:", err);
-                      toast.error(err?.message || "Failed to update plan in database");
-                    }
-                  }}
                   onIssueRefund={async (usr, amt) => {
                     try {
                       await issueUserRefundApi(usr.id, amt);

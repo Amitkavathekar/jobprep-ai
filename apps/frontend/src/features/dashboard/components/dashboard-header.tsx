@@ -49,7 +49,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
             </>
           )}
           <span aria-hidden="true" className="ml-2">
-            👋
+            
           </span>
         </h1>
       </div>
