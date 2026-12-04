@@ -301,6 +301,7 @@ export default function ATSAnalysis({
   const [analyzedResumeName, setAnalyzedResumeName] = useState<string>("");
   const [limitError, setLimitError] = useState<string | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(true);
+  const [hasScannedResult, setHasScannedResult] = useState(false);
 
   useEffect(() => {
     if (isResumeModalOpen) {
@@ -318,7 +319,7 @@ export default function ATSAnalysis({
     } else if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("open-membership-modal"));
     } else {
-      router.push("/user/subscription");
+      openUpgradeModal("Upgrade your plan to unlock full ATS insights.");
     }
   };
 
@@ -349,7 +350,7 @@ export default function ATSAnalysis({
     if (onNavigate) {
       onNavigate(s);
     } else {
-      const route = s === "job-resume" ? "/user/resume" : `/user/${s}`;
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
       router.push(route);
     }
   };
@@ -361,6 +362,7 @@ export default function ATSAnalysis({
     sectionsOverride?: any[]
   ) => {
     if (!d) return;
+    setHasScannedResult(true);
 
     if (typeof d.score === "number") {
       setScore(d.score);
@@ -666,12 +668,12 @@ export default function ATSAnalysis({
         // Require BOTH Step 1 JD and Step 3 Final Resume — no fallbacks
         if (!targetJd || targetJd.trim().length < 10) {
           toast.info("Please enter your Job Description in Step 1 first.");
-          router.replace("/user/resume");
+          router.replace("/resume");
           return;
         }
         if (!finalResumeText || finalResumeText.trim().length < 15) {
           toast.info("Please finalize your resume in Step 3 first.");
-          router.replace("/user/resume-editor");
+          router.replace("/resume-editor");
           return;
         }
 
@@ -679,17 +681,27 @@ export default function ATSAnalysis({
 
         const needsScan =
           typeof window !== "undefined" && localStorage.getItem("jobprep_needs_ats_scan") === "true";
+
         if (needsScan) {
           try {
             localStorage.removeItem("jobprep_needs_ats_scan");
           } catch {}
-        }
 
-        const resumeUpdatedAt = Number(
-          (userId ? localStorage.getItem(`jobprep_final_resume_updated_at_${userId}`) : null) ||
-          localStorage.getItem("jobprep_final_resume_updated_at") ||
-          0
-        );
+          // Run real-time Groq comparison ONLY when explicitly triggered from Step 3 ("Step 4: Check ATS Score")
+          setHasScannedResult(false);
+          setScore(0);
+          setAtsSummary("");
+          setRecommendations([]);
+          await analyzeWithGroq(
+            finalResumeText,
+            effectiveRole,
+            targetJd,
+            currentResumeName,
+            finalSections,
+            latestSub
+          );
+          return;
+        }
 
         const cachedATSResult =
           (userId ? localStorage.getItem(`jobprep_latest_ats_result_${userId}`) : null) ||
@@ -702,31 +714,43 @@ export default function ATSAnalysis({
           } catch {}
         }
 
-        const currentFingerprint = buildAtsFingerprint(finalResumeText, targetJd, effectiveRole);
-        const isUpToDateGroqResult =
-          !needsScan &&
-          parsedATS &&
-          typeof parsedATS.score === "number" &&
-          parsedATS._inputFingerprint === currentFingerprint &&
-          (!resumeUpdatedAt || !parsedATS._analyzedAt || parsedATS._analyzedAt >= resumeUpdatedAt);
-
-        if (isUpToDateGroqResult) {
+        if (parsedATS && typeof parsedATS.score === "number") {
           applyATSData(parsedATS, currentResumeName, finalResumeText, finalSections);
           return;
         }
 
-        // Run real-time Groq comparison between Step 1 JD and Step 3 Final Resume
-        setScore(0);
-        setAtsSummary("");
-        setRecommendations([]);
-        await analyzeWithGroq(
-          finalResumeText,
-          effectiveRole,
-          targetJd,
-          currentResumeName,
-          finalSections,
-          latestSub
-        );
+        // Fall back to the latest saved ATS report in DB without triggering a new scan
+        const reportsRes = await api.get("/reports/ats", { params: { limit: 1 } }).catch(() => null);
+        if (cancelled) return;
+        const latestReport = reportsRes?.data?.success ? reportsRes.data?.data?.items?.[0] : null;
+        if (latestReport && typeof latestReport.overall_match_score === "number") {
+          const restoredATS = {
+            score: latestReport.overall_match_score,
+            summary: latestReport.raw_summary || "",
+            targetJobRole: latestReport.target_job_role || effectiveRole,
+            matchedSkills: Array.isArray(latestReport.matched_skills) ? latestReport.matched_skills : [],
+            missingSkills: Array.isArray(latestReport.missing_keywords) ? latestReport.missing_keywords : [],
+            strengths: Array.isArray(latestReport.strengths) ? latestReport.strengths : [],
+            weaknesses: Array.isArray(latestReport.weaknesses) ? latestReport.weaknesses : [],
+            recommendations: Array.isArray(latestReport.recommendations) ? latestReport.recommendations : [],
+            _sourceText: finalResumeText.trim(),
+            _jobDescription: targetJd.trim(),
+            _inputFingerprint: buildAtsFingerprint(finalResumeText, targetJd, effectiveRole),
+            _analyzedAt: latestReport.created_at ? new Date(latestReport.created_at).getTime() : Date.now(),
+            _isFromFinalResume: true,
+          };
+          try {
+            if (userId) {
+              localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(restoredATS));
+            }
+            localStorage.setItem("jobprep_latest_ats_result", JSON.stringify(restoredATS));
+          } catch {}
+          applyATSData(restoredATS, currentResumeName, finalResumeText, finalSections);
+          return;
+        }
+
+        // No prior scan exists yet — show local formatting checks without running a new AI scan
+        setChecks(computeRealChecks(finalResumeText, finalSections));
       } catch (e) {
         console.warn("Could not load real-time ATS analysis:", e);
         setCheckingAccess(false);
@@ -1140,7 +1164,10 @@ export default function ATSAnalysis({
           <div style={{ fontSize: 11, color: "rgba(148,163,184,0.65)", marginTop: 4, lineHeight: 1.4 }}>
             {analyzing
               ? "Comparing Step 1 Job Description with Step 3 Final Resume via Groq AI..."
-              : atsSummary || "Evaluated against Step 1 Job Description & Step 3 Final Resume"}
+              : atsSummary ||
+                (hasScannedResult
+                  ? "Evaluated against Step 1 Job Description & Step 3 Final Resume"
+                  : "Click \"Step 4: Check ATS Score\" in Resume Editor (Step 3) to run an ATS scan.")}
           </div>
         </div>
 
@@ -1343,6 +1370,25 @@ export default function ATSAnalysis({
                   >
                     <span>⚡</span>
                     <span>Comparing Step 1 Job Description with Step 3 Final Resume via Groq AI...</span>
+                  </div>
+                ) : !hasScannedResult ? (
+                  <div
+                    style={{
+                      padding: "16px 20px",
+                      borderRadius: 10,
+                      background: "rgba(124, 58, 237, 0.08)",
+                      border: "1px solid rgba(124, 58, 237, 0.25)",
+                      fontSize: 13,
+                      color: "#c4b5fd",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <span>ℹ️</span>
+                    <span>
+                      No ATS scan run yet. Go to Resume Editor (Step 3) and click &ldquo;Step 4: Check ATS Score&rdquo; to analyze your resume.
+                    </span>
                   </div>
                 ) : (
                   <div

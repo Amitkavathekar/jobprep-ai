@@ -128,12 +128,22 @@ function renderHighlightedText(text: string, highlightTerms?: string[]) {
   )
 }
 
-function renderContactChip(value: string, idx: number) {
-  const trimmed = value.trim()
+interface ContactChipEntry {
+  value: string
+  fieldKey: string
+}
+
+function renderContactChip(
+  entry: ContactChipEntry,
+  idx: number,
+  canEdit: boolean,
+  onSave?: (nextVal: string) => void
+) {
+  const trimmed = entry.value.trim()
   if (!trimmed) return null
   const isEmail = /@/.test(trimmed)
   const isPhone = /\+?\d[\d\s()-]{6,}/.test(trimmed) && !/@/.test(trimmed) && !/^https?:/i.test(trimmed)
-  const isUrl = /^https?:\/\//i.test(trimmed) || /linkedin\.com|github\.com/i.test(trimmed)
+  const isUrl = /^https?:\/\//i.test(trimmed) || /linkedin\.com|github\.com|www\./i.test(trimmed)
   const Icon = isEmail ? Mail : isPhone ? Phone : isUrl ? Globe : MapPin
   const iconColor = isEmail
     ? "text-violet-400"
@@ -152,9 +162,37 @@ function renderContactChip(value: string, idx: number) {
     : null
 
   return (
-    <span key={idx} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+    <span key={`${entry.fieldKey}-${idx}`} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
       <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
-      {href ? (
+      {canEdit ? (
+        <>
+          <span
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(e) => {
+              const val = (e.currentTarget.textContent || "").trim()
+              if (val !== trimmed) {
+                onSave?.(val)
+              }
+            }}
+            className={`editable-text break-all px-1 ${href ? "text-cyan-300 underline decoration-cyan-400/40" : ""}`}
+          >
+            {trimmed}
+          </span>
+          {href && (
+            <a
+              href={href}
+              target={isEmail ? undefined : "_blank"}
+              rel={isEmail ? undefined : "noopener noreferrer"}
+              aria-label={`Open ${trimmed}`}
+              title={`Open ${trimmed}`}
+              className="text-cyan-400/80 transition hover:text-cyan-300"
+            >
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+          )}
+        </>
+      ) : href ? (
         <a
           href={href}
           target={isEmail ? undefined : "_blank"}
@@ -264,27 +302,91 @@ export function ParsedResumePreviewContent({
     "Resume Preview"
   const jobTitle = resume.job_title || pd?.job_title || ""
 
-  const contactItems: string[] = []
-  if (personal) {
-    for (const val of [
-      personal.email,
-      personal.phone,
-      personal.location,
-      personal.linkedin,
-      personal.github,
-      personal.portfolio,
-      ...(personal.other_links || []),
-    ]) {
-      const clean = (val || "").trim()
-      if (clean && !contactItems.includes(clean)) contactItems.push(clean)
+  const contactEntries: ContactChipEntry[] = []
+  const seenContactValues = new Set<string>()
+  const pushContactEntry = (val: string | undefined, fieldKey: string) => {
+    const clean = (val || "").trim()
+    if (clean && !seenContactValues.has(clean)) {
+      seenContactValues.add(clean)
+      contactEntries.push({ value: clean, fieldKey })
     }
   }
-  if (contactItems.length === 0 && (resume.contact_info || pd?.contact_info)) {
+  if (personal) {
+    pushContactEntry(personal.email, "email")
+    pushContactEntry(personal.phone, "phone")
+    pushContactEntry(personal.location, "location")
+    pushContactEntry(personal.linkedin, "linkedin")
+    pushContactEntry(personal.github, "github")
+    pushContactEntry(personal.portfolio, "portfolio")
+    ;(personal.other_links || []).forEach((lnk, i) => pushContactEntry(lnk, `other:${i}`))
+  }
+  if (contactEntries.length === 0 && (resume.contact_info || pd?.contact_info)) {
     const raw = (resume.contact_info || pd?.contact_info || "").split(/\s*[·|]\s*/)
-    for (const part of raw) {
-      const clean = part.trim()
-      if (clean && !contactItems.includes(clean)) contactItems.push(clean)
-    }
+    raw.forEach((part, idx) => pushContactEntry(part, `raw:${idx}`))
+  }
+
+  const handleContactEntryEdit = (entry: ContactChipEntry, nextValue: string) => {
+    const trimmed = nextValue.trim()
+    updateResume((prev) => {
+      const prevPersonal = { ...(prev.personal_details || prev.parsed_data?.personal_details || {}) }
+      if (
+        entry.fieldKey === "email" ||
+        entry.fieldKey === "phone" ||
+        entry.fieldKey === "location" ||
+        entry.fieldKey === "linkedin" ||
+        entry.fieldKey === "github" ||
+        entry.fieldKey === "portfolio"
+      ) {
+        prevPersonal[entry.fieldKey] = trimmed
+      } else if (entry.fieldKey.startsWith("other:")) {
+        const otherIdx = Number(entry.fieldKey.slice(6))
+        const nextOthers = [...(prevPersonal.other_links || [])]
+        if (trimmed) {
+          nextOthers[otherIdx] = trimmed
+        } else {
+          nextOthers.splice(otherIdx, 1)
+        }
+        prevPersonal.other_links = nextOthers.filter(Boolean)
+      }
+
+      let nextContactInfo = prev.contact_info || prev.parsed_data?.contact_info || ""
+      if (entry.fieldKey.startsWith("raw:")) {
+        const rawIdx = Number(entry.fieldKey.slice(4))
+        const parts = nextContactInfo.split(/\s*[·|]\s*/).map((p) => p.trim()).filter(Boolean)
+        if (trimmed) {
+          parts[rawIdx] = trimmed
+        } else {
+          parts.splice(rawIdx, 1)
+        }
+        nextContactInfo = parts.filter(Boolean).join(" · ")
+      } else {
+        nextContactInfo = [
+          prevPersonal.email,
+          prevPersonal.phone,
+          prevPersonal.location,
+          prevPersonal.linkedin,
+          prevPersonal.github,
+          prevPersonal.portfolio,
+          ...(prevPersonal.other_links || []),
+        ]
+          .map((v) => (v || "").trim())
+          .filter(Boolean)
+          .join(" · ")
+      }
+
+      return {
+        ...prev,
+        contact_info: nextContactInfo,
+        personal_details: prevPersonal,
+        parsed_data: prev.parsed_data
+          ? {
+              ...prev.parsed_data,
+              contact_info: nextContactInfo,
+              personal_details: prevPersonal,
+            }
+          : prev.parsed_data,
+      }
+    })
   }
 
   const summary = resume.resume_summary || pd?.summary || ""
@@ -734,21 +836,63 @@ export function ParsedResumePreviewContent({
                     >
                       {proj.name ? hl(proj.name) : null}
                     </span>
-                    {proj.url && (
-                      <a
-                        href={
-                          /^https?:\/\//i.test(proj.url)
-                            ? proj.url
-                            : `https://${proj.url}`
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300 hover:underline"
-                      >
-                        <ExternalLink className="size-3" />
-                        Link
-                      </a>
-                    )}
+                    {proj.url &&
+                      (canEdit ? (
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300">
+                          <a
+                            href={
+                              /^https?:\/\//i.test(proj.url)
+                                ? proj.url
+                                : `https://${proj.url}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${proj.url}`}
+                            title="Open project link"
+                            className="text-cyan-400 hover:text-cyan-200"
+                          >
+                            <ExternalLink className="size-3" aria-hidden="true" />
+                          </a>
+                          <span
+                            className="editable-text break-all px-1"
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) => {
+                              const val = (e.currentTarget.textContent || "").trim()
+                              if (val !== (proj.url || "")) {
+                                updateResume((prev) => {
+                                  const nextProj = projects.map((p, j) =>
+                                    j === idx ? { ...p, url: val } : p
+                                  )
+                                  return {
+                                    ...prev,
+                                    projects: nextProj,
+                                    parsed_data: prev.parsed_data
+                                      ? { ...prev.parsed_data, projects: nextProj }
+                                      : prev.parsed_data,
+                                  }
+                                })
+                              }
+                            }}
+                          >
+                            {proj.url}
+                          </span>
+                        </span>
+                      ) : (
+                        <a
+                          href={
+                            /^https?:\/\//i.test(proj.url)
+                              ? proj.url
+                              : `https://${proj.url}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300 hover:underline"
+                        >
+                          <ExternalLink className="size-3" />
+                          Link
+                        </a>
+                      ))}
                   </p>
                   {proj.duration && (
                     <span className="font-mono text-xs text-slate-400">
@@ -970,20 +1114,62 @@ export function ParsedResumePreviewContent({
                       </span>
                     )}
                   </p>
-                  {cert.credential_url && (
-                    <a
-                      href={
-                        /^https?:\/\//i.test(cert.credential_url)
-                          ? cert.credential_url
-                          : `https://${cert.credential_url}`
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-cyan-300 hover:underline"
-                    >
-                      {cert.credential_url}
-                    </a>
-                  )}
+                  {cert.credential_url &&
+                    (canEdit ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-cyan-300">
+                        <a
+                          href={
+                            /^https?:\/\//i.test(cert.credential_url)
+                              ? cert.credential_url
+                              : `https://${cert.credential_url}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${cert.credential_url}`}
+                          title="Open credential link"
+                          className="text-cyan-400 hover:text-cyan-200"
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </a>
+                        <span
+                          className="editable-text break-all px-1"
+                          contentEditable
+                          suppressContentEditableWarning
+                          onBlur={(e) => {
+                            const val = (e.currentTarget.textContent || "").trim()
+                            if (val !== (cert.credential_url || "")) {
+                              updateResume((prev) => {
+                                const nextCerts = certifications.map((c, j) =>
+                                  j === idx ? { ...c, credential_url: val } : c
+                                )
+                                return {
+                                  ...prev,
+                                  certifications: nextCerts,
+                                  parsed_data: prev.parsed_data
+                                    ? { ...prev.parsed_data, certifications: nextCerts }
+                                    : prev.parsed_data,
+                                }
+                              })
+                            }
+                          }}
+                        >
+                          {cert.credential_url}
+                        </span>
+                      </span>
+                    ) : (
+                      <a
+                        href={
+                          /^https?:\/\//i.test(cert.credential_url)
+                            ? cert.credential_url
+                            : `https://${cert.credential_url}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-cyan-300 hover:underline"
+                      >
+                        {cert.credential_url}
+                      </a>
+                    ))}
                 </div>
                 {cert.date && (
                   <span className="font-mono text-xs text-slate-400">
@@ -1146,9 +1332,13 @@ export function ParsedResumePreviewContent({
             {hl(jobTitle)}
           </p>
         )}
-        {contactItems.length > 0 && (
+        {contactEntries.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            {contactItems.map((item, idx) => renderContactChip(item, idx))}
+            {contactEntries.map((entry, idx) =>
+              renderContactChip(entry, idx, canEdit, (nextVal) =>
+                handleContactEntryEdit(entry, nextVal)
+              )
+            )}
           </div>
         )}
       </div>

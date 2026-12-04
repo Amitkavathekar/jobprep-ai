@@ -601,7 +601,7 @@ export default function AIAnalysis({
 
   useEffect(() => {
     if (!loading && !analysisData) {
-      router.replace("/user/resume");
+      router.replace("/resume");
     }
   }, [loading, analysisData, router]);
 
@@ -609,7 +609,7 @@ export default function AIAnalysis({
     if (onNavigate) {
       onNavigate(s);
     } else {
-      const route = s === "job-resume" ? "/user/resume" : `/user/${s}`;
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
       router.push(route);
     }
   };
@@ -644,7 +644,6 @@ export default function AIAnalysis({
       if (nextParsedResume) {
         localStorage.setItem("jobprep_analysis_preview_parsed_resume", JSON.stringify(nextParsedResume));
       }
-      localStorage.setItem("jobprep_needs_ats_scan", "true");
     } catch (e) {
       console.warn("Could not persist applied suggestions to localStorage:", e);
     }

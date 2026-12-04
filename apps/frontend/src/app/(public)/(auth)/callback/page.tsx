@@ -19,16 +19,13 @@ function CallbackContent() {
     }
 
     if (token) {
-      // Store token in localStorage
+      // Store token in localStorage & cookies
       localStorage.setItem("token", token);
       localStorage.setItem("show_complete_profile_modal", "true");
+      document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
+      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
 
-      // Redirect based on user role
-      if (role === "admin") {
-        router.push("/admin/dashboard");
-      } else {
-        router.push("/user/dashboard");
-      }
+      window.location.assign("/dashboard");
     } else {
       router.push("/login");
     }

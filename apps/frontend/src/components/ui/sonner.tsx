@@ -11,13 +11,34 @@ import {
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { cn } from "@/lib/utils"
 
+const ADMIN_PATH_PREFIXES = [
+  "/admin",
+  "/admin-dashboard",
+  "/plans",
+  "/membership",
+  "/coupons",
+  "/users",
+  "/support-tickets",
+  "/ai-models",
+  "/notifications",
+  "/activity-log",
+  "/payments",
+  "/roles-permissions",
+]
+
 function Toaster({
   className,
   position = "top-right",
   ...props
 }: ToasterProps) {
   const pathname = usePathname()
-  const isAdminModule = pathname?.startsWith("/admin") ?? false
+  const isAdminModule =
+    ADMIN_PATH_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname?.startsWith(`${prefix}/`)
+    ) ||
+    (pathname === "/dashboard" &&
+      typeof document !== "undefined" &&
+      document.cookie.includes("user_role=admin"))
 
   return (
     <Sonner

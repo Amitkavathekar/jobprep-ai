@@ -21,6 +21,12 @@ import {
 import { useEffect, useRef, useState, useMemo } from "react"
 import { toast } from "sonner"
 import api from "@/lib/axios"
+import {
+  buildDocxBlob,
+  buildPdfBlob,
+  triggerBlobDownload,
+  type ExportSection,
+} from "@/utils/resumeExport"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -329,74 +335,94 @@ export function ResumeTable() {
       }
 
       const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `${safeTitle}.txt`
-      anchor.click()
-      URL.revokeObjectURL(url)
+      triggerBlobDownload(blob, `${safeTitle}.txt`)
       toast.success(`Exported "${resume.resume_title}" as TXT`)
       return
     }
 
-    const esc = (str: string) =>
-      String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-
-    const sectionBlocks: string[] = []
+    const exportSections: ExportSection[] = [
+      {
+        title: candidateHeading,
+        isHeader: true,
+        content: [resume.job_title, resume.contact_info].filter(Boolean).join("\n"),
+      },
+    ]
     if (resume.resume_summary) {
-      sectionBlocks.push(
-        `<div class="sec"><div class="sec-title">Professional Summary</div><p class="sec-text">${esc(resume.resume_summary)}</p></div>`
-      )
+      exportSections.push({ title: "Professional Summary", content: resume.resume_summary })
     }
     if (resume.skills && resume.skills.length > 0) {
-      sectionBlocks.push(
-        `<div class="sec"><div class="sec-title">Key Skills</div><p class="sec-text">${esc(resume.skills.join(", "))}</p></div>`
-      )
+      exportSections.push({ title: "Key Skills", content: resume.skills.join(", ") })
     }
     if (resume.work_experience && resume.work_experience.length > 0) {
-      const items = resume.work_experience
-        .map(
-          (exp) =>
-            `<div class="item"><div class="item-head"><strong>${esc(exp.position)}</strong>${exp.company ? ` · ${esc(exp.company)}` : ""}<span class="muted">${esc(exp.duration || "")}</span></div>${exp.description ? `<p class="sec-text">${esc(exp.description)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Work Experience</div>${items}</div>`)
+      exportSections.push({
+        title: "Work Experience",
+        content: resume.work_experience
+          .map((exp) =>
+            [
+              `${exp.position}${exp.company ? ` · ${exp.company}` : ""}${exp.duration ? ` — ${exp.duration}` : ""}`,
+              exp.description,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.projects && resume.projects.length > 0) {
-      const items = resume.projects
-        .map(
-          (proj) =>
-            `<div class="item"><div class="item-head"><strong>${esc(proj.name)}</strong>${proj.technologies ? `<span class="muted"> (${esc(proj.technologies)})</span>` : ""}</div>${proj.description ? `<p class="sec-text">${esc(proj.description)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Projects</div>${items}</div>`)
+      exportSections.push({
+        title: "Projects",
+        content: resume.projects
+          .map((proj) =>
+            [
+              proj.name,
+              proj.technologies ? `Tech: ${proj.technologies}` : "",
+              proj.url ? `Link: ${proj.url}` : "",
+              proj.description,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.education && resume.education.length > 0) {
-      const items = resume.education
-        .map(
-          (edu) =>
-            `<div class="item"><div class="item-head"><strong>${esc(edu.degree)}</strong>${edu.institution ? ` · ${esc(edu.institution)}` : ""}<span class="muted">${esc([edu.year, edu.gpa ? `GPA: ${edu.gpa}` : ""].filter(Boolean).join(" · "))}</span></div>${edu.details ? `<p class="sec-text">${esc(edu.details)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Education</div>${items}</div>`)
+      exportSections.push({
+        title: "Education",
+        content: resume.education
+          .map((edu) =>
+            [
+              `${edu.degree}${edu.institution ? ` · ${edu.institution}` : ""}${
+                edu.year || edu.gpa
+                  ? ` — ${[edu.year, edu.gpa ? `GPA: ${edu.gpa}` : ""].filter(Boolean).join(" · ")}`
+                  : ""
+              }`,
+              edu.details,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.certifications && resume.certifications.length > 0) {
-      const items = resume.certifications
-        .map(
-          (cert) =>
-            `<div class="item"><div class="item-head"><strong>${esc(cert.name)}</strong>${cert.issuer ? ` · ${esc(cert.issuer)}` : ""}<span class="muted">${esc(cert.date || "")}</span></div>${cert.credential_url ? `<p class="sec-text">${esc(cert.credential_url)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Certifications</div>${items}</div>`)
+      exportSections.push({
+        title: "Certifications",
+        content: resume.certifications
+          .map((cert) =>
+            [[cert.name, cert.issuer, cert.date].filter(Boolean).join(" · "), cert.credential_url]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.achievements && resume.achievements.length > 0) {
-      const items = resume.achievements
-        .map((ach) => `• ${esc(String(ach).replace(/^[•\-\*]\s*/, ""))}`)
-        .join("\n")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Achievements &amp; Awards</div><p class="sec-text">${items}</p></div>`)
+      exportSections.push({
+        title: "Achievements & Awards",
+        content: resume.achievements
+          .map((ach) => `• ${String(ach).replace(/^[•\-\*]\s*/, "")}`)
+          .join("\n"),
+      })
     }
     if (
       (!resume.work_experience || resume.work_experience.length === 0) &&
@@ -404,37 +430,22 @@ export function ResumeTable() {
       resume.resume_sections.length > 0
     ) {
       resume.resume_sections.forEach((sec) => {
-        if (!sec.isHeader) {
-          sectionBlocks.push(
-            `<div class="sec"><div class="sec-title">${esc(sec.title)}</div><p class="sec-text">${esc(sec.content)}</p></div>`
-          )
+        if (!sec.isHeader && sec.content?.trim()) {
+          exportSections.push({ title: sec.title, content: sec.content })
         }
       })
     }
 
     if (format === "docx") {
-      const docHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${esc(safeTitle)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;color:#111827;padding:24px;}h1{margin:0 0 4px;font-size:20pt;color:#0f172a;}.role{color:#4f46e5;font-weight:bold;margin-bottom:6px;}.contact{color:#475569;font-size:9.5pt;border-bottom:1px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;}.sec-title{color:#4f46e5;font-size:10pt;font-weight:bold;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px;}.sec-text{white-space:pre-wrap;margin:4px 0 8px;}.item{margin-bottom:10px;}.muted{color:#64748b;margin-left:8px;font-size:9.5pt;}</style></head><body><h1>${esc(candidateHeading)}</h1>${resume.job_title ? `<div class="role">${esc(resume.job_title)}</div>` : ""}${resume.contact_info ? `<div class="contact">${esc(resume.contact_info)}</div>` : ""}${sectionBlocks.join("")}</body></html>`
-      const blob = new Blob([docHtml], { type: "application/msword;charset=utf-8" })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `${safeTitle}.docx`
-      anchor.click()
-      URL.revokeObjectURL(url)
+      const blob = buildDocxBlob(exportSections)
+      triggerBlobDownload(blob, `${safeTitle}.docx`)
       toast.success(`Exported "${resume.resume_title}" as DOCX`)
       return
     }
 
-    const printWin = window.open("", "_blank")
-    if (printWin) {
-      printWin.document.write(
-        `<!DOCTYPE html><html><head><title>${esc(safeTitle)}</title><style>body{font-family:'Inter',-apple-system,sans-serif;padding:40px;color:#1e293b;max-width:800px;margin:0 auto;line-height:1.6;}h1{color:#0f172a;margin:0 0 4px;font-size:26px;font-weight:800;}.role{font-size:14px;font-weight:600;color:#6366f1;margin-bottom:6px;}.contact{font-size:12px;color:#64748b;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #e2e8f0;}.sec{margin-bottom:18px;}.sec-title{font-size:12px;font-weight:700;color:#6366f1;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px;}.sec-text{font-size:13px;color:#334155;white-space:pre-wrap;margin:4px 0 8px;}.item{margin-bottom:10px;}.item-head{display:flex;justify-content:space-between;gap:12px;font-size:13px;}.muted{color:#64748b;font-size:12px;font-weight:400;}</style></head><body><h1>${esc(candidateHeading)}</h1>${resume.job_title ? `<div class="role">${esc(resume.job_title)}</div>` : ""}${resume.contact_info ? `<div class="contact">${esc(resume.contact_info)}</div>` : ""}${sectionBlocks.join("")}<script>window.onload=function(){window.print();}</script></body></html>`
-      )
-      printWin.document.close()
-      toast.info(`Print preview opened for "${resume.resume_title}"`)
-    } else {
-      toast.warning("Popup blocked. Allow popups to export as PDF.")
-    }
+    const blob = buildPdfBlob(exportSections)
+    triggerBlobDownload(blob, `${safeTitle}.pdf`)
+    toast.success(`Exported "${resume.resume_title}" as PDF`)
   }
 
   return (
@@ -1474,7 +1485,7 @@ function ResumePreviewEditModal({
                     >
                       {isEditing ? (
                         <>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
                               placeholder="Project Name"
@@ -1499,6 +1510,18 @@ function ResumePreviewEditModal({
                               }}
                               className={`${inlineDocInputClass} text-xs text-cyan-300`}
                             />
+                            <input
+                              type="url"
+                              placeholder="Project URL (https://...)"
+                              value={proj.url || ""}
+                              onChange={(e) => {
+                                const updated = [...projects]
+                                updated[idx] = { ...updated[idx], url: e.target.value }
+                                setProjects(updated)
+                                markDirty()
+                              }}
+                              className={`${inlineDocInputClass} text-xs text-cyan-300`}
+                            />
                           </div>
                           <AutoResizeTextarea
                             placeholder="Project description..."
@@ -1514,7 +1537,19 @@ function ResumePreviewEditModal({
                         </>
                       ) : (
                         <>
-                          <p className="text-sm font-semibold text-white">{proj.name}</p>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <p className="text-sm font-semibold text-white">{proj.name}</p>
+                            {proj.url && (
+                              <a
+                                href={/^https?:\/\//i.test(proj.url) ? proj.url : `https://${proj.url}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs text-cyan-300 hover:underline break-all"
+                              >
+                                {proj.url}
+                              </a>
+                            )}
+                          </div>
                           {proj.technologies && (
                             <p className="text-xs text-cyan-300">
                               Tech: {proj.technologies}
@@ -1655,6 +1690,18 @@ function ResumePreviewEditModal({
                           }}
                           className={`${inlineDocInputClass} max-w-[120px] font-mono text-xs text-slate-300`}
                         />
+                        <input
+                          type="url"
+                          placeholder="Credential URL (https://...)"
+                          value={cert.credential_url || ""}
+                          onChange={(e) => {
+                            const updated = [...certifications]
+                            updated[idx] = { ...updated[idx], credential_url: e.target.value }
+                            setCertifications(updated)
+                            markDirty()
+                          }}
+                          className={`${inlineDocInputClass} text-xs text-cyan-300`}
+                        />
                       </div>
                     ) : (
                       <div
@@ -1672,7 +1719,14 @@ function ResumePreviewEditModal({
                             )}
                           </p>
                           {cert.credential_url && (
-                            <p className="text-xs text-cyan-300">{cert.credential_url}</p>
+                            <a
+                              href={/^https?:\/\//i.test(cert.credential_url) ? cert.credential_url : `https://${cert.credential_url}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-cyan-300 hover:underline break-all"
+                            >
+                              {cert.credential_url}
+                            </a>
                           )}
                         </div>
                         {cert.date && (

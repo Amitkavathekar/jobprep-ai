@@ -80,7 +80,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
         <Button
           className="min-h-[44px] w-full border-0 bg-linear-to-r from-violet-600 to-cyan-600 text-white hover:brightness-110 min-[481px]:w-auto sm:min-h-[36px]"
           nativeButton={false}
-          render={<Link href="/user/resume" />}
+          render={<Link href="/resume" />}
         >
           + New Analysis
           <ArrowUpRight data-icon="inline-end" />

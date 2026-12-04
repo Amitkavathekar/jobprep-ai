@@ -18,6 +18,7 @@ export function logoutUser(redirectPath?: string): void {
       localStorage.removeItem(STORAGE_KEYS.USER);
       sessionStorage.clear();
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
       if (redirectPath) {
         window.location.href = redirectPath;
       }

@@ -109,6 +109,18 @@ const UserSchema = new Schema({
       default: false,
     },
 
+    language: {
+      type: String,
+      default: "en",
+      trim: true,
+    },
+
+    timezone: {
+      type: String,
+      default: "Asia/Kolkata",
+      trim: true,
+    },
+
     status: {
       type: String,
       enum: ["Active", "Suspended", "Expired"],

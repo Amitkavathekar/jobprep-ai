@@ -4,31 +4,31 @@ export function Sidebar() {
 export const sidebarSections = [
   {
     label: "Overview",
-    items: [{ label: "Dashboard", href: "/user/dashboard", icon: "⌂" }],
+    items: [{ label: "Dashboard", href: "/dashboard", icon: "⌂" }],
   },
   {
     label: "Resume AI",
     items: [
-      { label: "Resume Builder", href: "/user/resume", icon: "✎" },
-      { label: "AI Analysis", href: "/user/ai-analysis", icon: "◈" },
+      { label: "Resume Builder", href: "/resume", icon: "✎" },
+      { label: "AI Analysis", href: "/ai-analysis", icon: "◈" },
     ],
   },
   {
     label: "Interview",
     items: [
-      { label: "Interview Prep", href: "/user/interview-prep", icon: "◷" },
-      { label: "Mock Interview", href: "/user/mock-interview", icon: "◐" },
+      { label: "Interview Prep", href: "/interview-prep", icon: "◷" },
+      { label: "Mock Interview", href: "/mock-interview", icon: "◐" },
     ],
   },
   {
     label: "History",
-    items: [{ label: "Reports", href: "/user/reports", icon: "◫" }],
+    items: [{ label: "Reports", href: "/reports", icon: "◫" }],
   },
   {
     label: "Account",
     items: [
-      { label: "Profile", href: "/user/profile", icon: "◎" },
-      { label: "Support", href: "/user/support", icon: "?" },
+      { label: "Profile", href: "/profile", icon: "◎" },
+      { label: "Support", href: "/support", icon: "?" },
     ],
   },
 ] as const;

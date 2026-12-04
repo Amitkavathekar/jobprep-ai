@@ -357,7 +357,9 @@ export default function InterviewPrep({
         })
       );
     } else {
-      router.push("/user/subscription");
+      openUpgradeModal(
+        "Upgrade your plan to unlock Full Model Answers, full scoring, and complete technical question banks."
+      );
     }
   };
 
@@ -378,7 +380,7 @@ export default function InterviewPrep({
     if (onNavigate) {
       onNavigate(s);
     } else {
-      const route = s === "job-resume" ? "/user/resume" : `/user/${s}`;
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
       router.push(route);
     }
   };

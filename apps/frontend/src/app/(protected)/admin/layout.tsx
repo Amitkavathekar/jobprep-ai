@@ -18,28 +18,28 @@ export default function AdminLayout({
   const router = useRouter();
 
   const getActiveScreen = (): AdminScreen => {
-    if (pathname.includes("/admin/membership") || pathname.includes("/admin/plans")) return "admin-membership";
-    if (pathname.includes("/admin/coupons")) return "admin-coupons";
-    if (pathname.includes("/admin/users")) return "admin-users";
-    if (pathname.includes("/admin/support")) return "admin-support";
-    if (pathname.includes("/admin/ai-models")) return "admin-ai-models";
-    if (pathname.includes("/admin/notifications")) return "admin-notifications";
-    if (pathname.includes("/admin/activity-log")) return "admin-activity-log";
+    if (pathname.includes("/membership") || pathname.includes("/plans")) return "admin-membership";
+    if (pathname.includes("/coupons")) return "admin-coupons";
+    if (pathname.includes("/users")) return "admin-users";
+    if (pathname.includes("/support")) return "admin-support";
+    if (pathname.includes("/ai-models")) return "admin-ai-models";
+    if (pathname.includes("/notifications")) return "admin-notifications";
+    if (pathname.includes("/activity-log")) return "admin-activity-log";
     return "admin-dashboard";
   };
 
   const handleNavigate = (screen: AdminScreen) => {
     const routeMap: Record<string, string> = {
-      "admin-dashboard": "/admin/dashboard",
-      "admin-membership": "/admin/plans",
-      "admin-coupons": "/admin/coupons",
-      "admin-users": "/admin/users", 
-      "admin-support": "/admin/support-tickets",
-      "admin-ai-models": "/admin/ai-models",
-      "admin-notifications": "/admin/notifications",
-      "admin-activity-log": "/admin/activity-log",
+      "admin-dashboard": "/dashboard",
+      "admin-membership": "/plans",
+      "admin-coupons": "/coupons",
+      "admin-users": "/users",
+      "admin-support": "/support-tickets",
+      "admin-ai-models": "/ai-models",
+      "admin-notifications": "/notifications",
+      "admin-activity-log": "/activity-log",
     };
-    const route = routeMap[screen] || "/admin/dashboard";
+    const route = routeMap[screen] || "/dashboard";
     setMobileMenuOpen(false);
     router.push(route);
   };
@@ -51,6 +51,7 @@ export default function AdminLayout({
       localStorage.clear();
       sessionStorage.clear();
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
     } catch (e) {
       console.error("Sign out error:", e);
     }

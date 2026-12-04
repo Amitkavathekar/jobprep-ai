@@ -43,8 +43,9 @@ export function Sidebar() {
               {section.items.map((item) => {
                 const isActive =
                   pathname === item.href ||
-                  (item.href === "/user/resume" &&
-                    pathname.startsWith("/user/resume/"));
+                  pathname === `/user${item.href}` ||
+                  (item.href === "/resume" &&
+                    (pathname.startsWith("/resume/") || pathname.startsWith("/user/resume/")));
 
                 return (
                   <Link

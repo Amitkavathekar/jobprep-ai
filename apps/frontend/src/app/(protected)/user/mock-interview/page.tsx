@@ -49,8 +49,10 @@ export default function UserMockInterviewPage() {
 
   return (
     <MockInterview
-      onNavigate={(screen: Screen) => router.push(`/user/${screen}`)}
-      onComplete={() => router.push("/user/reports")}
+      onNavigate={(screen: Screen) =>
+        router.push(screen === "job-resume" ? "/resume" : `/${screen}`)
+      }
+      onComplete={() => router.push("/reports")}
       hasActiveSubscription={hasSubscription}
       onOpenUpgradeModal={handleOpenUpgradeModal}
       isStep2Enabled={isUnlocked}

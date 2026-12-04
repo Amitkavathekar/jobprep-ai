@@ -185,7 +185,7 @@ export default function UserDirectory({
     setStatusFilter('All');
     setCurrentPage(1);
     if (urlPlan || urlFilter) {
-      router.replace('/admin/users');
+      router.replace('/users');
     }
   };
 
@@ -266,7 +266,7 @@ export default function UserDirectory({
               setPlanFilter(nextVal);
               setCurrentPage(1);
               if (nextVal === 'All' && (urlPlan || urlFilter)) {
-                router.replace('/admin/users');
+                router.replace('/users');
               }
             }}
             options={[

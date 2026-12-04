@@ -121,6 +121,8 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
       start_year,
       end_year,
       educationList,
+      language,
+      timezone,
       password,
     } = req.body;
 
@@ -214,6 +216,8 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
     if (start_year !== undefined) updateData.start_year = start_year;
     if (end_year !== undefined) updateData.end_year = end_year;
     if (educationList !== undefined) updateData.educationList = educationList;
+    if (language !== undefined) updateData.language = String(language).trim() || "en";
+    if (timezone !== undefined) updateData.timezone = String(timezone).trim() || "Asia/Kolkata";
     updateData.profile_completed = true;
 
     if (password && typeof password === "string" && !password.includes("••")) {

@@ -1,6 +1,7 @@
 "use client";
 
 import api, { getApiBaseUrl } from "@/lib/axios";
+import { buildSessionUserStub, clearCachedUser } from "@/services/userService";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -139,6 +140,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       const role = user?.role || response.data?.data?.role || response.data?.role;
 
       // Clean storage so data from a previously logged in employee does not leak
+      clearCachedUser();
       try {
         localStorage.clear();
         sessionStorage.clear();
@@ -148,21 +150,22 @@ export default function AuthCard({ type }: AuthCardProps) {
 
       if (token) {
         localStorage.setItem("token", token);
+        document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
       }
       if (user) {
-        localStorage.setItem("user", JSON.stringify(user));
+        localStorage.setItem("user", JSON.stringify(buildSessionUserStub(user)));
       }
+      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
       if (role !== "admin" && !user?.profile_completed) {
         localStorage.setItem("show_complete_profile_modal", "true");
       }
 
       if (role === "admin") {
         toast.success("Welcome back, Admin!");
-        router.push("/admin/dashboard");
       } else {
         toast.success("Signed in successfully!");
-        router.push("/user/dashboard");
       }
+      window.location.assign("/dashboard");
     } catch (error: any) {
     console.error("login error:", error);
         const message =

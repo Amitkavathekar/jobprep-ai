@@ -634,7 +634,7 @@ export default function ResumePage() {
           window.dispatchEvent(new Event("subscription-usage-updated"))
           window.dispatchEvent(new Event("jobprep_resumes_updated"))
           toast.success("AI resume analysis ready!")
-          router.push("/user/ai-analysis")
+          router.push("/ai-analysis")
           return
         } else {
           throw new Error(res?.data?.message || "Failed to analyze resume.")
@@ -665,7 +665,7 @@ export default function ResumePage() {
               console.warn("Could not generate interview prep on Step 2 reuse:", e)
             }
           }
-          router.push("/user/ai-analysis")
+          router.push("/ai-analysis")
           return
         }
 

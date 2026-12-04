@@ -85,7 +85,7 @@ export default function AdminMembershipScreen({
               key={plan.id || plan.name || idx}
               className="glass-card"
               onClick={() => {
-                router.push(`/admin/users?plan=${encodeURIComponent(plan.name)}`);
+                router.push(`/users?plan=${encodeURIComponent(plan.name)}`);
               }}
               style={{
                 padding: 18,

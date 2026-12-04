@@ -65,6 +65,9 @@ export default function LandingPage() {
     }
     setIsAuthenticated(!!token);
     setUserRole(role);
+    if (token && role) {
+      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
+    }
   }, []);
 
   const handleSignOut = () => {
@@ -72,6 +75,7 @@ export default function LandingPage() {
       localStorage.clear();
       sessionStorage.clear();
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
     } catch (e) {
       console.error("Sign out error:", e);
     }
@@ -133,7 +137,7 @@ export default function LandingPage() {
               <>
                 <Button
                   onClick={() =>
-                    router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard")
+                    router.push("/dashboard")
                   }
                   variant="ghost"
                   size="sm"
@@ -212,7 +216,7 @@ export default function LandingPage() {
                   <Button
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard");
+                      router.push("/dashboard");
                     }}
                     variant="outline"
                     className="min-h-[44px] w-full rounded-lg border-white/15 bg-white/5 text-sm font-medium text-white hover:bg-white/10 sm:flex-1 cursor-pointer"
@@ -365,7 +369,7 @@ export default function LandingPage() {
                 </span>
                 <Button
                   onClick={() =>
-                    router.push(userRole === "admin" ? "/admin/dashboard" : "/user/dashboard")
+                    router.push("/dashboard")
                   }
                   size="sm"
                   className="min-h-[36px] rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-violet-700 h-auto cursor-pointer"

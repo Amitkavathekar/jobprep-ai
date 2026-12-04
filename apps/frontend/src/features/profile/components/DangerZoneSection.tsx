@@ -42,19 +42,19 @@ export function DangerZoneSection({
   }
 
   return (
-    <section className={`${panelClassName} border-rose-400/20`}>
+    <section className={`${panelClassName} border-red-500/40 bg-red-500/[0.05]`}>
       <div className="flex items-center gap-2.5">
         <AlertTriangle
           aria-hidden="true"
-          className="size-5 shrink-0 text-rose-300"
+          className="size-5 shrink-0 text-red-400"
         />
-        <h2 className="text-base font-semibold text-rose-200">Danger Zone</h2>
+        <h2 className="text-base font-semibold text-red-400">Danger Zone</h2>
       </div>
 
-      <div className="mt-4 flex flex-col gap-4 border-y border-white/[0.08] py-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-4 border-y border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-white">Delete Account</h3>
-          <p className="mt-1 text-sm text-slate-400">
+          <h3 className="text-sm font-semibold text-red-200">Delete Account</h3>
+          <p className="mt-1 text-sm text-red-200/75">
             Permanently delete your account and all associated data.
           </p>
         </div>
@@ -66,14 +66,14 @@ export function DangerZoneSection({
             setDeleteError("")
             setIsConfirmOpen(true)
           }}
-          className="shrink-0 self-start rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-400 transition hover:bg-rose-500/20 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
+          className="shrink-0 self-start rounded-lg border border-red-500/50 bg-red-500/15 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/25 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
         >
           Delete Account
         </button>
       </div>
 
       {deleteError && (
-        <p role="alert" className="mt-4 text-sm text-rose-300">
+        <p role="alert" className="mt-4 text-sm text-red-300">
           {deleteError}
         </p>
       )}

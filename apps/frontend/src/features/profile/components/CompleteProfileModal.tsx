@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useEffect, useContext, useMemo } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import type { UserProfile, Education } from "@/types";
 import { SidebarContext } from "@/components/ui/sidebar";
+import { ProfileAvatarPreviewModal } from "./ProfileAvatarPreviewModal";
 
 export interface CompleteProfileModalProps {
   isOpen: boolean;
@@ -58,6 +60,7 @@ export function CompleteProfileModal({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [isAvatarPreviewOpen, setIsAvatarPreviewOpen] = useState(false);
 
   const [educationList, setEducationList] = useState<Education[]>(() =>
     buildEmptyEducation(profile)
@@ -101,6 +104,32 @@ export function CompleteProfileModal({
       updated[index] = { ...updated[index], [field]: value };
       return updated;
     });
+  };
+
+  const stepEducationYear = (
+    index: number,
+    field: "start_year" | "end_year",
+    delta: 1 | -1
+  ) => {
+    const currentYear = new Date().getFullYear();
+    const minYear = 1950;
+    const maxYear = field === "start_year" ? currentYear + 5 : currentYear + 10;
+    const edu = educationList[index];
+    const parsed = Number(edu?.[field]);
+
+    let nextYear: number;
+    if (edu?.[field] !== "" && Number.isFinite(parsed) && parsed >= minYear) {
+      nextYear = Math.min(maxYear, Math.max(minYear, parsed + delta));
+    } else if (field === "end_year" && edu?.start_year !== "" && Number.isFinite(Number(edu?.start_year))) {
+      const baseStart = Number(edu.start_year);
+      nextYear = Math.min(maxYear, Math.max(minYear, baseStart + (delta > 0 ? 4 : 0)));
+    } else {
+      nextYear = field === "start_year" ? Math.min(maxYear, currentYear - 4) : currentYear;
+    }
+
+    handleEducationChange(index, field, nextYear);
+    if (index === 0) handleChange(field, nextYear);
+    markTouched(`edu_${index}_${field}`);
   };
 
   const handleChange = (
@@ -272,12 +301,12 @@ export function CompleteProfileModal({
       field_of_study: firstEdu?.field_of_study || "",
       institution: firstEdu?.institution || "",
       start_year:
-        typeof firstEdu?.start_year === "number"
-          ? firstEdu.start_year
+        firstEdu?.start_year !== "" && Number.isFinite(Number(firstEdu?.start_year))
+          ? Number(firstEdu.start_year)
           : undefined,
       end_year:
-        typeof firstEdu?.end_year === "number"
-          ? firstEdu.end_year
+        firstEdu?.end_year !== "" && Number.isFinite(Number(firstEdu?.end_year))
+          ? Number(firstEdu.end_year)
           : undefined,
       updated_at: new Date().toISOString(),
     };
@@ -415,26 +444,21 @@ export function CompleteProfileModal({
           <div
             className="flex flex-col items-start gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:gap-5 sm:px-5 sm:py-4"
           >
-            <div
+            <button
+              type="button"
+              onClick={() => setIsAvatarPreviewOpen(true)}
+              aria-label="Preview profile picture"
+              title="Click to view profile picture"
+              className="group relative flex size-[72px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/15 text-2xl font-extrabold text-white transition hover:scale-105 hover:border-violet-400/70"
               style={{
-                width: 72,
-                height: 72,
-                borderRadius: "50%",
                 background: formData.avatar_url
                   ? `url(${formData.avatar_url}) center/cover`
                   : "linear-gradient(135deg, #7c3aed, #06b6d4)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: 24,
-                fontWeight: 800,
-                color: "white",
-                flexShrink: 0,
                 boxShadow: "0 0 24px rgba(124, 58, 237, 0.45)",
               }}
             >
               {!formData.avatar_url && getInitials(formData.full_name)}
-            </div>
+            </button>
             <div className="w-full min-w-0 flex-1">
               <div
                 style={{
@@ -735,8 +759,15 @@ export function CompleteProfileModal({
                   Bio / Candidate Summary *
                 </label>
                 <textarea
-                  className="glass-textarea"
-                  rows={2}
+                  className="glass-textarea min-h-[100px]"
+                  rows={4}
+                  style={{
+                    background: "rgba(255, 255, 255, 0.04)",
+                    color: "rgba(255, 255, 255, 0.9)",
+                    border: showFieldError("bio")
+                      ? "1px solid rgba(248, 113, 113, 0.65)"
+                      : "1px solid rgba(255, 255, 255, 0.12)",
+                  }}
                   value={formData.bio || ""}
                   onChange={(e) => {
                     handleChange("bio", e.target.value);
@@ -759,7 +790,7 @@ export function CompleteProfileModal({
           <div
             style={{
               background: "rgba(124, 58, 237, 0.05)",
-              border: "1px solid rgba(124, 58, 237, 0.2)",
+              border: "1px solid rgba(124, 58, 237, 0.28)",
               borderRadius: 16,
               padding: "18px 20px",
             }}
@@ -789,37 +820,39 @@ export function CompleteProfileModal({
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {educationList.map((edu, index) => (
                 <div
                   key={index}
                   style={{
-                    background: "rgba(255, 255, 255, 0.02)",
-                    border: "1px solid rgba(255, 255, 255, 0.06)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
                     borderRadius: 12,
                     padding: 16,
                     position: "relative",
                   }}
                 >
                   {educationList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeEducation(index)}
-                      style={{
-                        position: "absolute",
-                        top: 12,
-                        right: 12,
-                        background: "rgba(239, 68, 68, 0.15)",
-                        border: "1px solid rgba(239, 68, 68, 0.3)",
-                        color: "#ef4444",
-                        borderRadius: 6,
-                        fontSize: 11,
-                        padding: "3px 8px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✕ Remove
-                    </button>
+                    <div className="mb-3 flex items-center justify-between border-b border-white/[0.06] pb-2">
+                      <span className="text-xs font-semibold text-violet-300">
+                        Education #{index + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeEducation(index)}
+                        style={{
+                          background: "rgba(239, 68, 68, 0.15)",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          color: "#ef4444",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          padding: "3px 8px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ✕ Remove
+                      </button>
+                    </div>
                   )}
                   <div
                     style={{
@@ -952,29 +985,63 @@ export function CompleteProfileModal({
                         >
                           Start Year *
                         </label>
-                        <input
-                          className="glass-input"
-                          type="number"
-                          min={1950}
-                          max={2100}
-                          value={edu.start_year || ""}
-                          onChange={(e) => {
-                            handleEducationChange(
-                              index,
-                              "start_year",
-                              Number(e.target.value) || ("" as any)
-                            );
-                            if (index === 0)
-                              handleChange(
+                        <div className="relative">
+                          <input
+                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            value={edu.start_year ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextVal = raw === "" ? "" : Number(raw);
+                              handleEducationChange(
+                                index,
                                 "start_year",
-                                Number(e.target.value) || ("" as any)
+                                nextVal as any
                               );
-                            markTouched(`edu_${index}_start_year`);
-                          }}
-                          onBlur={() => markTouched(`edu_${index}_start_year`)}
-                          placeholder="e.g. 2019"
-                          required
-                        />
+                              if (index === 0)
+                                handleChange(
+                                  "start_year",
+                                  nextVal as any
+                                );
+                              markTouched(`edu_${index}_start_year`);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                stepEducationYear(index, "start_year", 1);
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                stepEducationYear(index, "start_year", -1);
+                              }
+                            }}
+                            onBlur={() => markTouched(`edu_${index}_start_year`)}
+                            placeholder="e.g. 2019"
+                            required
+                          />
+                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Increase start year"
+                              onClick={() => stepEducationYear(index, "start_year", 1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronUp className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Decrease start year"
+                              onClick={() => stepEducationYear(index, "start_year", -1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronDown className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                         {showFieldError(`edu_${index}_start_year`) && (
                           <p className="mt-1 text-xs text-rose-400">
                             {showFieldError(`edu_${index}_start_year`)}
@@ -994,29 +1061,63 @@ export function CompleteProfileModal({
                         >
                           End Year *
                         </label>
-                        <input
-                          className="glass-input"
-                          type="number"
-                          min={1950}
-                          max={2100}
-                          value={edu.end_year || ""}
-                          onChange={(e) => {
-                            handleEducationChange(
-                              index,
-                              "end_year",
-                              Number(e.target.value) || ("" as any)
-                            );
-                            if (index === 0)
-                              handleChange(
+                        <div className="relative">
+                          <input
+                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            value={edu.end_year ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextVal = raw === "" ? "" : Number(raw);
+                              handleEducationChange(
+                                index,
                                 "end_year",
-                                Number(e.target.value) || ("" as any)
+                                nextVal as any
                               );
-                            markTouched(`edu_${index}_end_year`);
-                          }}
-                          onBlur={() => markTouched(`edu_${index}_end_year`)}
-                          placeholder="e.g. 2023"
-                          required
-                        />
+                              if (index === 0)
+                                handleChange(
+                                  "end_year",
+                                  nextVal as any
+                                );
+                              markTouched(`edu_${index}_end_year`);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                stepEducationYear(index, "end_year", 1);
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                stepEducationYear(index, "end_year", -1);
+                              }
+                            }}
+                            onBlur={() => markTouched(`edu_${index}_end_year`)}
+                            placeholder="e.g. 2023"
+                            required
+                          />
+                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Increase end year"
+                              onClick={() => stepEducationYear(index, "end_year", 1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronUp className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Decrease end year"
+                              onClick={() => stepEducationYear(index, "end_year", -1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronDown className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                         {showFieldError(`edu_${index}_end_year`) && (
                           <p className="mt-1 text-xs text-rose-400">
                             {showFieldError(`edu_${index}_end_year`)}
@@ -1079,6 +1180,13 @@ export function CompleteProfileModal({
           </div>
         </form>
       </div>
+
+      <ProfileAvatarPreviewModal
+        isOpen={isAvatarPreviewOpen}
+        onClose={() => setIsAvatarPreviewOpen(false)}
+        avatarUrl={formData.avatar_url}
+        name={formData.full_name}
+      />
     </div>
   );
 }

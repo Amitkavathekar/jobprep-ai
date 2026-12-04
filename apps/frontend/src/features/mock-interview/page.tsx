@@ -8,6 +8,7 @@ import api from "@/lib/axios";
 import { SquareSpin } from "@/components/ui/loader";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import { getStoredUserId } from "@/utils/user";
+import { fetchCurrentUserApi, getCachedUser } from "@/services/userService";
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -263,6 +264,8 @@ export default function MockInterview({
   const chatScorecardResultRef = useRef<any>(null);
   const lastSyncedJdRef = useRef<string>("");
   const generationReqIdRef = useRef<number>(0);
+  const isGeneratingRef = useRef<boolean>(false);
+  const questionsGeneratedRef = useRef<boolean>(false);
   const syncTargetRoleRef = useRef<() => void>(() => {});
 
   // Live session state
@@ -342,6 +345,14 @@ export default function MockInterview({
     diff: "Easy" | "Medium" | "Hard" = difficulty,
     overrides?: { localJd?: string; roleTitle?: string; resumeId?: string }
   ): Promise<QuestionData[] | null> => {
+    if (isGeneratingRef.current) {
+      return null;
+    }
+    if (questionsGeneratedRef.current && sessionQuestions.length > 0) {
+      return sessionQuestions;
+    }
+
+    isGeneratingRef.current = true;
     const reqId = ++generationReqIdRef.current;
     setIsGeneratingQuestions(true);
     setGenerationError(null);
@@ -377,9 +388,11 @@ export default function MockInterview({
       if (reqId !== generationReqIdRef.current) return null;
 
       if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        questionsGeneratedRef.current = true;
         setSessionQuestions(res.data.data);
         return res.data.data;
       } else {
+        questionsGeneratedRef.current = false;
         setGenerationError(
           res.data?.message || "Failed to generate questions according to your uploaded JD."
         );
@@ -388,6 +401,7 @@ export default function MockInterview({
       }
     } catch (err: any) {
       if (reqId !== generationReqIdRef.current) return null;
+      questionsGeneratedRef.current = false;
       const msg =
         err.response?.data?.message ||
         "Could not generate questions. Please make sure you have uploaded a Job Description in Job & Resume or ATS section.";
@@ -399,6 +413,7 @@ export default function MockInterview({
       return null;
     } finally {
       if (reqId === generationReqIdRef.current) {
+        isGeneratingRef.current = false;
         setIsGeneratingQuestions(false);
       }
     }
@@ -407,9 +422,11 @@ export default function MockInterview({
   const loadUserFromStorage = (uidOverride?: string) => {
     const uid = uidOverride ?? getStoredUserId();
     try {
+      const cached = getCachedUser() as Record<string, any> | null;
       const raw = localStorage.getItem("user");
-      if (raw) {
-        const u = JSON.parse(raw);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const u = { ...parsed, ...(cached || {}) };
+      if (u && Object.keys(u).length > 0) {
         const nextAvatar = u?.avatarUrl || u?.avatar_url || "";
         setAvatarLoadError(false);
         setCurrentUser({
@@ -449,6 +466,8 @@ export default function MockInterview({
         if (!info.hasJd) {
           lastSyncedJdRef.current = "";
           generationReqIdRef.current += 1;
+          isGeneratingRef.current = false;
+          questionsGeneratedRef.current = false;
           setIsGeneratingQuestions(false);
           setGenerationError(null);
           setSessionQuestions([]);
@@ -457,6 +476,8 @@ export default function MockInterview({
         } else if (effectiveJd !== lastSyncedJdRef.current) {
           lastSyncedJdRef.current = effectiveJd;
           generationReqIdRef.current += 1;
+          isGeneratingRef.current = false;
+          questionsGeneratedRef.current = false;
           setIsGeneratingQuestions(false);
           setGenerationError(null);
           setSessionQuestions([]);
@@ -479,6 +500,7 @@ export default function MockInterview({
 
   // Fetch candidate target role and latest JD from backend and sync automatically on upload/paste
   useEffect(() => {
+    fetchCurrentUserApi().catch(() => {});
     syncTargetRole();
 
     const handleSyncEvent = () => {
@@ -507,6 +529,8 @@ export default function MockInterview({
 
   const resetChatProgressForNewConfig = () => {
     generationReqIdRef.current += 1;
+    isGeneratingRef.current = false;
+    questionsGeneratedRef.current = false;
     setIsGeneratingQuestions(false);
     setSessionQuestions([]);
     setGenerationError(null);
@@ -521,6 +545,30 @@ export default function MockInterview({
       chatScorecardPromiseRef.current = null;
       chatScorecardResultRef.current = null;
     }
+  };
+
+  const handleResetSession = () => {
+    generationReqIdRef.current += 1;
+    isGeneratingRef.current = false;
+    questionsGeneratedRef.current = false;
+    setIsGeneratingQuestions(false);
+    setSessionQuestions([]);
+    setLockedInterviewQuestions([]);
+    setGenerationError(null);
+    setChatInterviewActive(false);
+    setChatQIndex(0);
+    setChatAnswers([]);
+    setUserAnswers([]);
+    setCurrentQIndex(0);
+    setAnswer("");
+    setEditingMsgId(null);
+    setEditingText("");
+    chatEvaluationsRef.current = [];
+    chatScorecardPromiseRef.current = null;
+    chatScorecardResultRef.current = null;
+    setChatMessages((prev) =>
+      prev.filter((m) => m.configCard || m.readyCard || m.id.startsWith("msg-"))
+    );
   };
 
   const handleSelectType = (typeId: InterviewType) => {
@@ -906,8 +954,7 @@ export default function MockInterview({
       );
       return;
     }
-    if (isGeneratingQuestions) {
-      toast.info("Questions are currently generating from your uploaded JD. Please wait a moment...");
+    if (isGeneratingRef.current || isGeneratingQuestions || chatInterviewActive) {
       return;
     }
 
@@ -1012,8 +1059,7 @@ export default function MockInterview({
       );
       return;
     }
-    if (isGeneratingQuestions) {
-      toast.info("Questions are currently generating from your uploaded JD. Please wait a moment...");
+    if (isGeneratingRef.current || isGeneratingQuestions || chatInterviewActive) {
       return;
     }
 
@@ -1570,7 +1616,7 @@ export default function MockInterview({
                                     if (onNavigate) {
                                       onNavigate("job-resume" as Screen);
                                     } else {
-                                      router.push("/user/resume");
+                                      router.push("/resume");
                                     }
                                   }}
                                 >
@@ -1878,17 +1924,11 @@ export default function MockInterview({
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      fetchJdQuestions(
-                                        selectedType,
-                                        targetQuestionCount,
-                                        difficulty
-                                      )
-                                    }
+                                    onClick={handleResetSession}
                                     style={{
-                                      background: "rgba(16, 185, 129, 0.2)",
-                                      border: "1px solid rgba(16, 185, 129, 0.5)",
-                                      color: "#6ee7b7",
+                                      background: "rgba(255, 255, 255, 0.06)",
+                                      border: "1px solid rgba(255, 255, 255, 0.18)",
+                                      color: "#cbd5e1",
                                       fontSize: 11,
                                       padding: "3px 10px",
                                       borderRadius: 6,
@@ -1896,7 +1936,7 @@ export default function MockInterview({
                                       fontWeight: 600,
                                     }}
                                   >
-                                    🔄 Regenerate Questions
+                                    ↺ Reset Session
                                   </button>
                                 </div>
                               ) : null}
@@ -1905,69 +1945,62 @@ export default function MockInterview({
                         </div>
                       )}
 
-                      {/* Embed Start Interview button inside ready bot message */}
-                      {msg.readyCard && (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            display: "flex",
-                            gap: 10,
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <button
-                            className="btn-primary"
-                            disabled={
-                              !isLimitReached &&
-                              (!targetRoleInfo.hasJd || isGeneratingQuestions)
-                            }
-                            style={{
-                              padding: "12px 24px",
-                              fontSize: 14,
-                              fontWeight: 700,
-                              letterSpacing: "0.02em",
-                              background: isLimitReached
-                                ? "rgba(239, 68, 68, 0.25)"
-                                : !targetRoleInfo.hasJd || isGeneratingQuestions
-                                ? "rgba(255,255,255,0.1)"
-                                : "linear-gradient(135deg, #ec4899, #7c3aed, #06b6d4)",
-                              boxShadow:
-                                isLimitReached ||
-                                !targetRoleInfo.hasJd ||
-                                isGeneratingQuestions
-                                  ? "none"
-                                  : "0 4px 18px rgba(236, 72, 153, 0.4)",
-                              border: isLimitReached ? "1px solid rgba(239, 68, 68, 0.45)" : undefined,
-                              color: isLimitReached ? "#fca5a5" : undefined,
-                              cursor:
-                                !isLimitReached &&
-                                (!targetRoleInfo.hasJd || isGeneratingQuestions)
-                                  ? "not-allowed"
-                                  : "pointer",
-                              opacity:
-                                !isLimitReached &&
-                                (!targetRoleInfo.hasJd || isGeneratingQuestions)
-                                  ? 0.5
-                                  : 1,
-                            }}
-                            onClick={handleStartChatInterview}
-                          >
-                            {isLimitReached
-                              ? "🔒 Limit Reached · Upgrade Plan to Continue →"
-                              : isGeneratingQuestions
-                              ? `⏳ Generating ${targetQuestionCount} JD Questions...`
-                              : `🚀 Start Interactive Chat Interview (${
-                                  targetRoleInfo.hasJd
-                                    ? `${
-                                        activeQuestions.length > 0
-                                          ? activeQuestions.length
-                                          : targetQuestionCount
-                                      } JD Qs`
-                                    : "Waiting for JD"
-                                }) →`}
-                          </button>
-                        </div>
-                      )}
+                      {/* Single Generate Questions & Start Interactive Chat Interview button */}
+                      {msg.readyCard && (() => {
+                        const isLaunchDisabled =
+                          !isLimitReached &&
+                          (!targetRoleInfo.hasJd ||
+                            isGeneratingQuestions ||
+                            chatInterviewActive ||
+                            sessionQuestions.length > 0);
+                        return (
+                          <div style={{ marginTop: 12 }}>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={isLaunchDisabled}
+                              style={{
+                                padding: "12px 24px",
+                                fontSize: 14,
+                                fontWeight: 700,
+                                letterSpacing: "0.02em",
+                                background: isLimitReached
+                                  ? "rgba(239, 68, 68, 0.25)"
+                                  : isLaunchDisabled
+                                  ? "rgba(255,255,255,0.1)"
+                                  : "linear-gradient(135deg, #ec4899, #7c3aed, #06b6d4)",
+                                boxShadow:
+                                  isLimitReached || isLaunchDisabled
+                                    ? "none"
+                                    : "0 4px 18px rgba(236, 72, 153, 0.4)",
+                                border: isLimitReached
+                                  ? "1px solid rgba(239, 68, 68, 0.45)"
+                                  : isLaunchDisabled
+                                  ? "1px solid rgba(255,255,255,0.12)"
+                                  : undefined,
+                                color: isLimitReached
+                                  ? "#fca5a5"
+                                  : isLaunchDisabled
+                                  ? "#94a3b8"
+                                  : undefined,
+                                cursor: isLaunchDisabled ? "not-allowed" : "pointer",
+                                opacity: isLaunchDisabled ? 0.55 : 1,
+                              }}
+                              onClick={handleStartChatInterview}
+                            >
+                              {isLimitReached
+                                ? "🔒 Limit Reached · Upgrade Plan to Continue →"
+                                : isGeneratingQuestions
+                                ? `⏳ Generating ${targetQuestionCount} JD Questions...`
+                                : chatInterviewActive || sessionQuestions.length > 0
+                                ? `✓ Questions Generated & Interview Started (${activeQuestions.length} JD Qs)`
+                                : `🚀 Start Interactive Chat Interview (${
+                                    targetRoleInfo.hasJd ? `${targetQuestionCount} JD Qs` : "Waiting for JD"
+                                  }) →`}
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {/* Proceed to Next Question Button in Chat */}
                       {msg.nextQuestionCard && (
@@ -2800,8 +2833,8 @@ export default function MockInterview({
             className="btn-ghost"
             style={{ padding: "9px 16px", fontSize: 13 }}
             onClick={() => {
+              handleResetSession();
               setPhase("setup");
-              setChatInterviewActive(false);
             }}
           >
             ← Practice Another Round
@@ -2813,7 +2846,7 @@ export default function MockInterview({
               if (onNavigate) {
                 onNavigate("reports");
               } else {
-                router.push("/user/reports");
+                router.push("/reports");
               }
             }}
           >

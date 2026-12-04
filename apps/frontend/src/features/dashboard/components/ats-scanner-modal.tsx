@@ -10,10 +10,17 @@ import {
   FileText,
   LoaderCircle,
   Sparkles,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { getApiBaseUrl } from "@/lib/axios"
 import {
   fetchMySubscriptionApi,
@@ -65,10 +72,17 @@ export function AtsScannerModal({
     }
   }
 
+  function resetScannerState() {
+    clearSelectedResume()
+    setScannedFileName("")
+    setAnalysis(null)
+    setError("")
+    setLoading(false)
+  }
+
   function handleDialogOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
-      clearSelectedResume()
-      setError("")
+      resetScannerState()
     }
     onOpenChange(nextOpen)
   }
@@ -255,6 +269,7 @@ export function AtsScannerModal({
                 <Button
                   aria-label="Close ATS scanner"
                   className="size-8 rounded-full border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                  onClick={resetScannerState}
                   size="icon"
                   variant="ghost"
                 />
@@ -271,24 +286,44 @@ export function AtsScannerModal({
                 <FileText aria-hidden="true" className="size-4 shrink-0" />
                 <span className="truncate">{resume?.name || "No file selected"}</span>
               </div>
-              <div className="mt-2 flex items-center justify-center gap-3">
-                <label
-                  className="inline-block cursor-pointer text-xs text-violet-300 underline underline-offset-2 hover:text-violet-200"
-                  htmlFor="ats-modal-resume"
-                >
-                  {resume ? "Change File" : "Choose File"}
-                </label>
+              <div className="mt-2.5 flex items-center justify-center gap-2.5">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <label
+                        aria-label={resume ? "Change resume file" : "Choose resume file"}
+                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-violet-400/35 bg-violet-500/15 text-violet-200 transition hover:bg-violet-500/25 hover:text-white"
+                        htmlFor="ats-modal-resume"
+                      >
+                        <Upload aria-hidden="true" className="size-4" />
+                      </label>
+                    }
+                  />
+                  <TooltipContent side="bottom" sideOffset={6}>
+                    {resume ? "Change File" : "Upload Resume"}
+                  </TooltipContent>
+                </Tooltip>
                 {resume && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearSelectedResume()
-                      setError("")
-                    }}
-                    className="cursor-pointer text-xs text-slate-400 underline underline-offset-2 hover:text-rose-300"
-                  >
-                    Clear File
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label="Remove selected file"
+                          onClick={() => {
+                            clearSelectedResume()
+                            setError("")
+                          }}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <Trash2 aria-hidden="true" className="size-4" />
+                        </button>
+                      }
+                    />
+                    <TooltipContent side="bottom" sideOffset={6}>
+                      Remove File
+                    </TooltipContent>
+                  </Tooltip>
                 )}
               </div>
               <input
@@ -463,7 +498,10 @@ export function AtsScannerModal({
                 </Button>
                 <Dialog.Close
                   render={
-                    <Button className="border-0 bg-linear-to-r from-violet-600 to-cyan-500 text-white hover:brightness-110" />
+                    <Button
+                      className="border-0 bg-linear-to-r from-violet-600 to-cyan-500 text-white hover:brightness-110"
+                      onClick={resetScannerState}
+                    />
                   }
                 >
                   Done &amp; Close
