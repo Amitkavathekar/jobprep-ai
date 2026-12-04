@@ -1,15 +1,47 @@
 "use client";
 
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useMemo } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { toast } from "sonner";
 import type { UserProfile, Education } from "@/types";
 import { SidebarContext } from "@/components/ui/sidebar";
-import { Eye, EyeOff } from "lucide-react";
+import { ProfileAvatarPreviewModal } from "./ProfileAvatarPreviewModal";
 
 export interface CompleteProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   profile: UserProfile;
   onSaveProfile: (updatedProfile: UserProfile) => Promise<void> | void;
+}
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function buildEmptyEducation(profile: UserProfile): Education[] {
+  if (Array.isArray(profile.educationList) && profile.educationList.length > 0) {
+    return profile.educationList.map((edu) => ({
+      degree: edu.degree || "",
+      field_of_study: edu.field_of_study || "",
+      institution: edu.institution || "",
+      start_year: edu.start_year ?? "",
+      end_year: edu.end_year ?? "",
+    }));
+  }
+  return [
+    {
+      degree: profile.degree || "",
+      field_of_study: profile.field_of_study || "",
+      institution: profile.institution || "",
+      start_year: profile.start_year ?? "",
+      end_year: profile.end_year ?? "",
+    },
+  ];
 }
 
 export function CompleteProfileModal({
@@ -25,41 +57,23 @@ export function CompleteProfileModal({
   const [formData, setFormData] = useState<UserProfile>({ ...profile });
   const [isSaving, setIsSaving] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [passwordValue, setPasswordValue] = useState("••••••••••••••••••••••••");
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [isAvatarPreviewOpen, setIsAvatarPreviewOpen] = useState(false);
 
-  const [educationList, setEducationList] = useState<Education[]>(() => {
-    if (Array.isArray(profile.educationList) && profile.educationList.length > 0) {
-      return profile.educationList;
-    }
-    return [
-      {
-        degree: profile.degree || "Bachelor of Technology (B.Tech)",
-        field_of_study: profile.field_of_study || "Computer Science",
-        institution: profile.institution || "IIT Bombay",
-        start_year: profile.start_year || 2019,
-        end_year: profile.end_year || 2023,
-      },
-    ];
-  });
+  const [educationList, setEducationList] = useState<Education[]>(() =>
+    buildEmptyEducation(profile)
+  );
 
   useEffect(() => {
     if (isOpen) {
       setFormData({ ...profile });
-      if (Array.isArray(profile.educationList) && profile.educationList.length > 0) {
-        setEducationList(profile.educationList);
-      } else {
-        setEducationList([
-          {
-            degree: profile.degree || "Bachelor of Technology (B.Tech)",
-            field_of_study: profile.field_of_study || "Computer Science",
-            institution: profile.institution || "IIT Bombay",
-            start_year: profile.start_year || 2019,
-            end_year: profile.end_year || 2023,
-          },
-        ]);
-      }
+      setEducationList(buildEmptyEducation(profile));
       setShowSuccess(false);
+      setTouched({});
+      setSubmitAttempted(false);
+      setAvatarError(null);
     }
   }, [isOpen, profile]);
 
@@ -92,6 +106,32 @@ export function CompleteProfileModal({
     });
   };
 
+  const stepEducationYear = (
+    index: number,
+    field: "start_year" | "end_year",
+    delta: 1 | -1
+  ) => {
+    const currentYear = new Date().getFullYear();
+    const minYear = 1950;
+    const maxYear = field === "start_year" ? currentYear + 5 : currentYear + 10;
+    const edu = educationList[index];
+    const parsed = Number(edu?.[field]);
+
+    let nextYear: number;
+    if (edu?.[field] !== "" && Number.isFinite(parsed) && parsed >= minYear) {
+      nextYear = Math.min(maxYear, Math.max(minYear, parsed + delta));
+    } else if (field === "end_year" && edu?.start_year !== "" && Number.isFinite(Number(edu?.start_year))) {
+      const baseStart = Number(edu.start_year);
+      nextYear = Math.min(maxYear, Math.max(minYear, baseStart + (delta > 0 ? 4 : 0)));
+    } else {
+      nextYear = field === "start_year" ? Math.min(maxYear, currentYear - 4) : currentYear;
+    }
+
+    handleEducationChange(index, field, nextYear);
+    if (index === 0) handleChange(field, nextYear);
+    markTouched(`edu_${index}_${field}`);
+  };
+
   const handleChange = (
     key: keyof UserProfile,
     value: string | boolean | number
@@ -103,31 +143,173 @@ export function CompleteProfileModal({
     }));
   };
 
+  const markTouched = (fieldKey: string) => {
+    setTouched((prev) => (prev[fieldKey] ? prev : { ...prev, [fieldKey]: true }));
+  };
+
+  const validation = useMemo(() => {
+    const errors: Record<string, string> = {};
+    const currentYear = new Date().getFullYear();
+
+    const fullName = (formData.full_name || "").trim();
+    if (!fullName) {
+      errors.full_name = "Full name is required.";
+    } else if (fullName.length < 2 || fullName.length > 50) {
+      errors.full_name = "Full name must be between 2 and 50 characters.";
+    } else if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(fullName)) {
+      errors.full_name = "Full name can only contain letters and spaces.";
+    }
+
+    const title = (formData.professional_title || "").trim();
+    if (!title) {
+      errors.professional_title = "Professional title is required.";
+    } else if (title.length < 2) {
+      errors.professional_title = "Professional title must be at least 2 characters.";
+    }
+
+    const phone = (formData.phone_no || "").trim();
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (!phone) {
+      errors.phone_no = "Phone number is required.";
+    } else if (
+      !/^\+?[\d\s\-()]+$/.test(phone) ||
+      phoneDigits.length < 10 ||
+      phoneDigits.length > 15
+    ) {
+      errors.phone_no = "Enter a valid phone number (10 to 15 digits).";
+    }
+
+    const location = (formData.location || "").trim();
+    if (!location) {
+      errors.location = "Location is required.";
+    } else if (location.length < 2) {
+      errors.location = "Location must be at least 2 characters.";
+    }
+
+    if (formData.portfolio_url?.trim() && !isValidHttpUrl(formData.portfolio_url)) {
+      errors.portfolio_url = "Enter a valid URL starting with http:// or https://";
+    }
+    if (formData.github?.trim() && !isValidHttpUrl(formData.github)) {
+      errors.github = "Enter a valid GitHub URL starting with http:// or https://";
+    }
+    if (formData.linkedin?.trim() && !isValidHttpUrl(formData.linkedin)) {
+      errors.linkedin = "Enter a valid LinkedIn URL starting with http:// or https://";
+    }
+
+    const bio = (formData.bio || "").trim();
+    if (!bio) {
+      errors.bio = "Bio / Candidate summary is required.";
+    } else if (bio.length < 10) {
+      errors.bio = "Bio must be at least 10 characters.";
+    }
+
+    if (educationList.length === 0) {
+      errors.educationList = "At least one education entry is required.";
+    } else {
+      educationList.forEach((edu, idx) => {
+        if (!(edu.degree || "").trim()) {
+          errors[`edu_${idx}_degree`] = "Degree name is required.";
+        }
+        if (!(edu.field_of_study || "").trim()) {
+          errors[`edu_${idx}_field_of_study`] = "Field of study is required.";
+        }
+        if (!(edu.institution || "").trim()) {
+          errors[`edu_${idx}_institution`] = "Institution name is required.";
+        }
+        const sYear = Number(edu.start_year);
+        const eYear = Number(edu.end_year);
+        if (!edu.start_year || !Number.isInteger(sYear) || sYear < 1950 || sYear > currentYear + 5) {
+          errors[`edu_${idx}_start_year`] = `Enter a valid start year (1950-${currentYear + 5}).`;
+        }
+        if (!edu.end_year || !Number.isInteger(eYear) || eYear < 1950 || eYear > currentYear + 10) {
+          errors[`edu_${idx}_end_year`] = `Enter a valid end year (1950-${currentYear + 10}).`;
+        } else if (
+          edu.start_year &&
+          Number.isInteger(sYear) &&
+          eYear < sYear
+        ) {
+          errors[`edu_${idx}_end_year`] = "End year must be greater than or equal to start year.";
+        }
+      });
+    }
+
+    return {
+      errors,
+      isValid: Object.keys(errors).length === 0,
+    };
+  }, [formData, educationList]);
+
+  const showFieldError = (key: string) =>
+    (submitAttempted || touched[key]) ? validation.errors[key] : undefined;
+
+  const handleAvatarUpload = (file?: File) => {
+    if (!file) return;
+    setAvatarError(null);
+
+    if (!file.type.startsWith("image/")) {
+      const msg = "Please upload a valid image file (JPG, PNG, or WEBP).";
+      setAvatarError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      const msg = "Profile picture must be smaller than 2 MB.";
+      setAvatarError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => {
+      const msg = "Could not read the selected image file.";
+      setAvatarError(msg);
+      toast.error(msg);
+    };
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        handleChange("avatar_url", reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitAttempted(true);
+
+    if (!validation.isValid) {
+      toast.warning("Please fill in all required fields with valid details.");
+      return;
+    }
+
     setIsSaving(true);
 
     const firstEdu = educationList[0];
     const finalData: UserProfile = {
       ...formData,
+      full_name: (formData.full_name || "").trim(),
+      professional_title: (formData.professional_title || "").trim(),
+      phone_no: (formData.phone_no || "").trim(),
+      location: (formData.location || "").trim(),
+      portfolio_url: (formData.portfolio_url || "").trim(),
+      github: (formData.github || "").trim(),
+      linkedin: (formData.linkedin || "").trim(),
+      bio: (formData.bio || "").trim(),
       educationList,
       degree: firstEdu?.degree || "",
       field_of_study: firstEdu?.field_of_study || "",
       institution: firstEdu?.institution || "",
       start_year:
-        typeof firstEdu?.start_year === "number"
-          ? firstEdu.start_year
+        firstEdu?.start_year !== "" && Number.isFinite(Number(firstEdu?.start_year))
+          ? Number(firstEdu.start_year)
           : undefined,
       end_year:
-        typeof firstEdu?.end_year === "number"
-          ? firstEdu.end_year
+        firstEdu?.end_year !== "" && Number.isFinite(Number(firstEdu?.end_year))
+          ? Number(firstEdu.end_year)
           : undefined,
       updated_at: new Date().toISOString(),
     };
-
-    if (passwordValue && !passwordValue.includes("••")) {
-      (finalData as any).password = passwordValue;
-    }
 
     try {
       await Promise.resolve(onSaveProfile(finalData));
@@ -176,21 +358,10 @@ export function CompleteProfileModal({
       }}
     >
       <div
-        className="glass custom-scrollbar"
+        className="glass custom-scrollbar relative w-full max-w-[860px] max-h-[92vh] overflow-y-auto rounded-3xl border border-violet-500/40 bg-[#0d0d2b] p-4 text-white box-border sm:p-8"
         style={{
-          width: "100%",
-          maxWidth: 860,
-          maxHeight: "92vh",
-          overflowY: "auto",
-          background: "#0d0d2b",
-          border: "1px solid rgba(124, 58, 237, 0.38)",
-          borderRadius: 24,
-          padding: "30px 34px",
           boxShadow:
             "0 24px 70px rgba(0, 0, 0, 0.85), 0 0 45px rgba(124, 58, 237, 0.35)",
-          color: "#ffffff",
-          position: "relative",
-          boxSizing: "border-box",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -242,6 +413,7 @@ export function CompleteProfileModal({
           </div>
           <button
             type="button"
+            aria-label="Close / Skip"
             onClick={onClose}
             style={{
               width: 36,
@@ -257,7 +429,6 @@ export function CompleteProfileModal({
               justifyContent: "center",
               transition: "all 0.2s",
             }}
-            title="Close / Skip"
           >
             ✕
           </button>
@@ -265,177 +436,112 @@ export function CompleteProfileModal({
 
         {/* Form Body */}
         <form
+          noValidate
           onSubmit={handleSubmit}
           style={{ display: "flex", flexDirection: "column", gap: 24 }}
         >
-          {/* Avatar upload section */}
+          {/* Avatar upload section (upload picture only) */}
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 20,
-              background: "rgba(255, 255, 255, 0.03)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: 16,
-              padding: "16px 20px",
-            }}
+            className="flex flex-col items-start gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:gap-5 sm:px-5 sm:py-4"
           >
-            <div
+            <button
+              type="button"
+              onClick={() => setIsAvatarPreviewOpen(true)}
+              aria-label="Preview profile picture"
+              title="Click to view profile picture"
+              className="group relative flex size-[72px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/15 text-2xl font-extrabold text-white transition hover:scale-105 hover:border-violet-400/70"
               style={{
-                width: 72,
-                height: 72,
-                borderRadius: "50%",
                 background: formData.avatar_url
                   ? `url(${formData.avatar_url}) center/cover`
                   : "linear-gradient(135deg, #7c3aed, #06b6d4)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: 24,
-                fontWeight: 800,
-                color: "white",
-                flexShrink: 0,
                 boxShadow: "0 0 24px rgba(124, 58, 237, 0.45)",
               }}
             >
               {!formData.avatar_url && getInitials(formData.full_name)}
-            </div>
-            <div style={{ flex: 1 }}>
+            </button>
+            <div className="w-full min-w-0 flex-1">
               <div
                 style={{
                   fontSize: 14,
                   fontWeight: 700,
                   color: "white",
-                  marginBottom: 8,
+                  marginBottom: 4,
                 }}
               >
-                Profile Photo / Avatar Upload
+                Profile Picture Upload
               </div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <input
-                  className="glass-input"
-                  style={{ padding: "8px 14px", fontSize: 13, flex: 1 }}
-                  placeholder="Paste Image URL (https://...)"
-                  value={formData.avatar_url || ""}
-                  onChange={(e) => handleChange("avatar_url", e.target.value)}
-                />
+              <p className="mb-3 text-xs text-slate-400">
+                Upload a profile picture (JPG, PNG, or WEBP, up to 2 MB).
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <label
-                  className="btn-ghost"
-                  style={{
-                    padding: "8px 16px",
-                    fontSize: 12,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    borderRadius: 10,
-                  }}
+                  className="btn-ghost inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-4 py-2 text-xs sm:min-h-0"
                 >
-                  <span>📷 Upload</span>
+                  <span>📷 Upload Profile Picture</span>
                   <input
                     type="file"
                     accept="image/*"
                     style={{ display: "none" }}
                     onChange={(e) => {
-                      if (e.target.files?.[0]) {
-                        const file = e.target.files[0];
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          if (reader.result) {
-                            handleChange("avatar_url", String(reader.result));
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
+                      handleAvatarUpload(e.target.files?.[0]);
+                      e.target.value = "";
                     }}
                   />
                 </label>
+                {formData.avatar_url && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleChange("avatar_url", "");
+                      setAvatarError(null);
+                    }}
+                    className="rounded-[10px] border border-white/10 px-3 py-2 text-xs text-slate-300 transition hover:bg-white/[0.06]"
+                  >
+                    Remove Picture
+                  </button>
+                )}
               </div>
+              {avatarError && (
+                <p className="mt-2 text-xs text-rose-400">{avatarError}</p>
+              )}
             </div>
           </div>
 
-          {/* Full Name & Login Password */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 16,
-            }}
-          >
-            <div>
-              <label
-                style={{
-                  fontSize: 13,
-                  color: "rgba(148, 163, 184, 0.9)",
-                  display: "block",
-                  marginBottom: 6,
-                  fontWeight: 600,
-                }}
-              >
-                Full Name
-              </label>
-              <input
-                className="glass-input"
-                style={{
-                  background: "rgba(255, 255, 255, 0.04)",
-                  color: "rgba(255, 255, 255, 0.9)",
-                  borderColor: "rgba(255, 255, 255, 0.1)",
-                }}
-                value={formData.full_name || ""}
-                onChange={(e) => handleChange("full_name", e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label
-                style={{
-                  fontSize: 13,
-                  color: "rgba(148, 163, 184, 0.9)",
-                  display: "block",
-                  marginBottom: 6,
-                  fontWeight: 600,
-                }}
-              >
-                Login Password
-              </label>
-              <div style={{ position: "relative" }}>
-                <input
-                  className="glass-input"
-                  type={showPassword ? "text" : "password"}
-                  style={{
-                    background: "rgba(255, 255, 255, 0.04)",
-                    color: "rgba(255, 255, 255, 0.9)",
-                    borderColor: "rgba(255, 255, 255, 0.1)",
-                    paddingRight: 40,
-                    letterSpacing: showPassword ? "normal" : "0.15em",
-                  }}
-                  value={passwordValue}
-                  onChange={(e) => setPasswordValue(e.target.value)}
-                  placeholder="••••••••••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  style={{
-                    position: "absolute",
-                    right: 12,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    background: "transparent",
-                    border: "none",
-                    color: "rgba(148, 163, 184, 0.8)",
-                    cursor: "pointer",
-                    padding: 0,
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                  title={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
+          {/* Full Name */}
+          <div>
+            <label
+              style={{
+                fontSize: 13,
+                color: "rgba(148, 163, 184, 0.9)",
+                display: "block",
+                marginBottom: 6,
+                fontWeight: 600,
+              }}
+            >
+              Full Name *
+            </label>
+            <input
+              className="glass-input"
+              style={{
+                background: "rgba(255, 255, 255, 0.04)",
+                color: "rgba(255, 255, 255, 0.9)",
+                borderColor: showFieldError("full_name")
+                  ? "rgba(248, 113, 113, 0.65)"
+                  : "rgba(255, 255, 255, 0.1)",
+              }}
+              value={formData.full_name || ""}
+              onChange={(e) => {
+                const sanitized = e.target.value.replace(/[^A-Za-z\s]/g, "");
+                handleChange("full_name", sanitized);
+                markTouched("full_name");
+              }}
+              onBlur={() => markTouched("full_name")}
+              placeholder="e.g. Arjun Kumar"
+              required
+            />
+            {showFieldError("full_name") && (
+              <p className="mt-1 text-xs text-rose-400">{showFieldError("full_name")}</p>
+            )}
           </div>
 
           {/* Section: Professional Details & Contact Links */}
@@ -456,13 +562,7 @@ export function CompleteProfileModal({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {/* Professional Title & Phone Number */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 16,
-                }}
-              >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label
                     style={{
@@ -478,12 +578,19 @@ export function CompleteProfileModal({
                   <input
                     className="glass-input"
                     value={formData.professional_title || ""}
-                    onChange={(e) =>
-                      handleChange("professional_title", e.target.value)
-                    }
+                    onChange={(e) => {
+                      handleChange("professional_title", e.target.value);
+                      markTouched("professional_title");
+                    }}
+                    onBlur={() => markTouched("professional_title")}
                     placeholder="e.g. Senior Frontend Engineer"
                     required
                   />
+                  {showFieldError("professional_title") && (
+                    <p className="mt-1 text-xs text-rose-400">
+                      {showFieldError("professional_title")}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -496,14 +603,24 @@ export function CompleteProfileModal({
                       fontWeight: 600,
                     }}
                   >
-                    Phone Number (phone_no)
+                    Phone Number *
                   </label>
                   <input
                     className="glass-input"
                     value={formData.phone_no || ""}
-                    onChange={(e) => handleChange("phone_no", e.target.value)}
+                    onChange={(e) => {
+                      handleChange("phone_no", e.target.value);
+                      markTouched("phone_no");
+                    }}
+                    onBlur={() => markTouched("phone_no")}
                     placeholder="e.g. +91 98765 43210"
+                    required
                   />
+                  {showFieldError("phone_no") && (
+                    <p className="mt-1 text-xs text-rose-400">
+                      {showFieldError("phone_no")}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -518,24 +635,28 @@ export function CompleteProfileModal({
                     fontWeight: 600,
                   }}
                 >
-                  Location (location)
+                  Location *
                 </label>
                 <input
                   className="glass-input"
                   value={formData.location || ""}
-                  onChange={(e) => handleChange("location", e.target.value)}
+                  onChange={(e) => {
+                    handleChange("location", e.target.value);
+                    markTouched("location");
+                  }}
+                  onBlur={() => markTouched("location")}
                   placeholder="e.g. Mumbai, India"
+                  required
                 />
+                {showFieldError("location") && (
+                  <p className="mt-1 text-xs text-rose-400">
+                    {showFieldError("location")}
+                  </p>
+                )}
               </div>
 
               {/* Portfolio URL, GitHub & LinkedIn Links */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr 1fr",
-                  gap: 16,
-                }}
-              >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
                   <label
                     style={{
@@ -546,16 +667,23 @@ export function CompleteProfileModal({
                       fontWeight: 600,
                     }}
                   >
-                    Portfolio URL (portfolio_url)
+                    Portfolio URL
                   </label>
                   <input
                     className="glass-input"
                     value={formData.portfolio_url || ""}
-                    onChange={(e) =>
-                      handleChange("portfolio_url", e.target.value)
-                    }
+                    onChange={(e) => {
+                      handleChange("portfolio_url", e.target.value);
+                      markTouched("portfolio_url");
+                    }}
+                    onBlur={() => markTouched("portfolio_url")}
                     placeholder="https://arjun-kumar.dev"
                   />
+                  {showFieldError("portfolio_url") && (
+                    <p className="mt-1 text-xs text-rose-400">
+                      {showFieldError("portfolio_url")}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -568,14 +696,23 @@ export function CompleteProfileModal({
                       fontWeight: 600,
                     }}
                   >
-                    GitHub Profile (github)
+                    GitHub Profile
                   </label>
                   <input
                     className="glass-input"
                     value={formData.github || ""}
-                    onChange={(e) => handleChange("github", e.target.value)}
-                    placeholder="https://github.com/arjunkumar"
+                    onChange={(e) => {
+                      handleChange("github", e.target.value);
+                      markTouched("github");
+                    }}
+                    onBlur={() => markTouched("github")}
+                    placeholder="https://github.com/username"
                   />
+                  {showFieldError("github") && (
+                    <p className="mt-1 text-xs text-rose-400">
+                      {showFieldError("github")}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -588,14 +725,23 @@ export function CompleteProfileModal({
                       fontWeight: 600,
                     }}
                   >
-                    LinkedIn Profile (linkedin)
+                    LinkedIn Profile
                   </label>
                   <input
                     className="glass-input"
                     value={formData.linkedin || ""}
-                    onChange={(e) => handleChange("linkedin", e.target.value)}
-                    placeholder="https://linkedin.com/in/arjunkumar"
+                    onChange={(e) => {
+                      handleChange("linkedin", e.target.value);
+                      markTouched("linkedin");
+                    }}
+                    onBlur={() => markTouched("linkedin")}
+                    placeholder="https://linkedin.com/in/username"
                   />
+                  {showFieldError("linkedin") && (
+                    <p className="mt-1 text-xs text-rose-400">
+                      {showFieldError("linkedin")}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -610,15 +756,32 @@ export function CompleteProfileModal({
                     fontWeight: 600,
                   }}
                 >
-                  Bio / Candidate Summary
+                  Bio / Candidate Summary *
                 </label>
                 <textarea
-                  className="glass-textarea"
-                  rows={2}
+                  className="glass-textarea min-h-[100px]"
+                  rows={4}
+                  style={{
+                    background: "rgba(255, 255, 255, 0.04)",
+                    color: "rgba(255, 255, 255, 0.9)",
+                    border: showFieldError("bio")
+                      ? "1px solid rgba(248, 113, 113, 0.65)"
+                      : "1px solid rgba(255, 255, 255, 0.12)",
+                  }}
                   value={formData.bio || ""}
-                  onChange={(e) => handleChange("bio", e.target.value)}
+                  onChange={(e) => {
+                    handleChange("bio", e.target.value);
+                    markTouched("bio");
+                  }}
+                  onBlur={() => markTouched("bio")}
                   placeholder="5+ years building scalable web applications. Passionate about DX and design systems."
+                  required
                 />
+                {showFieldError("bio") && (
+                  <p className="mt-1 text-xs text-rose-400">
+                    {showFieldError("bio")}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -627,21 +790,13 @@ export function CompleteProfileModal({
           <div
             style={{
               background: "rgba(124, 58, 237, 0.05)",
-              border: "1px solid rgba(124, 58, 237, 0.2)",
+              border: "1px solid rgba(124, 58, 237, 0.28)",
               borderRadius: 16,
               padding: "18px 20px",
             }}
           >
             <div
-              style={{
-                fontSize: 14,
-                fontWeight: 700,
-                color: "#a78bfa",
-                marginBottom: 16,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-[#a78bfa]"
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span>🎓</span> Education &amp; Degree Qualification
@@ -665,37 +820,39 @@ export function CompleteProfileModal({
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {educationList.map((edu, index) => (
                 <div
                   key={index}
                   style={{
-                    background: "rgba(255, 255, 255, 0.02)",
-                    border: "1px solid rgba(255, 255, 255, 0.06)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
                     borderRadius: 12,
                     padding: 16,
                     position: "relative",
                   }}
                 >
                   {educationList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeEducation(index)}
-                      style={{
-                        position: "absolute",
-                        top: 12,
-                        right: 12,
-                        background: "rgba(239, 68, 68, 0.15)",
-                        border: "1px solid rgba(239, 68, 68, 0.3)",
-                        color: "#ef4444",
-                        borderRadius: 6,
-                        fontSize: 11,
-                        padding: "3px 8px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✕ Remove
-                    </button>
+                    <div className="mb-3 flex items-center justify-between border-b border-white/[0.06] pb-2">
+                      <span className="text-xs font-semibold text-violet-300">
+                        Education #{index + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeEducation(index)}
+                        style={{
+                          background: "rgba(239, 68, 68, 0.15)",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          color: "#ef4444",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          padding: "3px 8px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ✕ Remove
+                      </button>
+                    </div>
                   )}
                   <div
                     style={{
@@ -704,13 +861,7 @@ export function CompleteProfileModal({
                       gap: 14,
                     }}
                   >
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 14,
-                      }}
-                    >
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label
                           style={{
@@ -721,7 +872,7 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          Degree Name{" "}
+                          Degree Name *{" "}
                           {educationList.length > 1 ? `#${index + 1}` : ""}
                         </label>
                         <input
@@ -735,9 +886,17 @@ export function CompleteProfileModal({
                             );
                             if (index === 0)
                               handleChange("degree", e.target.value);
+                            markTouched(`edu_${index}_degree`);
                           }}
+                          onBlur={() => markTouched(`edu_${index}_degree`)}
                           placeholder="e.g. Bachelor of Technology (B.Tech)"
+                          required
                         />
+                        {showFieldError(`edu_${index}_degree`) && (
+                          <p className="mt-1 text-xs text-rose-400">
+                            {showFieldError(`edu_${index}_degree`)}
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -750,7 +909,7 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          Field of Study
+                          Field of Study *
                         </label>
                         <input
                           className="glass-input"
@@ -763,9 +922,17 @@ export function CompleteProfileModal({
                             );
                             if (index === 0)
                               handleChange("field_of_study", e.target.value);
+                            markTouched(`edu_${index}_field_of_study`);
                           }}
+                          onBlur={() => markTouched(`edu_${index}_field_of_study`)}
                           placeholder="e.g. Computer Science & Engineering"
+                          required
                         />
+                        {showFieldError(`edu_${index}_field_of_study`) && (
+                          <p className="mt-1 text-xs text-rose-400">
+                            {showFieldError(`edu_${index}_field_of_study`)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -779,7 +946,7 @@ export function CompleteProfileModal({
                           fontWeight: 600,
                         }}
                       >
-                        Institution / University Name
+                        Institution / University Name *
                       </label>
                       <input
                         className="glass-input"
@@ -792,18 +959,20 @@ export function CompleteProfileModal({
                           );
                           if (index === 0)
                             handleChange("institution", e.target.value);
+                          markTouched(`edu_${index}_institution`);
                         }}
+                        onBlur={() => markTouched(`edu_${index}_institution`)}
                         placeholder="e.g. IIT Bombay"
+                        required
                       />
+                      {showFieldError(`edu_${index}_institution`) && (
+                        <p className="mt-1 text-xs text-rose-400">
+                          {showFieldError(`edu_${index}_institution`)}
+                        </p>
+                      )}
                     </div>
 
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 14,
-                      }}
-                    >
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label
                           style={{
@@ -814,26 +983,70 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          Start Year
+                          Start Year *
                         </label>
-                        <input
-                          className="glass-input"
-                          type="number"
-                          value={edu.start_year || ""}
-                          onChange={(e) => {
-                            handleEducationChange(
-                              index,
-                              "start_year",
-                              Number(e.target.value) || ("" as any)
-                            );
-                            if (index === 0)
-                              handleChange(
+                        <div className="relative">
+                          <input
+                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            value={edu.start_year ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextVal = raw === "" ? "" : Number(raw);
+                              handleEducationChange(
+                                index,
                                 "start_year",
-                                Number(e.target.value) || ("" as any)
+                                nextVal as any
                               );
-                          }}
-                          placeholder="e.g. 2019"
-                        />
+                              if (index === 0)
+                                handleChange(
+                                  "start_year",
+                                  nextVal as any
+                                );
+                              markTouched(`edu_${index}_start_year`);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                stepEducationYear(index, "start_year", 1);
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                stepEducationYear(index, "start_year", -1);
+                              }
+                            }}
+                            onBlur={() => markTouched(`edu_${index}_start_year`)}
+                            placeholder="e.g. 2019"
+                            required
+                          />
+                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Increase start year"
+                              onClick={() => stepEducationYear(index, "start_year", 1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronUp className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Decrease start year"
+                              onClick={() => stepEducationYear(index, "start_year", -1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronDown className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                        {showFieldError(`edu_${index}_start_year`) && (
+                          <p className="mt-1 text-xs text-rose-400">
+                            {showFieldError(`edu_${index}_start_year`)}
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -846,26 +1059,70 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          End Year
+                          End Year *
                         </label>
-                        <input
-                          className="glass-input"
-                          type="number"
-                          value={edu.end_year || ""}
-                          onChange={(e) => {
-                            handleEducationChange(
-                              index,
-                              "end_year",
-                              Number(e.target.value) || ("" as any)
-                            );
-                            if (index === 0)
-                              handleChange(
+                        <div className="relative">
+                          <input
+                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            value={edu.end_year ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextVal = raw === "" ? "" : Number(raw);
+                              handleEducationChange(
+                                index,
                                 "end_year",
-                                Number(e.target.value) || ("" as any)
+                                nextVal as any
                               );
-                          }}
-                          placeholder="e.g. 2023"
-                        />
+                              if (index === 0)
+                                handleChange(
+                                  "end_year",
+                                  nextVal as any
+                                );
+                              markTouched(`edu_${index}_end_year`);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                stepEducationYear(index, "end_year", 1);
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                stepEducationYear(index, "end_year", -1);
+                              }
+                            }}
+                            onBlur={() => markTouched(`edu_${index}_end_year`)}
+                            placeholder="e.g. 2023"
+                            required
+                          />
+                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Increase end year"
+                              onClick={() => stepEducationYear(index, "end_year", 1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronUp className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              aria-label="Decrease end year"
+                              onClick={() => stepEducationYear(index, "end_year", -1)}
+                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <ChevronDown className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                        {showFieldError(`edu_${index}_end_year`) && (
+                          <p className="mt-1 text-xs text-rose-400">
+                            {showFieldError(`edu_${index}_end_year`)}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -876,37 +1133,20 @@ export function CompleteProfileModal({
 
           {/* Action Buttons */}
           <div
-            style={{
-              marginTop: 10,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-              paddingTop: 18,
-            }}
+            className="mt-2.5 flex flex-col-reverse items-stretch justify-between gap-3 border-t border-white/[0.08] pt-4.5 sm:flex-row sm:items-center"
           >
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost min-h-[44px] w-full px-5 py-2.5 text-[13px] sm:min-h-0 sm:w-auto"
               onClick={onClose}
-              style={{ padding: "10px 20px", fontSize: 13 }}
             >
               Skip for Now
             </button>
 
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
               {showSuccess && (
                 <div
-                  className="fade-in"
-                  style={{
-                    color: "#10b981",
-                    fontSize: 13,
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
+                  className="fade-in flex items-center justify-center gap-1.5 text-[13px] font-bold text-[#10b981]"
                 >
                   ✓ Profile Saved Successfully!
                 </div>
@@ -914,16 +1154,8 @@ export function CompleteProfileModal({
 
               <button
                 type="submit"
-                className="btn-primary"
-                disabled={isSaving}
-                style={{
-                  padding: "11px 26px",
-                  fontSize: 14,
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
+                className="btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-6 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:transform-none disabled:hover:brightness-100 sm:min-h-0 sm:w-auto"
+                disabled={isSaving || !validation.isValid}
               >
                 {isSaving ? (
                   <>
@@ -948,6 +1180,13 @@ export function CompleteProfileModal({
           </div>
         </form>
       </div>
+
+      <ProfileAvatarPreviewModal
+        isOpen={isAvatarPreviewOpen}
+        onClose={() => setIsAvatarPreviewOpen(false)}
+        avatarUrl={formData.avatar_url}
+        name={formData.full_name}
+      />
     </div>
   );
 }

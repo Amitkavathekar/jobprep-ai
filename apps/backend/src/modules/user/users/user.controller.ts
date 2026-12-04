@@ -1,10 +1,15 @@
 import { Request, Response, NextFunction } from "express";
-import { getAllUsers } from "./user.service";
+import {
+  getAllUsers,
+  changeUserPassword,
+  deleteUserAccount,
+} from "./user.service";
 import { UserModel } from "./user.model";
 import { getUserActivities, logUserActivity } from "./user-activity.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { getUserSubscriptionAndUsage } from "../subscriptions/subscription-limit.service";
+import { ApiError } from "../../../errors/ApiError";
 
 // GET /api/users/me - strictly retrieves the calling user's live profile from MongoDB
 export const getCurrentUserHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -31,13 +36,15 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
       });
     }
 
-    const user = await UserModel.findById(userId).select("-passwordHash").lean();
+    const user = await UserModel.findById(userId).lean();
     if (!user) {
       return res.status(HTTP_STATUS.NOT_FOUND).json({
         success: false,
         message: "User not found",
       });
     }
+
+    const { passwordHash, ...safeUser } = user;
 
     let subscriptionDetails: any = null;
     try {
@@ -47,8 +54,9 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
     }
 
     const userData: any = {
-      ...user,
+      ...safeUser,
       id: user._id.toString(),
+      hasPassword: Boolean(passwordHash),
       hasActiveSubscription: Boolean(subscriptionDetails?.hasActiveSubscription),
       isSubscribed: Boolean(subscriptionDetails?.hasActiveSubscription),
       plan: subscriptionDetails?.plan?.name || user.plan || "Free",
@@ -113,36 +121,103 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
       start_year,
       end_year,
       educationList,
+      language,
+      timezone,
       password,
     } = req.body;
 
     const updateData: Record<string, any> = {};
 
     const resolvedFullName = fullName !== undefined ? fullName : full_name;
-    if (resolvedFullName !== undefined) updateData.fullName = resolvedFullName;
+    if (resolvedFullName !== undefined) {
+      const trimmedName = String(resolvedFullName).trim();
+      if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 50) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Full name must be between 2 and 50 characters",
+        });
+      }
+      if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(trimmedName)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Full name can only contain letters and spaces",
+        });
+      }
+      updateData.fullName = trimmedName;
+    }
 
     const resolvedAvatarUrl = avatarUrl !== undefined ? avatarUrl : avatar_url;
     if (resolvedAvatarUrl !== undefined) updateData.avatarUrl = resolvedAvatarUrl;
 
     const resolvedTitle = professionalTitle !== undefined ? professionalTitle : professional_title;
-    if (resolvedTitle !== undefined) updateData.professionalTitle = resolvedTitle;
+    if (resolvedTitle !== undefined) updateData.professionalTitle = String(resolvedTitle).trim();
 
     const resolvedPhone = phoneNo !== undefined ? phoneNo : phone_no;
-    if (resolvedPhone !== undefined) updateData.phoneNo = resolvedPhone;
+    if (resolvedPhone !== undefined) {
+      const trimmedPhone = String(resolvedPhone).trim();
+      if (trimmedPhone) {
+        const digitsOnly = trimmedPhone.replace(/\D/g, "");
+        if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+          return res.status(HTTP_STATUS.BAD_REQUEST).json({
+            success: false,
+            message: "Please enter a valid phone number (10 to 15 digits)",
+          });
+        }
+      }
+      updateData.phoneNo = trimmedPhone;
+    }
+
+    const isValidHttpUrl = (val: string) => {
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
 
     const resolvedPortfolio = portfolioUrl !== undefined ? portfolioUrl : portfolio_url;
-    if (resolvedPortfolio !== undefined) updateData.portfolioUrl = resolvedPortfolio;
+    if (resolvedPortfolio !== undefined) {
+      const trimmed = String(resolvedPortfolio).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "Portfolio URL must be a valid http(s) URL",
+        });
+      }
+      updateData.portfolioUrl = trimmed;
+    }
 
-    if (bio !== undefined) updateData.bio = bio;
-    if (github !== undefined) updateData.github = github;
-    if (linkedin !== undefined) updateData.linkedin = linkedin;
-    if (location !== undefined) updateData.location = location;
+    if (bio !== undefined) updateData.bio = String(bio).trim();
+    if (github !== undefined) {
+      const trimmed = String(github).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "GitHub URL must be a valid http(s) URL",
+        });
+      }
+      updateData.github = trimmed;
+    }
+    if (linkedin !== undefined) {
+      const trimmed = String(linkedin).trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: "LinkedIn URL must be a valid http(s) URL",
+        });
+      }
+      updateData.linkedin = trimmed;
+    }
+    if (location !== undefined) updateData.location = String(location).trim();
     if (degree !== undefined) updateData.degree = degree;
     if (field_of_study !== undefined) updateData.field_of_study = field_of_study;
     if (institution !== undefined) updateData.institution = institution;
     if (start_year !== undefined) updateData.start_year = start_year;
     if (end_year !== undefined) updateData.end_year = end_year;
     if (educationList !== undefined) updateData.educationList = educationList;
+    if (language !== undefined) updateData.language = String(language).trim() || "en";
+    if (timezone !== undefined) updateData.timezone = String(timezone).trim() || "Asia/Kolkata";
     updateData.profile_completed = true;
 
     if (password && typeof password === "string" && !password.includes("••")) {
@@ -238,6 +313,76 @@ export const createUserActivityHandler = async (req: Request, res: Response, nex
       data: activity,
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/users/change-password - change password for the authenticated user
+export const changeUserPasswordHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    const result = await changeUserPassword(userId, {
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: { hasPassword: true },
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// DELETE /api/users/account - permanently delete the authenticated user's account and associated data
+export const deleteCurrentUserHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const result = await deleteUserAccount(userId);
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
     next(error);
   }
 };

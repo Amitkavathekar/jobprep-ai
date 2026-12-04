@@ -1,12 +1,19 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import {
   createNewTicketApi,
   fetchMySupportTicketsApi,
 } from "@/services/supportTickets";
 import { SupportTicket } from "@/types";
 import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
+import { SquareSpin } from "@/components/ui/loader";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export default function FloatingSupportWidget() {
   const [isOpen, setIsOpen] = useState(false);
@@ -19,7 +26,6 @@ export default function FloatingSupportWidget() {
   const [candidateEmail, setCandidateEmail] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
@@ -81,11 +87,6 @@ export default function FloatingSupportWidget() {
     }
   }, [isOpen, activeTab, candidateEmail, candidateId]);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4000);
-  };
-
   const openSupport = () => {
     loadUser();
     setIsOpen(true);
@@ -98,7 +99,7 @@ export default function FloatingSupportWidget() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !description.trim()) {
-      showToast("Please fill in both Subject and Description.");
+      toast.warning("Please fill in both Subject and Description.");
       return;
     }
 
@@ -117,7 +118,7 @@ export default function FloatingSupportWidget() {
         priority,
       });
 
-      showToast(`Support query submitted! Ticket ID: ${newTicket.id}`);
+      toast.success(`Support query submitted! Ticket ID: ${newTicket.id}`);
       setSubject("");
       setDescription("");
       setPriority("Medium");
@@ -130,7 +131,7 @@ export default function FloatingSupportWidget() {
       }, 500);
     } catch (err) {
       console.error("Failed to submit support ticket:", err);
-      showToast("Could not submit ticket. Please try again.");
+      toast.error("Could not submit ticket. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -153,76 +154,63 @@ export default function FloatingSupportWidget() {
 
   return (
     <>
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 100,
-            right: 24,
-            zIndex: 10001,
-            padding: "12px 20px",
-            borderRadius: 12,
-            background: "linear-gradient(135deg, #10b981, #059669)",
-            color: "white",
-            fontWeight: 700,
-            fontSize: 13,
-            boxShadow: "0 10px 25px rgba(16, 185, 129, 0.45)",
-          }}
-        >
-          ✓ {toastMsg}
-        </div>
-      )}
-
       {/* Floating Support Button across all user routes */}
-      <button
-        type="button"
-        onClick={openSupport}
-        aria-label="Open Help and Support"
-        title="Help & Support"
-        style={{
-          position: "fixed",
-          right: 24,
-          bottom: 24,
-          width: 64,
-          height: 64,
-          borderRadius: "50%",
-          border: "none",
-          background: "#3b82f6",
-          color: "#ffffff",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          boxShadow: "0 8px 24px rgba(59, 130, 246, 0.45)",
-          zIndex: 999,
-          transition: "transform 0.2s ease, box-shadow 0.2s ease",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = "scale(1.06)";
-          e.currentTarget.style.boxShadow = "0 10px 28px rgba(59, 130, 246, 0.6)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
-          e.currentTarget.style.boxShadow = "0 8px 24px rgba(59, 130, 246, 0.45)";
-        }}
-      >
-        <svg
-          width="28"
-          height="28"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
-          <path d="M18 19c0 1.1-.9 2-2 2h-2" />
-          <rect x="2" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
-          <rect x="18" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
-        </svg>
-      </button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={openSupport}
+              aria-label="Open Help and Support"
+              style={{
+                position: "fixed",
+                right: 45,
+                bottom: 40,
+                width: 50,
+                height: 50,
+                borderRadius: "50%",
+                border: "none",
+                background: "#3b82f6",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                boxShadow: "0 6px 18px rgba(59, 130, 246, 0.4)",
+                zIndex: 999,
+                transition: "transform 0.2s ease, box-shadow 0.2s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "scale(1.06)";
+                e.currentTarget.style.boxShadow = "0 8px 22px rgba(59, 130, 246, 0.55)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "scale(1)";
+                e.currentTarget.style.boxShadow = "0 6px 18px rgba(59, 130, 246, 0.4)";
+              }}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+                <path d="M18 19c0 1.1-.9 2-2 2h-2" />
+                <rect x="2" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
+                <rect x="18" y="11" width="4" height="7" rx="2" fill="currentColor" fillOpacity="0.12" />
+              </svg>
+            </button>
+          }
+        />
+        <TooltipContent side="left" sideOffset={10}>
+          Help &amp; Support
+        </TooltipContent>
+      </Tooltip>
 
       {/* Help & Support Modal */}
       {isOpen && (
@@ -323,6 +311,7 @@ export default function FloatingSupportWidget() {
 
               <button
                 type="button"
+                aria-label="Close support modal"
                 onClick={closeSupport}
                 style={{
                   width: 30,
@@ -389,20 +378,12 @@ export default function FloatingSupportWidget() {
             </div>
 
             {/* Modal Body */}
-            <div style={{ padding: 22, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="flex flex-col gap-4 overflow-y-auto p-4 sm:p-5.5">
               {activeTab === "raise" ? (
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
                   {/* Candidate Info Grid */}
                   <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: 12,
-                      padding: 12,
-                      borderRadius: 10,
-                      background: "rgba(255, 255, 255, 0.03)",
-                      border: "1px solid rgba(255, 255, 255, 0.06)",
-                    }}
+                    className="grid grid-cols-1 gap-3 rounded-[10px] border border-white/[0.06] bg-white/[0.03] p-3 sm:grid-cols-2"
                   >
                     <div>
                       <label style={{ display: "block", fontSize: 11, color: "#94a3b8", fontWeight: 600, marginBottom: 4 }}>
@@ -449,7 +430,7 @@ export default function FloatingSupportWidget() {
                   </div>
 
                   {/* Category & Priority */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#cbd5e1", marginBottom: 6 }}>
                         Query Category *
@@ -558,7 +539,7 @@ export default function FloatingSupportWidget() {
                   </div>
 
                   {/* Submit Button */}
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 4 }}>
+                  <div className="mt-1 flex flex-col-reverse justify-end gap-2.5 sm:flex-row">
                     <button
                       type="button"
                       onClick={closeSupport}
@@ -598,9 +579,7 @@ export default function FloatingSupportWidget() {
                 /* History Tab */
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   {loadingHistory ? (
-                    <div style={{ padding: 30, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-                      Loading your submitted queries...
-                    </div>
+                    <SquareSpin size="md" text="Loading your submitted queries..." minHeight={120} />
                   ) : myTickets.length === 0 ? (
                     <div
                       style={{

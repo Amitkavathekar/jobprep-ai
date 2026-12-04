@@ -3,6 +3,11 @@
 import type { ReactNode } from "react"
 import { Award, ExternalLink, FileText, Globe, Mail, MapPin, Phone, Trophy, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 export interface ParsedResumeRecord {
   _id?: string
@@ -123,12 +128,22 @@ function renderHighlightedText(text: string, highlightTerms?: string[]) {
   )
 }
 
-function renderContactChip(value: string, idx: number) {
-  const trimmed = value.trim()
+interface ContactChipEntry {
+  value: string
+  fieldKey: string
+}
+
+function renderContactChip(
+  entry: ContactChipEntry,
+  idx: number,
+  canEdit: boolean,
+  onSave?: (nextVal: string) => void
+) {
+  const trimmed = entry.value.trim()
   if (!trimmed) return null
   const isEmail = /@/.test(trimmed)
   const isPhone = /\+?\d[\d\s()-]{6,}/.test(trimmed) && !/@/.test(trimmed) && !/^https?:/i.test(trimmed)
-  const isUrl = /^https?:\/\//i.test(trimmed) || /linkedin\.com|github\.com/i.test(trimmed)
+  const isUrl = /^https?:\/\//i.test(trimmed) || /linkedin\.com|github\.com|www\./i.test(trimmed)
   const Icon = isEmail ? Mail : isPhone ? Phone : isUrl ? Globe : MapPin
   const iconColor = isEmail
     ? "text-violet-400"
@@ -147,9 +162,37 @@ function renderContactChip(value: string, idx: number) {
     : null
 
   return (
-    <span key={idx} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+    <span key={`${entry.fieldKey}-${idx}`} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
       <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
-      {href ? (
+      {canEdit ? (
+        <>
+          <span
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(e) => {
+              const val = (e.currentTarget.textContent || "").trim()
+              if (val !== trimmed) {
+                onSave?.(val)
+              }
+            }}
+            className={`editable-text break-all px-1 ${href ? "text-cyan-300 underline decoration-cyan-400/40" : ""}`}
+          >
+            {trimmed}
+          </span>
+          {href && (
+            <a
+              href={href}
+              target={isEmail ? undefined : "_blank"}
+              rel={isEmail ? undefined : "noopener noreferrer"}
+              aria-label={`Open ${trimmed}`}
+              title={`Open ${trimmed}`}
+              className="text-cyan-400/80 transition hover:text-cyan-300"
+            >
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+          )}
+        </>
+      ) : href ? (
         <a
           href={href}
           target={isEmail ? undefined : "_blank"}
@@ -259,27 +302,91 @@ export function ParsedResumePreviewContent({
     "Resume Preview"
   const jobTitle = resume.job_title || pd?.job_title || ""
 
-  const contactItems: string[] = []
-  if (personal) {
-    for (const val of [
-      personal.email,
-      personal.phone,
-      personal.location,
-      personal.linkedin,
-      personal.github,
-      personal.portfolio,
-      ...(personal.other_links || []),
-    ]) {
-      const clean = (val || "").trim()
-      if (clean && !contactItems.includes(clean)) contactItems.push(clean)
+  const contactEntries: ContactChipEntry[] = []
+  const seenContactValues = new Set<string>()
+  const pushContactEntry = (val: string | undefined, fieldKey: string) => {
+    const clean = (val || "").trim()
+    if (clean && !seenContactValues.has(clean)) {
+      seenContactValues.add(clean)
+      contactEntries.push({ value: clean, fieldKey })
     }
   }
-  if (contactItems.length === 0 && (resume.contact_info || pd?.contact_info)) {
+  if (personal) {
+    pushContactEntry(personal.email, "email")
+    pushContactEntry(personal.phone, "phone")
+    pushContactEntry(personal.location, "location")
+    pushContactEntry(personal.linkedin, "linkedin")
+    pushContactEntry(personal.github, "github")
+    pushContactEntry(personal.portfolio, "portfolio")
+    ;(personal.other_links || []).forEach((lnk, i) => pushContactEntry(lnk, `other:${i}`))
+  }
+  if (contactEntries.length === 0 && (resume.contact_info || pd?.contact_info)) {
     const raw = (resume.contact_info || pd?.contact_info || "").split(/\s*[·|]\s*/)
-    for (const part of raw) {
-      const clean = part.trim()
-      if (clean && !contactItems.includes(clean)) contactItems.push(clean)
-    }
+    raw.forEach((part, idx) => pushContactEntry(part, `raw:${idx}`))
+  }
+
+  const handleContactEntryEdit = (entry: ContactChipEntry, nextValue: string) => {
+    const trimmed = nextValue.trim()
+    updateResume((prev) => {
+      const prevPersonal = { ...(prev.personal_details || prev.parsed_data?.personal_details || {}) }
+      if (
+        entry.fieldKey === "email" ||
+        entry.fieldKey === "phone" ||
+        entry.fieldKey === "location" ||
+        entry.fieldKey === "linkedin" ||
+        entry.fieldKey === "github" ||
+        entry.fieldKey === "portfolio"
+      ) {
+        prevPersonal[entry.fieldKey] = trimmed
+      } else if (entry.fieldKey.startsWith("other:")) {
+        const otherIdx = Number(entry.fieldKey.slice(6))
+        const nextOthers = [...(prevPersonal.other_links || [])]
+        if (trimmed) {
+          nextOthers[otherIdx] = trimmed
+        } else {
+          nextOthers.splice(otherIdx, 1)
+        }
+        prevPersonal.other_links = nextOthers.filter(Boolean)
+      }
+
+      let nextContactInfo = prev.contact_info || prev.parsed_data?.contact_info || ""
+      if (entry.fieldKey.startsWith("raw:")) {
+        const rawIdx = Number(entry.fieldKey.slice(4))
+        const parts = nextContactInfo.split(/\s*[·|]\s*/).map((p) => p.trim()).filter(Boolean)
+        if (trimmed) {
+          parts[rawIdx] = trimmed
+        } else {
+          parts.splice(rawIdx, 1)
+        }
+        nextContactInfo = parts.filter(Boolean).join(" · ")
+      } else {
+        nextContactInfo = [
+          prevPersonal.email,
+          prevPersonal.phone,
+          prevPersonal.location,
+          prevPersonal.linkedin,
+          prevPersonal.github,
+          prevPersonal.portfolio,
+          ...(prevPersonal.other_links || []),
+        ]
+          .map((v) => (v || "").trim())
+          .filter(Boolean)
+          .join(" · ")
+      }
+
+      return {
+        ...prev,
+        contact_info: nextContactInfo,
+        personal_details: prevPersonal,
+        parsed_data: prev.parsed_data
+          ? {
+              ...prev.parsed_data,
+              contact_info: nextContactInfo,
+              personal_details: prevPersonal,
+            }
+          : prev.parsed_data,
+      }
+    })
   }
 
   const summary = resume.resume_summary || pd?.summary || ""
@@ -380,71 +487,98 @@ export function ParsedResumePreviewContent({
       <div className={`${mb} flex items-center justify-between gap-2`}>
         {headingEl}
         <div className="inline-flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            title="Move Section Up"
-            disabled={isFirst}
-            onClick={() => onMoveSection?.(key, "up")}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              background: "rgba(255, 255, 255, 0.03)",
-              color: isFirst ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
-              cursor: isFirst ? "not-allowed" : "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            title="Move Section Down"
-            disabled={isLast}
-            onClick={() => onMoveSection?.(key, "down")}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              background: "rgba(255, 255, 255, 0.03)",
-              color: isLast ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
-              cursor: isLast ? "not-allowed" : "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            title="Remove Section"
-            onClick={() => onRemoveSection?.(key, displayTitle)}
-            style={{
-              width: 26,
-              height: 26,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              fontSize: 12,
-              border: "1px solid rgba(239, 68, 68, 0.35)",
-              background: "rgba(239, 68, 68, 0.08)",
-              color: "rgba(248, 113, 113, 0.95)",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
-          >
-            ✕
-          </button>
+          <Tooltip disabled={isFirst}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Move Section Up"
+                  disabled={isFirst}
+                  onClick={() => onMoveSection?.(key, "up")}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    color: isFirst ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
+                    cursor: isFirst ? "not-allowed" : "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ↑
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Move Section Up
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip disabled={isLast}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Move Section Down"
+                  disabled={isLast}
+                  onClick={() => onMoveSection?.(key, "down")}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    color: isLast ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.8)",
+                    cursor: isLast ? "not-allowed" : "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ↓
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Move Section Down
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Remove Section"
+                  onClick={() => onRemoveSection?.(key, displayTitle)}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    border: "1px solid rgba(239, 68, 68, 0.35)",
+                    background: "rgba(239, 68, 68, 0.08)",
+                    color: "rgba(248, 113, 113, 0.95)",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  ✕
+                </button>
+              }
+            />
+            <TooltipContent side="top" sideOffset={6}>
+              Remove Section
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
     )
@@ -702,21 +836,63 @@ export function ParsedResumePreviewContent({
                     >
                       {proj.name ? hl(proj.name) : null}
                     </span>
-                    {proj.url && (
-                      <a
-                        href={
-                          /^https?:\/\//i.test(proj.url)
-                            ? proj.url
-                            : `https://${proj.url}`
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300 hover:underline"
-                      >
-                        <ExternalLink className="size-3" />
-                        Link
-                      </a>
-                    )}
+                    {proj.url &&
+                      (canEdit ? (
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300">
+                          <a
+                            href={
+                              /^https?:\/\//i.test(proj.url)
+                                ? proj.url
+                                : `https://${proj.url}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${proj.url}`}
+                            title="Open project link"
+                            className="text-cyan-400 hover:text-cyan-200"
+                          >
+                            <ExternalLink className="size-3" aria-hidden="true" />
+                          </a>
+                          <span
+                            className="editable-text break-all px-1"
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) => {
+                              const val = (e.currentTarget.textContent || "").trim()
+                              if (val !== (proj.url || "")) {
+                                updateResume((prev) => {
+                                  const nextProj = projects.map((p, j) =>
+                                    j === idx ? { ...p, url: val } : p
+                                  )
+                                  return {
+                                    ...prev,
+                                    projects: nextProj,
+                                    parsed_data: prev.parsed_data
+                                      ? { ...prev.parsed_data, projects: nextProj }
+                                      : prev.parsed_data,
+                                  }
+                                })
+                              }
+                            }}
+                          >
+                            {proj.url}
+                          </span>
+                        </span>
+                      ) : (
+                        <a
+                          href={
+                            /^https?:\/\//i.test(proj.url)
+                              ? proj.url
+                              : `https://${proj.url}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-cyan-300 hover:underline"
+                        >
+                          <ExternalLink className="size-3" />
+                          Link
+                        </a>
+                      ))}
                   </p>
                   {proj.duration && (
                     <span className="font-mono text-xs text-slate-400">
@@ -938,20 +1114,62 @@ export function ParsedResumePreviewContent({
                       </span>
                     )}
                   </p>
-                  {cert.credential_url && (
-                    <a
-                      href={
-                        /^https?:\/\//i.test(cert.credential_url)
-                          ? cert.credential_url
-                          : `https://${cert.credential_url}`
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-cyan-300 hover:underline"
-                    >
-                      {cert.credential_url}
-                    </a>
-                  )}
+                  {cert.credential_url &&
+                    (canEdit ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-cyan-300">
+                        <a
+                          href={
+                            /^https?:\/\//i.test(cert.credential_url)
+                              ? cert.credential_url
+                              : `https://${cert.credential_url}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${cert.credential_url}`}
+                          title="Open credential link"
+                          className="text-cyan-400 hover:text-cyan-200"
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </a>
+                        <span
+                          className="editable-text break-all px-1"
+                          contentEditable
+                          suppressContentEditableWarning
+                          onBlur={(e) => {
+                            const val = (e.currentTarget.textContent || "").trim()
+                            if (val !== (cert.credential_url || "")) {
+                              updateResume((prev) => {
+                                const nextCerts = certifications.map((c, j) =>
+                                  j === idx ? { ...c, credential_url: val } : c
+                                )
+                                return {
+                                  ...prev,
+                                  certifications: nextCerts,
+                                  parsed_data: prev.parsed_data
+                                    ? { ...prev.parsed_data, certifications: nextCerts }
+                                    : prev.parsed_data,
+                                }
+                              })
+                            }
+                          }}
+                        >
+                          {cert.credential_url}
+                        </span>
+                      </span>
+                    ) : (
+                      <a
+                        href={
+                          /^https?:\/\//i.test(cert.credential_url)
+                            ? cert.credential_url
+                            : `https://${cert.credential_url}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-cyan-300 hover:underline"
+                      >
+                        {cert.credential_url}
+                      </a>
+                    ))}
                 </div>
                 {cert.date && (
                   <span className="font-mono text-xs text-slate-400">
@@ -1073,7 +1291,7 @@ export function ParsedResumePreviewContent({
   }
 
   return (
-    <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-6 sm:p-8">
+    <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
       {/* Personal Details */}
       <div>
         <h3
@@ -1114,9 +1332,13 @@ export function ParsedResumePreviewContent({
             {hl(jobTitle)}
           </p>
         )}
-        {contactItems.length > 0 && (
+        {contactEntries.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            {contactItems.map((item, idx) => renderContactChip(item, idx))}
+            {contactEntries.map((entry, idx) =>
+              renderContactChip(entry, idx, canEdit, (nextVal) =>
+                handleContactEntryEdit(entry, nextVal)
+              )
+            )}
           </div>
         )}
       </div>
@@ -1146,7 +1368,7 @@ export function ParsedResumePreviewModal({
         role="dialog"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <FileText aria-hidden="true" className="size-4 shrink-0 text-violet-300" />
             <div className="min-w-0">
@@ -1176,12 +1398,12 @@ export function ParsedResumePreviewModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <ParsedResumePreviewContent resume={resume} />
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-white/10 px-6 py-4">
+        <div className="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-white/10 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
           <p className="text-xs text-slate-400">
             Extracted directly from your uploaded resume and saved to your account.
           </p>

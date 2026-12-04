@@ -1,18 +1,24 @@
 "use client"
 
 import {
-  AlertTriangle,
   Camera,
   Plus,
   Save,
-  ShieldCheck,
   Trash2,
-  UserRound,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { toast } from "sonner"
 
 import type { Education, UserProfile } from "@/types"
-import { fetchCurrentUserApi, updateUserProfileApi } from "@/services/userService"
+import {
+  fetchCurrentUserApi,
+  getCachedUser,
+  updateUserProfileApi,
+} from "@/services/userService"
+import { SecurityPasswordSection } from "./components/SecurityPasswordSection"
+import { DangerZoneSection } from "./components/DangerZoneSection"
+import { ProfileAvatarPreviewModal } from "./components/ProfileAvatarPreviewModal"
 
 type ProfileTab = "general" | "security" | "danger"
 type StoredUser = Record<string, unknown>
@@ -92,6 +98,10 @@ function toProfile(value: StoredUser): UserProfile {
       typeof value.is_2fa_enabled === "boolean"
         ? value.is_2fa_enabled
         : false,
+    hasPassword:
+      typeof value.hasPassword === "boolean"
+        ? value.hasPassword
+        : undefined,
     educationList,
     degree,
     field_of_study: fieldOfStudy,
@@ -99,25 +109,6 @@ function toProfile(value: StoredUser): UserProfile {
     start_year: getNumber(value.start_year),
     end_year: getNumber(value.end_year),
     updated_at: getString(value.updated_at || value.updatedAt),
-  }
-}
-
-function subscribeToUserChanges(onChange: () => void) {
-  window.addEventListener("storage", onChange)
-  window.addEventListener("user-profile-updated", onChange)
-
-  return () => {
-    window.removeEventListener("storage", onChange)
-    window.removeEventListener("user-profile-updated", onChange)
-  }
-}
-
-function getStoredUser() {
-  try {
-    return window.localStorage.getItem("user") || ""
-  } catch (error) {
-    console.error("Unable to read the signed-in user's profile.", error)
-    return ""
   }
 }
 
@@ -134,52 +125,77 @@ function getInitials(name: string) {
   )
 }
 
-export default function ProfilePage() {
+function parseProfileTab(value: string | null): ProfileTab {
+  if (value === "security" || value === "danger") return value
+  return "general"
+}
+
+export default function ProfilePage({
+  section,
+}: {
+  section?: ProfileTab
+}) {
+  return (
+    <Suspense fallback={null}>
+      <ProfilePageContent section={section} />
+    </Suspense>
+  )
+}
+
+function ProfilePageContent({ section }: { section?: ProfileTab }) {
+  const searchParams = useSearchParams()
+  const activeTab = section ?? parseProfileTab(searchParams.get("tab"))
+  const [liveUser, setLiveUser] = useState<StoredUser>(() => {
+    const cached = getCachedUser()
+    return isRecord(cached) ? cached : {}
+  })
+
   useEffect(() => {
-    fetchCurrentUserApi().catch(() => {})
+    let mounted = true
+    const syncFromMemory = () => {
+      const cached = getCachedUser()
+      if (mounted && isRecord(cached)) {
+        setLiveUser(cached)
+      }
+    }
+
+    fetchCurrentUserApi()
+      .then((user) => {
+        if (mounted && isRecord(user)) {
+          setLiveUser(user)
+        }
+      })
+      .catch(() => {})
+
+    window.addEventListener("user-profile-updated", syncFromMemory)
+    return () => {
+      mounted = false
+      window.removeEventListener("user-profile-updated", syncFromMemory)
+    }
   }, [])
 
-  const storedUserJson = useSyncExternalStore(
-    subscribeToUserChanges,
-    getStoredUser,
-    () => ""
-  )
-  const storedUser = useMemo<StoredUser>(() => {
-    if (!storedUserJson) return {}
-
-    try {
-      const parsed: unknown = JSON.parse(storedUserJson)
-      if (!isRecord(parsed)) {
-        throw new Error("Stored user profile must be an object.")
-      }
-      return parsed
-    } catch (error) {
-      console.error("Unable to parse the signed-in user's profile.", error)
-      return {}
-    }
-  }, [storedUserJson])
-  const profile = useMemo(() => toProfile(storedUser), [storedUser])
+  const profile = useMemo(() => toProfile(liveUser), [liveUser])
 
   return (
     <ProfileSettings
       key={profile.id || profile.email || "signed-in-profile"}
       profile={profile}
-      storedUser={storedUser}
+      activeTab={activeTab}
     />
   )
 }
 
 function ProfileSettings({
   profile,
-  storedUser,
+  activeTab,
 }: {
   profile: UserProfile
-  storedUser: StoredUser
+  activeTab: ProfileTab
 }) {
   const [form, setForm] = useState<UserProfile>(profile)
-  const [activeTab, setActiveTab] = useState<ProfileTab>("general")
   const [saveMessage, setSaveMessage] = useState("")
   const [saveError, setSaveError] = useState("")
+  const [isAvatarPreviewOpen, setIsAvatarPreviewOpen] = useState(false)
   const hasEditedRef = useRef(false)
 
   useEffect(() => {
@@ -208,7 +224,60 @@ function ProfileSettings({
     updateField("educationList", educationList)
   }
 
+  const isValidHttpUrl = (value: string) => {
+    try {
+      const parsed = new URL(value.trim())
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+    } catch {
+      return false
+    }
+  }
+
   const saveProfile = async () => {
+    const trimmedPhone = (form.phone_no || "").trim()
+    if (trimmedPhone) {
+      const digits = trimmedPhone.replace(/\D/g, "")
+      if (!/^\+?[\d\s\-()]+$/.test(trimmedPhone) || digits.length < 10 || digits.length > 15) {
+        const msg = "Please enter a valid phone number (10 to 15 digits)."
+        setSaveError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
+    if (form.portfolio_url?.trim() && !isValidHttpUrl(form.portfolio_url)) {
+      const msg = "Portfolio URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+    if (form.github?.trim() && !isValidHttpUrl(form.github)) {
+      const msg = "GitHub URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+    if (form.linkedin?.trim() && !isValidHttpUrl(form.linkedin)) {
+      const msg = "LinkedIn URL must be a valid URL starting with http:// or https://."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+
+    for (let i = 0; i < (form.educationList || []).length; i++) {
+      const edu = form.educationList![i]
+      if (
+        edu.start_year !== "" &&
+        edu.end_year !== "" &&
+        Number(edu.end_year) < Number(edu.start_year)
+      ) {
+        const msg = `Education ${i + 1}: End year must be greater than or equal to start year.`
+        setSaveError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
     try {
       const firstEducation = form.educationList?.[0]
       const updatedProfile: UserProfile = {
@@ -233,12 +302,13 @@ function ProfileSettings({
       setForm(isRecord(saved) ? toProfile(saved) : updatedProfile)
       setSaveError("")
       setSaveMessage("Your profile changes have been saved.")
+      toast.success("Your profile changes have been saved.")
     } catch (error) {
       console.error("Unable to save the user's profile.", error)
       setSaveMessage("")
-      setSaveError(
-        "We couldn't save your profile. Please check your connection and try again."
-      )
+      const msg = "We couldn't save your profile. Please check your connection and try again."
+      setSaveError(msg)
+      toast.error(msg)
     }
   }
 
@@ -268,67 +338,63 @@ function ProfileSettings({
     reader.readAsDataURL(file)
   }
 
-  const tabs = [
-    { id: "general" as const, label: "General Profile", icon: UserRound },
-    { id: "security" as const, label: "Security & Password", icon: ShieldCheck },
-    { id: "danger" as const, label: "Danger Zone", icon: AlertTriangle },
-  ]
-
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 pb-10">
+    <main className="mx-auto w-full max-w-6xl space-y-6 pb-10 xl:max-w-7xl 2xl:max-w-screen-2xl">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">
-          Candidate account
-        </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
-          Profile <span className="text-violet-300">Settings</span>
-        </h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Manage your personal details, professional profile, and account
-          settings.
-        </p>
+        {activeTab === "security" ? (
+          <>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Security &amp; <span className="text-yellow-300">Password</span>
+            </h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Manage your login password and account security settings.
+            </p>
+          </>
+        ) : activeTab === "danger" ? (
+          <>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Danger <span className="text-red-400">Zone</span>
+            </h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Permanently delete your account and all associated data.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Profile <span className="text-violet-300">Settings</span>
+            </h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Manage your personal details, professional profile, and account
+              settings.
+            </p>
+          </>
+        )}
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <nav
-          aria-label="Profile settings"
-          className="flex gap-2 overflow-x-auto rounded-2xl border border-white/[0.08] bg-white/[0.03] p-2 lg:h-fit lg:flex-col"
-        >
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={activeTab === id ? "page" : undefined}
-              onClick={() => setActiveTab(id)}
-              className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
-                activeTab === id
-                  ? "bg-violet-500/15 font-semibold text-violet-200"
-                  : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              <Icon aria-hidden="true" className="size-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="min-w-0 space-y-5">
+      <div className="min-w-0 space-y-5">
           {activeTab === "general" && (
             <>
               <section className={`${panelClassName} flex flex-wrap items-center gap-5`}>
-                <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-violet-600 to-cyan-500 text-2xl font-bold text-white">
+                <button
+                  type="button"
+                  onClick={() => setIsAvatarPreviewOpen(true)}
+                  aria-label="Preview profile picture"
+                  title="Click to view profile picture"
+                  className="flex size-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/15 bg-gradient-to-br from-violet-600 to-cyan-500 text-2xl font-bold text-white transition hover:scale-105 hover:border-violet-400/70 focus:outline-none"
+                >
                   {form.avatar_url ? (
                     // The avatar may be a data URL created by the image picker.
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={form.avatar_url}
-                      alt=""
+                      alt={form.full_name || "Profile photo"}
                       className="size-full object-cover"
                     />
                   ) : (
                     getInitials(form.full_name || "")
                   )}
-                </div>
+                </button>
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-white">Profile photo</h2>
                   <p className="mt-1 text-sm text-slate-400">
@@ -671,6 +737,8 @@ function ProfileSettings({
                               type="number"
                               min={1950}
                               max={2100}
+                              step={1}
+                              style={{ colorScheme: "dark" }}
                               className={inputClassName}
                               value={education.start_year}
                               onChange={(event) =>
@@ -697,6 +765,8 @@ function ProfileSettings({
                               type="number"
                               min={1950}
                               max={2100}
+                              step={1}
+                              style={{ colorScheme: "dark" }}
                               className={inputClassName}
                               value={education.end_year}
                               onChange={(event) =>
@@ -736,7 +806,7 @@ function ProfileSettings({
                   <button
                     type="button"
                     onClick={saveProfile}
-                    className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 min-[481px]:w-auto sm:min-h-0"
                   >
                     <Save aria-hidden="true" className="size-4" />
                     Save profile changes
@@ -747,59 +817,28 @@ function ProfileSettings({
           )}
 
           {activeTab === "security" && (
-            <section className={panelClassName}>
-              <div className="flex items-start gap-3">
-                <ShieldCheck
-                  aria-hidden="true"
-                  className="mt-0.5 size-5 text-violet-300"
-                />
-                <div>
-                  <h2 className="font-semibold text-white">
-                    Login & account security
-                  </h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
-                    Password changes and two-factor authentication are not
-                    connected to a backend endpoint yet. This page will not
-                    claim that a password or security setting has changed until
-                    those account APIs are available.
-                  </p>
-                  <p className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-sm text-amber-100">
-                    Sign-in credentials are currently managed by the
-                    authentication flow. Contact support if you need help
-                    securing your account.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <SecurityPasswordSection
+              hasPassword={profile.hasPassword}
+              inputClassName={inputClassName}
+              labelClassName={labelClassName}
+              panelClassName={panelClassName}
+            />
           )}
 
           {activeTab === "danger" && (
-            <section className={`${panelClassName} border-rose-400/20`}>
-              <div className="flex items-start gap-3">
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="mt-0.5 size-5 text-rose-300"
-                />
-                <div>
-                  <h2 className="font-semibold text-rose-200">Danger zone</h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
-                    Account deactivation and deletion are permanent account
-                    operations. They are unavailable here until the server
-                    provides authenticated endpoints for these actions.
-                  </p>
-                  <button
-                    type="button"
-                    disabled
-                    className="mt-4 cursor-not-allowed rounded-lg border border-rose-400/20 px-3 py-2 text-sm text-rose-200 opacity-60"
-                  >
-                    Delete account unavailable
-                  </button>
-                </div>
-              </div>
-            </section>
+            <DangerZoneSection
+              userId={profile.id}
+              panelClassName={panelClassName}
+            />
           )}
-        </div>
       </div>
+
+      <ProfileAvatarPreviewModal
+        isOpen={isAvatarPreviewOpen}
+        onClose={() => setIsAvatarPreviewOpen(false)}
+        avatarUrl={form.avatar_url}
+        name={form.full_name}
+      />
     </main>
   )
 }

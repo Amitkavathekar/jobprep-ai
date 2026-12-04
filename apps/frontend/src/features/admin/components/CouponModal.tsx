@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Coupon } from "@/types";
+import { DatePicker } from "@/components/common";
 
 interface CouponModalProps {
   isOpen: boolean;
@@ -123,6 +124,8 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close coupon modal"
             onClick={onClose}
             style={{
               background: "rgba(255,255,255,0.06)",
@@ -156,7 +159,7 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                 Discount Type
@@ -227,7 +230,7 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                 Total Usage Limit
@@ -247,13 +250,13 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                 Expiry Date
               </label>
-              <input
-                type="date"
-                required
+              <DatePicker
                 value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="glass-input"
-                style={{ marginTop: 4 }}
+                onChange={setExpiryDate}
+                endMonth={new Date(new Date().getFullYear() + 10, 11)}
+                align="end"
+                aria-label="Expiry Date"
+                className="glass-input mt-1 justify-start text-[13px]"
               />
             </div>
           </div>
@@ -283,7 +286,7 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
           </div>
 
           {/* Modal Actions */}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 10 }}>
+          <div className="mt-2.5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" onClick={onClose} className="btn-ghost" style={{ padding: "8px 18px", fontSize: 13 }}>
               Cancel
             </button>

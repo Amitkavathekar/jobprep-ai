@@ -2,10 +2,17 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Loader2, Sparkles, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { FileText, Sparkles, RefreshCw } from "lucide-react";
+import { SquareSpin } from "@/components/ui/loader";
 import api from "@/lib/axios";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -307,6 +314,7 @@ export default function InterviewPrep({
           setExpandedBank(questionBanks[0].category);
         }
         window.dispatchEvent(new Event("subscription-usage-updated"));
+        toast.success("Interview questions regenerated!");
       }
     } catch (err: any) {
       if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
@@ -318,6 +326,7 @@ export default function InterviewPrep({
         openUpgradeModal(msg);
       } else {
         console.error("Regeneration failed:", err);
+        toast.error("Failed to regenerate interview prep. Please try again.");
       }
     } finally {
       setRegenerating(false);
@@ -348,7 +357,9 @@ export default function InterviewPrep({
         })
       );
     } else {
-      router.push("/user/subscription");
+      openUpgradeModal(
+        "Upgrade your plan to unlock Full Model Answers, full scoring, and complete technical question banks."
+      );
     }
   };
 
@@ -369,7 +380,7 @@ export default function InterviewPrep({
     if (onNavigate) {
       onNavigate(s);
     } else {
-      const route = s === "job-resume" ? "/user/resume" : `/user/${s}`;
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
       router.push(route);
     }
   };
@@ -377,7 +388,7 @@ export default function InterviewPrep({
   if (loading) {
     return (
       <div className="flex h-full min-h-[500px] flex-col items-center justify-center gap-3 text-slate-300">
-        <Loader2 className="size-9 animate-spin text-violet-400" />
+        <SquareSpin size="lg" />
         <p className="text-base font-semibold text-white">
           Loading Interview Preparation Kit...
         </p>
@@ -436,78 +447,53 @@ export default function InterviewPrep({
     : 64;
 
   return (
-    <div className="fade-in page-container" style={{ height: "100%", overflowY: "auto" }}>
+    <div className="fade-in mx-auto w-full max-w-7xl pb-8 2xl:max-w-screen-2xl" style={{ height: "100%", overflowY: "auto" }}>
       {/* Header */}
       <div
-        className="stack-on-mobile"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 24,
-          gap: 16,
-        }}
+        className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
       >
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h1
-            style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: "white",
-              margin: 0,
-              letterSpacing: "-0.02em",
-            }}
-          >
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Interview <span className="gradient-text">Prep &amp; Question Bank</span>
           </h1>
-          <p style={{ color: "rgba(148,163,184,0.6)", fontSize: 14, margin: "6px 0 0" }}>
+          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
             AI-curated question bank tailored to your Job Description ({roleTitle}) &amp; Resume with
             model answers.
           </p>
         </div>
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            flexWrap: "nowrap",
-            flexShrink: 0,
-          }}
-        >
-          <button
-            type="button"
-            onClick={handleRegenerate}
-            disabled={regenerating}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Generate fresh questions for this JD"
-          >
-            <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
-            <span>
-              {regenerating
-                ? "Regenerating..."
-                : isPrepLimitReached
-                ? "🔒 Limit Reached"
-                : "Regenerate Q&As"}
-            </span>
-          </button>
+        <div className="flex w-full shrink-0 items-center gap-3 sm:w-auto">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={handleRegenerate}
+                  disabled={regenerating}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0 sm:min-h-0 sm:w-auto"
+                >
+                  <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
+                  <span>
+                    {regenerating
+                      ? "Regenerating..."
+                      : isPrepLimitReached
+                      ? "🔒 Limit Reached"
+                      : "Regenerate Q&As"}
+                  </span>
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Generate fresh questions for this JD
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
       {(isPrepLimitReached || limitNotice) && (
         <div
-          style={{
-            marginBottom: 16,
-            padding: "12px 16px",
-            borderRadius: 12,
-            background: "rgba(239, 68, 68, 0.14)",
-            border: "1px solid rgba(239, 68, 68, 0.4)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
+          className="mb-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3 sm:flex-row sm:items-center"
         >
-          <span style={{ fontSize: 13, color: "#fecaca", fontWeight: 600 }}>
+          <span className="text-[13px] font-semibold text-red-200">
             ⚠️ {limitNotice || `Your ${currentPlanName} Interview Prep limit (${prepUsage?.limit ?? 0} Question Sets) has been reached. Upgrade your plan to generate more sets.`}
           </span>
           <button
@@ -517,12 +503,9 @@ export default function InterviewPrep({
                 limitNotice || "Your Interview Prep limit has been reached. Upgrade your plan to continue."
               )
             }
-            className="btn-primary"
+            className="btn-primary min-h-[40px] w-full shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs sm:min-h-0 sm:w-auto"
             style={{
-              padding: "6px 14px",
-              fontSize: 12,
               background: "linear-gradient(135deg, #7c3aed, #ec4899)",
-              whiteSpace: "nowrap",
             }}
           >
             Upgrade Plan →
@@ -530,22 +513,14 @@ export default function InterviewPrep({
         </div>
       )}
 
-      <div className="grid-responsive-sidebar">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         {/* Question banks */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className="flex min-w-0 flex-col gap-3.5">
           <div
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: "white",
-              marginBottom: 4,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
+            className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-white"
           >
             <span>Tailored JD Question Bank</span>
-            <span style={{ fontSize: 12, color: "#06b6d4", fontFamily: "JetBrains Mono" }}>
+            <span className="font-mono text-xs text-cyan-400">
               {hasSubscription
                 ? `${totalQuestionsCount} Questions Total`
                 : "2 Questions Visible Per Category"}

@@ -104,7 +104,7 @@ export async function analyzeResume(
   const prompt = `
 You are an experienced ATS (Applicant Tracking System) resume analyzer.
 
-Evaluate the exact RESUME below against the TARGET ROLE and JOB DESCRIPTION.
+Evaluate the exact FINAL RESUME below strictly against the TARGET ROLE and JOB DESCRIPTION.
 
 TARGET ROLE:
 ${targetJobRole}
@@ -114,13 +114,19 @@ ${jdContext}
 RESUME:
 ${resumeText.slice(0, 12000)}
 
-Analyze strictly based on the actual resume text above:
-1. "score": Realistic ATS compatibility score from 0 to 100 reflecting keyword alignment, relevant experience, quantifiable impact, and section completeness.
+Calculate "score" (0 to 100) objectively using this weighted rubric:
+- Job Description & Role Keyword Alignment (45 points): exact technical skills, tools, frameworks, and domain requirements from the JD present in the resume.
+- Relevant Experience & Responsibility Fit (25 points): alignment of work history, projects, and seniority with the JD/target role.
+- Quantifiable Impact & Action Verbs (15 points): measurable outcomes (%, numbers, scale) and strong action-oriented bullet points.
+- ATS Structure & Completeness (15 points): clear contact info, summary, experience, skills, education, and standard date formatting.
+
+Analyze strictly based on the actual resume text and job description above:
+1. "score": Integer from 0 to 100 computed from the weighted rubric above.
 2. "matchedSkills": All specific technical skills, tools, frameworks, and domain competencies required by the JD/role that ARE explicitly present in the resume (up to 15 items).
 3. "missingSkills": Specific technical skills, tools, or qualifications required by the JD/role that are NOT present in the resume (up to 15 items).
-4. "strengths": Up to 5 concrete strengths found in this resume.
+4. "strengths": Up to 5 concrete strengths found in this resume relative to the JD/role.
 5. "weaknesses": Up to 5 concrete gaps or weaknesses compared to the JD/role.
-6. "recommendations": Up to 5 specific, actionable recommendations tailored to this resume and JD.
+6. "recommendations": Up to 5 specific, actionable recommendations tailored to close gaps between this resume and the JD.
 7. "keywordSuggestions": Up to 10 high-impact keywords from the JD to strengthen ATS match.
 
 Only consider skills actually mentioned in the resume as matched. Do not invent skills or weaknesses not grounded in the text.
@@ -128,9 +134,9 @@ Only consider skills actually mentioned in the resume as matched. Do not invent 
 Return ONLY valid JSON in this format:
 
 {
-  "targetJobRole": "${targetJobRole}",
+  "targetJobRole": ${JSON.stringify(targetJobRole)},
   "score": <0-100>,
-  "summary": "<concise assessment>",
+  "summary": "<concise 1-2 sentence assessment>",
   "matchedSkills": [],
   "missingSkills": [],
   "strengths": [],
@@ -140,29 +146,54 @@ Return ONLY valid JSON in this format:
 }
 `;
 
-  // 6. Call Groq AI
-  const completion = await groq.chat.completions.create({
-    model: GROQ_MODEL,
-    temperature: 0.2,
-    max_tokens: Math.max(1500, GROQ_MAX_TOKENS),
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content: "You are an ATS analyzer. Return complete valid JSON only without markdown fences.",
-      },
-      {
-        role: "user",
-        content: prompt,
-      },
-    ],
-  });
+  const messages = [
+    {
+      role: "system" as const,
+      content:
+        "You are an ATS analyzer. Return complete valid JSON only without markdown fences or commentary.",
+    },
+    {
+      role: "user" as const,
+      content: prompt,
+    },
+  ];
+
+  // 6. Call Groq AI (temperature: 0 for consistent, deterministic scoring)
+  let completion;
+  try {
+    completion = await groq.chat.completions.create({
+      model: GROQ_MODEL,
+      temperature: 0,
+      max_tokens: Math.max(4096, GROQ_MAX_TOKENS),
+      response_format: { type: "json_object" },
+      messages,
+    });
+  } catch (err: any) {
+    const isJsonValidateError =
+      err?.error?.code === "json_validate_failed" ||
+      String(err?.message || "").includes("json_validate_failed");
+    if (!isJsonValidateError) {
+      throw err;
+    }
+    completion = await groq.chat.completions.create({
+      model: GROQ_MODEL,
+      temperature: 0,
+      max_tokens: Math.max(4096, GROQ_MAX_TOKENS),
+      messages,
+    });
+  }
 
   // 7. Get AI response
-  const content = completion.choices[0]?.message?.content;
+  let content = completion.choices[0]?.message?.content;
 
   if (!content) {
     throw new Error("AI returned an empty response.");
+  }
+
+  const firstBrace = content.indexOf("{");
+  const lastBrace = content.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    content = content.slice(firstBrace, lastBrace + 1);
   }
 
   // 8. Parse AI response

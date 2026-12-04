@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { Coupon } from "@/types";
 import CouponModal from "@/components/admin/CouponModal";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   StatCard,
   SearchInput,
@@ -30,7 +36,6 @@ export default function AdminCouponsPage() {
   const [couponToDelete, setCouponToDelete] = useState<Coupon | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Load coupons from backend API (or fallback to local storage)
   useEffect(() => {
@@ -44,6 +49,7 @@ export default function AdminCouponsPage() {
         }
       } catch (err) {
         console.error("Error loading coupons:", err);
+        toast.error("Failed to load coupons from database.");
       } finally {
         if (mounted) setLoading(false);
       }
@@ -53,11 +59,6 @@ export default function AdminCouponsPage() {
       mounted = false;
     };
   }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
 
   const handleOpenCreate = () => {
     setEditingCoupon(null);
@@ -70,22 +71,27 @@ export default function AdminCouponsPage() {
   };
 
   const handleSaveCoupon = async (savedCoupon: Coupon) => {
-    if (editingCoupon && (editingCoupon.id || editingCoupon.code)) {
-      const idToUpdate = editingCoupon.id || editingCoupon.code;
-      const updated = await updateCouponApi(idToUpdate, savedCoupon);
-      setCoupons((prev) =>
-        prev.map((c) =>
-          c.id === idToUpdate || c.code === editingCoupon.code ? { ...c, ...updated } : c
-        )
-      );
-      showToast(`Coupon ${savedCoupon.code} updated successfully`);
-    } else {
-      const created = await createCouponApi(savedCoupon);
-      setCoupons((prev) => [created, ...prev.filter((c) => c.code !== created.code)]);
-      showToast(`Coupon ${savedCoupon.code} created successfully`);
+    try {
+      if (editingCoupon && (editingCoupon.id || editingCoupon.code)) {
+        const idToUpdate = editingCoupon.id || editingCoupon.code;
+        const updated = await updateCouponApi(idToUpdate, savedCoupon);
+        setCoupons((prev) =>
+          prev.map((c) =>
+            c.id === idToUpdate || c.code === editingCoupon.code ? { ...c, ...updated } : c
+          )
+        );
+        toast.success(`Coupon ${savedCoupon.code} updated successfully`);
+      } else {
+        const created = await createCouponApi(savedCoupon);
+        setCoupons((prev) => [created, ...prev.filter((c) => c.code !== created.code)]);
+        toast.success(`Coupon ${savedCoupon.code} created successfully`);
+      }
+      setIsModalOpen(false);
+      setEditingCoupon(null);
+    } catch (err) {
+      console.error("Error saving coupon:", err);
+      toast.error("Failed to save coupon. Please try again.");
     }
-    setIsModalOpen(false);
-    setEditingCoupon(null);
   };
 
   const handleDeleteCoupon = (coupon: Coupon) => {
@@ -101,11 +107,11 @@ export default function AdminCouponsPage() {
       setCoupons((prev) =>
         prev.filter((c) => (c.id ? c.id !== idToDelete : c.code !== couponToDelete.code))
       );
-      showToast(`Coupon ${couponToDelete.code} deleted`);
+      toast.success(`Coupon ${couponToDelete.code} deleted`);
       setCouponToDelete(null);
     } catch (err) {
       console.error("Error deleting coupon:", err);
-      showToast("Failed to delete coupon");
+      toast.error("Failed to delete coupon");
     } finally {
       setIsDeleting(false);
     }
@@ -115,6 +121,7 @@ export default function AdminCouponsPage() {
     if (navigator?.clipboard) {
       navigator.clipboard.writeText(code);
       setCopiedCode(code);
+      toast.info(`Copied coupon code "${code}"`);
       setTimeout(() => setCopiedCode(null), 2000);
     }
   };
@@ -149,32 +156,7 @@ export default function AdminCouponsPage() {
   const expiredCoupons = coupons.filter((c) => c.status === "Expired").length;
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.9)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 700,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>✓</span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Header */}
       <div
         style={{
@@ -193,9 +175,9 @@ export default function AdminCouponsPage() {
               Coupon Management
             </h1>
           </div>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
+          {/* <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
             Create, configure and manage promotional discount codes for subscription plans.
-          </p>
+          </p> */}
         </div>
 
         <button
@@ -221,12 +203,7 @@ export default function AdminCouponsPage() {
 
       {/* Stats Overview */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 16,
-          marginBottom: 24,
-        }}
+        className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4"
       >
         <StatCard
           title="Total Coupons"
@@ -269,8 +246,8 @@ export default function AdminCouponsPage() {
           justifyContent: "space-between",
         }}
       >
-        <div style={{ display: "flex", gap: 12, flex: 1, minWidth: 260, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ flex: 1, minWidth: 220, maxWidth: 320 }}>
+        <div className="flex w-full min-w-0 flex-1 flex-wrap items-center gap-3">
+          <div className="w-full min-w-0 sm:flex-1 sm:max-w-[320px]">
             <SearchInput
               placeholder="Search coupon code or type..."
               value={search}
@@ -393,19 +370,29 @@ export default function AdminCouponsPage() {
                           >
                             {coupon.code}
                           </span>
-                          <button
-                            onClick={() => handleCopy(coupon.code)}
-                            title="Copy code"
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              color: copiedCode === coupon.code ? "#34d399" : "#94a3b8",
-                              cursor: "pointer",
-                              fontSize: 12,
-                            }}
-                          >
-                            {copiedCode === coupon.code ? "✓" : "📋"}
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="Copy code"
+                                  onClick={() => handleCopy(coupon.code)}
+                                  style={{
+                                    background: "transparent",
+                                    border: "none",
+                                    color: copiedCode === coupon.code ? "#34d399" : "#94a3b8",
+                                    cursor: "pointer",
+                                    fontSize: 12,
+                                  }}
+                                >
+                                  {copiedCode === coupon.code ? "✓" : "📋"}
+                                </button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              {copiedCode === coupon.code ? "Copied!" : "Copy code"}
+                            </TooltipContent>
+                          </Tooltip>
                         </div>
                       </td>
 

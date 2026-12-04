@@ -1,15 +1,26 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { SquareSpin } from "@/components/ui/loader";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   ParsedResumePreviewContent,
   getVisibleSectionKeys,
   type ParsedResumeRecord,
 } from "@/components/ParsedResumePreviewModal";
+import {
+  buildDocxBlob,
+  buildPdfBlob,
+  triggerBlobDownload,
+} from "@/utils/resumeExport";
 import api from "@/lib/axios";
 import {
   fetchMySubscriptionApi,
@@ -369,29 +380,63 @@ function replaceTextInParsedRecord(
 ): ParsedResumeRecord {
   const cleanFrom = fromText.trim();
   const cleanTo = toText.trim();
-  if (!cleanFrom || !cleanTo || cleanFrom === cleanTo) return record;
+  if (!cleanTo) return record;
+
+  const normalizeText = (val: string) =>
+    val.replace(/^[•\-*]\s*/, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  const replaceInString = (source: string): { next: string; changed: boolean } => {
+    if (!source) return { next: source, changed: false };
+    if (cleanFrom && source.includes(cleanFrom)) {
+      return { next: source.replace(cleanFrom, cleanTo), changed: true };
+    }
+    if (cleanFrom) {
+      const normFrom = normalizeText(cleanFrom);
+      const lines = source.split(/\r?\n/);
+      let lineMatched = false;
+      const updatedLines = lines.map((line) => {
+        if (!lineMatched && normFrom && normalizeText(line) === normFrom) {
+          lineMatched = true;
+          const hadBullet = /^[•\-*]\s*/.test(line.trim());
+          if (hadBullet && !/^[•\-*]/.test(cleanTo)) {
+            return `• ${cleanTo}`;
+          }
+          return cleanTo;
+        }
+        return line;
+      });
+      if (lineMatched) {
+        return { next: updatedLines.join("\n"), changed: true };
+      }
+    }
+    return { next: source, changed: false };
+  };
+
+  if (cleanFrom && cleanFrom === cleanTo) return record;
 
   let replaced = false;
   const pd = record.parsed_data ? { ...record.parsed_data } : {};
 
   // 1. Summary
   const summary = record.resume_summary || pd.summary || "";
-  if (summary.includes(cleanFrom)) {
-    const nextSummary = summary.replace(cleanFrom, cleanTo);
-    replaced = true;
+  const summaryRes = replaceInString(summary);
+  if (summaryRes.changed) {
     return {
       ...record,
-      resume_summary: nextSummary,
-      parsed_data: { ...pd, summary: nextSummary },
+      resume_summary: summaryRes.next,
+      parsed_data: { ...pd, summary: summaryRes.next },
     };
   }
 
   // 2. Work Experience
   const workExp = (record.work_experience?.length ? record.work_experience : pd.work_experience || []).map(
     (w) => {
-      if (!replaced && w.description && w.description.includes(cleanFrom)) {
-        replaced = true;
-        return { ...w, description: w.description.replace(cleanFrom, cleanTo) };
+      if (!replaced && w.description) {
+        const res = replaceInString(w.description);
+        if (res.changed) {
+          replaced = true;
+          return { ...w, description: res.next };
+        }
       }
       return w;
     }
@@ -406,9 +451,12 @@ function replaceTextInParsedRecord(
 
   // 3. Projects
   const projects = (record.projects?.length ? record.projects : pd.projects || []).map((p) => {
-    if (!replaced && p.description && p.description.includes(cleanFrom)) {
-      replaced = true;
-      return { ...p, description: p.description.replace(cleanFrom, cleanTo) };
+    if (!replaced && p.description) {
+      const res = replaceInString(p.description);
+      if (res.changed) {
+        replaced = true;
+        return { ...p, description: res.next };
+      }
     }
     return p;
   });
@@ -423,7 +471,7 @@ function replaceTextInParsedRecord(
   // 4. Skill Categories / Skills
   const skillCats = (pd.skill_categories || []).map((c) => {
     const joined = (c.items || []).join(", ");
-    if (!replaced && joined.includes(cleanFrom)) {
+    if (!replaced && cleanFrom && joined.includes(cleanFrom)) {
       replaced = true;
       const updatedJoined = joined.replace(cleanFrom, cleanTo);
       const nextItems = updatedJoined
@@ -444,7 +492,7 @@ function replaceTextInParsedRecord(
   }
 
   const skillsJoined = (record.skills || pd.skills || []).join(", ");
-  if (skillsJoined.includes(cleanFrom)) {
+  if (cleanFrom && skillsJoined.includes(cleanFrom)) {
     const nextSkills = skillsJoined
       .replace(cleanFrom, cleanTo)
       .split(",")
@@ -457,16 +505,162 @@ function replaceTextInParsedRecord(
     };
   }
 
-  // 5. Fallback: if targetSection is Work Experience / Projects, append if not found
-  if (targetSection && targetSection.toLowerCase().includes("experience") && workExp.length > 0) {
+  // 5. Achievements & Awards
+  const achievements = (record.achievements?.length ? record.achievements : pd.achievements || []).map(
+    (ach) => {
+      if (!replaced) {
+        const res = replaceInString(String(ach || ""));
+        if (res.changed) {
+          replaced = true;
+          return res.next;
+        }
+      }
+      return ach;
+    }
+  );
+  if (replaced) {
+    return {
+      ...record,
+      achievements,
+      parsed_data: { ...pd, achievements },
+    };
+  }
+
+  // 6. Additional Sections (e.g. Resume Highlights, Key Highlights, Honors, etc.)
+  const additionalSections = (pd.additional_sections || []).map((sec) => {
+    if (!replaced && sec.content) {
+      const res = replaceInString(sec.content);
+      if (res.changed) {
+        replaced = true;
+        return { ...sec, content: res.next };
+      }
+    }
+    return sec;
+  });
+  if (replaced) {
+    return {
+      ...record,
+      parsed_data: { ...pd, additional_sections: additionalSections },
+    };
+  }
+
+  // 7. Fallback Resume Sections
+  const resumeSections = (record.resume_sections || []).map((sec) => {
+    if (!replaced && !sec.isHeader && sec.content) {
+      const res = replaceInString(sec.content);
+      if (res.changed) {
+        replaced = true;
+        return { ...sec, content: res.next };
+      }
+    }
+    return sec;
+  });
+  if (replaced) {
+    return {
+      ...record,
+      resume_sections: resumeSections,
+    };
+  }
+
+  // 8. Section-targeted fallback so applied highlights/suggestions always appear in preview
+  const sectionLower = (targetSection || "").toLowerCase();
+  const bulletedTo = cleanTo.startsWith("•") ? cleanTo : `• ${cleanTo}`;
+
+  if (sectionLower.includes("highlight")) {
+    const existingAddIdx = (pd.additional_sections || []).findIndex((sec) =>
+      (sec.title || "").toLowerCase().includes("highlight")
+    );
+    if (existingAddIdx !== -1) {
+      const nextAdd = (pd.additional_sections || []).map((sec, idx) =>
+        idx === existingAddIdx
+          ? {
+              ...sec,
+              content: sec.content?.includes(cleanTo)
+                ? sec.content
+                : `${sec.content || ""}\n${bulletedTo}`.trim(),
+            }
+          : sec
+      );
+      return { ...record, parsed_data: { ...pd, additional_sections: nextAdd } };
+    }
+
+    const existingSecIdx = (record.resume_sections || []).findIndex(
+      (sec) => !sec.isHeader && (sec.title || "").toLowerCase().includes("highlight")
+    );
+    if (existingSecIdx !== -1) {
+      const nextSecs = (record.resume_sections || []).map((sec, idx) =>
+        idx === existingSecIdx
+          ? {
+              ...sec,
+              content: sec.content?.includes(cleanTo)
+                ? sec.content
+                : `${sec.content || ""}\n${bulletedTo}`.trim(),
+            }
+          : sec
+      );
+      return { ...record, resume_sections: nextSecs };
+    }
+
+    const nextAdd = [
+      ...(pd.additional_sections || []),
+      { title: targetSection || "Resume Highlights", content: bulletedTo },
+    ];
+    return { ...record, parsed_data: { ...pd, additional_sections: nextAdd } };
+  }
+
+  if (sectionLower.includes("achievement") || sectionLower.includes("award")) {
+    const cleanAch = cleanTo.replace(/^[•\-*]\s*/, "").trim();
+    if (!achievements.some((a) => String(a).includes(cleanAch))) {
+      const nextAch = [...achievements, cleanAch];
+      return {
+        ...record,
+        achievements: nextAch,
+        parsed_data: { ...pd, achievements: nextAch },
+      };
+    }
+    return record;
+  }
+
+  if (sectionLower.includes("summary") || sectionLower.includes("profile")) {
+    const nextSummary = summary
+      ? summary.includes(cleanTo)
+        ? summary
+        : `${summary}\n${cleanTo}`
+      : cleanTo;
+    return {
+      ...record,
+      resume_summary: nextSummary,
+      parsed_data: { ...pd, summary: nextSummary },
+    };
+  }
+
+  if (sectionLower.includes("project") && projects.length > 0) {
+    const nextProj = projects.map((p, idx) =>
+      idx === 0
+        ? {
+            ...p,
+            description: p.description?.includes(cleanTo)
+              ? p.description
+              : `${p.description || ""}\n${bulletedTo}`.trim(),
+          }
+        : p
+    );
+    return {
+      ...record,
+      projects: nextProj,
+      parsed_data: { ...pd, projects: nextProj },
+    };
+  }
+
+  if (workExp.length > 0) {
     const nextExp = workExp.map((w, idx) =>
       idx === 0
         ? {
-            ...w,
-            description: w.description?.includes(cleanTo)
-              ? w.description
-              : `${w.description || ""}\n${cleanTo.startsWith("•") ? cleanTo : `• ${cleanTo}`}`.trim(),
-          }
+          ...w,
+          description: w.description?.includes(cleanTo)
+            ? w.description
+            : `${w.description || ""}\n${bulletedTo}`.trim(),
+        }
         : w
     );
     return {
@@ -574,6 +768,27 @@ export default function ResumeEditor({
   const [resumeFileName, setResumeFileName] = useState("My_Resume.pdf");
   const [candidateName, setCandidateName] = useState("Candidate");
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [dropdownOpen]);
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
   const [applyingId, setApplyingId] = useState<number | null>(null);
   const [hasSubscription, setHasSubscription] = useState(() => {
@@ -618,7 +833,7 @@ export default function ResumeEditor({
     if (onNavigate) {
       onNavigate(s);
     } else {
-      const route = s === "job-resume" ? "/user/resume" : `/user/${s}`;
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
       router.push(route);
     }
   };
@@ -652,7 +867,6 @@ export default function ResumeEditor({
       localStorage.setItem("jobprep_final_resume_sections", JSON.stringify(sectionsToSave));
       localStorage.setItem("jobprep_final_resume_text", fullText);
       localStorage.setItem("jobprep_final_resume_updated_at", now);
-      localStorage.setItem("jobprep_needs_ats_scan", "true");
     } catch (e) {
       console.warn("Failed to persist final resume snapshot:", e);
     }
@@ -718,10 +932,10 @@ export default function ResumeEditor({
         const aiSections: ResumeSectionItem[] =
           activeData?.resumeSections && Array.isArray(activeData.resumeSections) && activeData.resumeSections.length > 0
             ? activeData.resumeSections.map((s: any) => ({
-                title: s.title || "Section",
-                isHeader: Boolean(s.isHeader),
-                content: s.content || "",
-              }))
+              title: s.title || "Section",
+              isHeader: Boolean(s.isHeader),
+              content: s.content || "",
+            }))
             : [];
 
         if (aiSections.length > 0 || activeData?.parsedResume) {
@@ -896,16 +1110,16 @@ export default function ResumeEditor({
               const tailored: Suggestion[] =
                 apiItems.length > 0
                   ? apiItems.map((item, idx) => ({
-                      id: typeof item.id === "number" ? item.id : idx + 1,
-                      section: String(item.section || "Resume"),
-                      type: String(item.type || "Alignment"),
-                      status: "pending" as Status,
-                      original: String(item.original || ""),
-                      suggested: String(item.suggested || ""),
-                      impact: (["high", "medium", "low"].includes(String(item.impact).toLowerCase())
-                        ? String(item.impact).toLowerCase()
-                        : "medium") as "high" | "medium" | "low",
-                    }))
+                    id: typeof item.id === "number" ? item.id : idx + 1,
+                    section: String(item.section || "Resume"),
+                    type: String(item.type || "Alignment"),
+                    status: "pending" as Status,
+                    original: String(item.original || ""),
+                    suggested: String(item.suggested || ""),
+                    impact: (["high", "medium", "low"].includes(String(item.impact).toLowerCase())
+                      ? String(item.impact).toLowerCase()
+                      : "medium") as "high" | "medium" | "low",
+                  }))
                   : buildFallbackSuggestionsFromAnalysis(baseRecord, activeData);
 
               if (!cancelled) {
@@ -973,7 +1187,6 @@ export default function ResumeEditor({
       localStorage.setItem("jobprep_final_resume_sections", JSON.stringify(editorSections));
       localStorage.setItem("jobprep_final_resume_text", fullText);
       localStorage.setItem("jobprep_final_resume_updated_at", now);
-      localStorage.setItem("jobprep_needs_ats_scan", "true");
     } catch (e) {
       console.warn("Could not sync final resume to localStorage:", e);
     }
@@ -1019,9 +1232,9 @@ export default function ResumeEditor({
   const optUsage = subInfo?.usage?.resumeOptimizations;
   const isOptDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.resumeOptimization === false ||
-        optUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.resumeOptimization === false ||
+      optUsage?.isDisabled)
   );
   const isOptLimitReached = Boolean(optUsage?.limitReached || isOptDisabled);
   const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
@@ -1033,8 +1246,8 @@ export default function ResumeEditor({
           subInfo?.isExpired
             ? "Your subscription has expired. Upgrade your plan to continue."
             : isOptDisabled
-            ? "Resume Editor optimization is not enabled on your current plan. Upgrade your plan to unlock access."
-            : `Your Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
+              ? "Resume Editor optimization is not enabled on your current plan. Upgrade your plan to unlock access."
+              : `Your Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`
         );
         return;
       }
@@ -1065,6 +1278,11 @@ export default function ResumeEditor({
     setSuggestions(updated);
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
+    if (status === "accepted") {
+      toast.success("Suggestion applied to your resume!");
+    } else if (status === "rejected") {
+      toast.info("Suggestion dismissed.");
+    }
   };
 
   const startEdit = (s: Suggestion) => {
@@ -1110,6 +1328,7 @@ export default function ResumeEditor({
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
     setEditing(null);
+    toast.success("Edited suggestion applied to your resume!");
   };
 
   const handleStructuredResumeChange = (updated: ParsedResumeRecord) => {
@@ -1222,6 +1441,7 @@ export default function ResumeEditor({
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    toast.info(`Removed "${sectionTitle}" section.`);
   };
 
   const handleAddSection = () => {
@@ -1252,12 +1472,17 @@ export default function ResumeEditor({
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    toast.info("Added new section to your resume.");
   };
 
   const pendingSuggestionsCount = suggestions.filter((s) => s.status === "pending").length;
   const acceptedSuggestionsCount = suggestions.filter((s) => s.status === "accepted").length;
 
   const handleDownload = () => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     setSaved(true);
     setVersion((v) => v + 1);
 
@@ -1270,66 +1495,16 @@ export default function ResumeEditor({
         .map((sec) => `${sec.title.toUpperCase()}\n${sec.content}`)
         .join("\n\n----------------------------------------\n\n");
       const blob = new Blob([fullText], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${fileName}.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `${fileName}.txt`);
+      toast.success("Resume exported as TXT!");
     } else if (exportFormat === "docx") {
-      const docHtml = `
-        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-        <head><meta charset='utf-8'><title>${fileName}</title></head>
-        <body style="font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.5; color: #111827; padding: 20px;">
-          ${editorSections
-          .map(
-            (sec) =>
-              `<h2 style="color: #4f46e5; border-bottom: 2px solid #6366f1; padding-bottom: 4px; margin-top: 18px; margin-bottom: 8px;">${sec.title}</h2><p style="white-space: pre-wrap; margin-bottom: 12px;">${sec.content}</p>`
-          )
-          .join("")}
-        </body>
-        </html>
-      `;
-      const blob = new Blob([docHtml], { type: "application/msword;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${fileName}.docx`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const blob = buildDocxBlob(editorSections);
+      triggerBlobDownload(blob, `${fileName}.docx`);
+      toast.success("Resume exported as DOCX!");
     } else {
-      // PDF print / save window
-      const printWin = window.open("", "_blank");
-      if (printWin) {
-        printWin.document.write(`
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <title>${fileName}</title>
-            <style>
-              body { font-family: 'Inter', -apple-system, sans-serif; padding: 40px; color: #1e293b; max-width: 800px; margin: 0 auto; line-height: 1.6; }
-              h1 { color: #0f172a; margin-bottom: 4px; font-size: 26px; font-weight: 800; }
-              .sub-header { font-size: 12px; color: #64748b; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 2px solid #e2e8f0; }
-              .section-title { font-size: 13px; font-weight: 700; color: #6366f1; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 20px; margin-bottom: 6px; }
-              .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; margin-bottom: 14px; }
-            </style>
-          </head>
-          <body>
-            ${editorSections
-            .map((sec) =>
-              sec.isHeader
-                ? `<h1>${sec.title}</h1><div class="sub-header">${sec.content}</div>`
-                : `<div class="section-title">${sec.title}</div><div class="section-content">${sec.content}</div>`
-            )
-            .join("")}
-            <script>
-              window.onload = function() { window.print(); }
-            </script>
-          </body>
-          </html>
-        `);
-        printWin.document.close();
-      }
+      const blob = buildPdfBlob(editorSections);
+      triggerBlobDownload(blob, `${fileName}.pdf`);
+      toast.success("Resume exported as PDF!");
     }
 
     setTimeout(() => setSaved(false), 2500);
@@ -1365,7 +1540,7 @@ export default function ResumeEditor({
   if (loading) {
     return (
       <div className="flex h-full min-h-[450px] flex-col items-center justify-center gap-3 text-slate-300">
-        <Loader2 className="size-8 animate-spin text-violet-400" />
+        <SquareSpin size="lg" />
         <p className="text-sm font-medium">Loading Real Resume &amp; AI Suggestions...</p>
       </div>
     );
@@ -1373,41 +1548,23 @@ export default function ResumeEditor({
 
   return (
     <div
-      className="fade-in page-container"
-      style={{ height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}
+      className="fade-in mx-auto flex w-full max-w-7xl flex-col lg:h-full lg:overflow-hidden 2xl:max-w-screen-2xl"
     >
       {/* Header */}
       <div
-        className="stack-on-mobile"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          marginBottom: 16,
-          flexShrink: 0,
-          gap: 12,
-        }}
+        className="mb-4  flex shrink-0 flex-col items-start justify-between gap-3 lg:flex-row lg:items-center"
       >
-        <div>
-          <h1
-            style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: "white",
-              margin: 0,
-              letterSpacing: "-0.02em",
-            }}
-          >
+        <div className="min-w-0">
+          <h1 className="m-0 text-2xl mt-6 font-extrabold tracking-tight text-white sm:text-3xl">
             Step 3: Resume <span className="gradient-text">Editor &amp; Refactor</span>
           </h1>
-          <p style={{ color: "rgba(148,163,184,0.6)", fontSize: 14, margin: "6px 0 0" }}>
+          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
             Refactor and tailor your existing resume with AI-driven suggestions and live real-time editing.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="flex w-full flex-col items-stretch gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <button
-            className="btn-primary"
-            style={{ padding: "9px 18px", fontSize: 13 }}
+            className="btn-primary min-h-[44px] w-full px-4 py-2 text-[13px] sm:min-h-0 sm:w-auto"
             onClick={() => {
               try {
                 if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
@@ -1447,6 +1604,9 @@ export default function ResumeEditor({
                 }
                 persistFinalResumeSnapshot(sectionsToPersist, userId);
               } catch { }
+              try {
+                localStorage.setItem("jobprep_needs_ats_scan", "true");
+              } catch { }
               handleNav("ats-analysis");
             }}
           >
@@ -1454,39 +1614,17 @@ export default function ResumeEditor({
           </button>
 
           {/* Custom Glassmorphic Split Dropdown for Save & Download */}
-          <div style={{ position: "relative" }}>
+          <div ref={dropdownRef} className="relative w-full sm:w-auto">
             <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                background: "rgba(13, 13, 40, 0.88)",
-                border: "1px solid rgba(124, 58, 237, 0.45)",
-                borderRadius: 12,
-                padding: "4px",
-                boxShadow:
-                  "0 8px 24px rgba(0, 0, 0, 0.45), 0 0 20px rgba(124, 58, 237, 0.25)",
-                backdropFilter: "blur(12px)",
-                gap: 6,
-              }}
+              className="flex w-full items-center gap-1.5 rounded-xl border border-violet-500/45 bg-[#0d0d28]/90 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45),0_0_20px_rgba(124,58,237,0.25)] backdrop-blur-md sm:inline-flex sm:w-auto"
             >
               {/* Format Dropdown Trigger */}
               <button
                 type="button"
+                aria-haspopup="menu"
+                aria-expanded={dropdownOpen}
                 onClick={() => setDropdownOpen((prev) => !prev)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  background: "rgba(255, 255, 255, 0.07)",
-                  border: "1px solid rgba(255, 255, 255, 0.12)",
-                  borderRadius: 8,
-                  padding: "7px 12px",
-                  color: "#e2e8f0",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
-                }}
+                className="flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg border border-white/12 bg-white/[0.07] px-3 py-1.5 text-xs font-bold text-slate-200 transition-all cursor-pointer hover:bg-white/[0.12] sm:min-h-0"
               >
                 <span style={{ fontSize: 14 }}>
                   {formatOptions.find((f) => f.id === exportFormat)?.icon}
@@ -1509,17 +1647,7 @@ export default function ResumeEditor({
               {/* Save & Export Button */}
               <button
                 type="button"
-                className="btn-primary"
-                style={{
-                  padding: "8px 18px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  borderRadius: 8,
-                  boxShadow: "0 0 16px rgba(124, 58, 237, 0.5)",
-                }}
+                className="btn-primary min-h-[40px] flex-1 justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold shadow-[0_0_16px_rgba(124,58,237,0.5)] sm:min-h-0 sm:flex-none sm:text-[13px]"
                 onClick={handleDownload}
                 disabled={editorSections.length === 0}
               >
@@ -1532,116 +1660,94 @@ export default function ResumeEditor({
 
             {/* Floating Glass Dropdown Menu */}
             {dropdownOpen && (
-              <>
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-[999] mt-2 w-[260px] max-w-[calc(100vw-2rem)] rounded-[14px] border border-violet-500/50 bg-[#0d0d2b] p-2 text-slate-100 shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_30px_rgba(124,58,237,0.4)]"
+              >
                 <div
                   style={{
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    width: "100vw",
-                    height: "100vh",
-                    zIndex: 99,
-                  }}
-                  onClick={() => setDropdownOpen(false)}
-                />
-                <div
-                  className="fade-in glass"
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 8px)",
-                    right: 0,
-                    zIndex: 100,
-                    width: 250,
-                    background: "#0d0d2b",
-                    border: "1px solid rgba(124, 58, 237, 0.5)",
-                    borderRadius: 14,
-                    padding: 8,
-                    boxShadow:
-                      "0 20px 50px rgba(0, 0, 0, 0.9), 0 0 30px rgba(124, 58, 237, 0.4)",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: "rgba(148, 163, 184, 0.6)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.08em",
+                    padding: "6px 10px 4px",
+                    fontFamily: "JetBrains Mono",
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      color: "rgba(148, 163, 184, 0.6)",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.08em",
-                      padding: "6px 10px 4px",
-                      fontFamily: "JetBrains Mono",
-                    }}
-                  >
-                    Select Export Format
-                  </div>
+                  Select Export Format
+                </div>
 
-                  {formatOptions.map((opt) => {
-                    const isSelected = exportFormat === opt.id;
-                    return (
+                {formatOptions.map((opt) => {
+                  const isSelected = exportFormat === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportFormat(opt.id);
+                        setDropdownOpen(false);
+                      }}
+                      className="w-full text-left hover:bg-violet-500/20 focus:bg-violet-500/20 focus:outline-none"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        cursor: "pointer",
+                        background: isSelected ? "rgba(124, 58, 237, 0.22)" : "transparent",
+                        border: isSelected
+                          ? "1px solid rgba(124, 58, 237, 0.4)"
+                          : "1px solid transparent",
+                        transition: "all 0.15s ease",
+                        marginBottom: 4,
+                      }}
+                    >
                       <div
-                        key={opt.id}
-                        onClick={() => {
-                          setExportFormat(opt.id);
-                          setDropdownOpen(false);
-                        }}
                         style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 8,
+                          background: `${opt.color}20`,
+                          border: `1px solid ${opt.color}40`,
                           display: "flex",
                           alignItems: "center",
-                          gap: 12,
-                          padding: "10px 12px",
-                          borderRadius: 10,
-                          cursor: "pointer",
-                          background: isSelected ? "rgba(124, 58, 237, 0.22)" : "transparent",
-                          border: isSelected
-                            ? "1px solid rgba(124, 58, 237, 0.4)"
-                            : "1px solid transparent",
-                          transition: "all 0.15s ease",
-                          marginBottom: 4,
+                          justifyContent: "center",
+                          fontSize: 16,
+                          flexShrink: 0,
                         }}
                       >
-                        <div
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 8,
-                            background: `${opt.color}20`,
-                            border: `1px solid ${opt.color}40`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            fontSize: 16,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {opt.icon}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: "white" }}>
-                              {opt.label}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: 10,
-                                color: opt.color,
-                                fontFamily: "JetBrains Mono",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {opt.ext}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 11, color: "rgba(148, 163, 184, 0.7)" }}>
-                            {opt.desc}
-                          </div>
-                        </div>
-                        {isSelected && (
-                          <span style={{ color: "#10b981", fontSize: 14, fontWeight: 800 }}>✓</span>
-                        )}
+                        {opt.icon}
                       </div>
-                    );
-                  })}
-                </div>
-              </>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 13, fontWeight: 700, color: "white" }}>
+                            {opt.label}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              color: opt.color,
+                              fontFamily: "JetBrains Mono",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {opt.ext}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: "rgba(148, 163, 184, 0.7)" }}>
+                          {opt.desc}
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span style={{ color: "#10b981", fontSize: 14, fontWeight: 800 }}>✓</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
@@ -1684,131 +1790,32 @@ export default function ResumeEditor({
         </div>
       ) : (
         <div
-          className="grid-responsive-2col analysis-grid-layout"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflow: "hidden",
-            height: "calc(100vh - 170px)",
-            maxHeight: "calc(100vh - 170px)",
-            alignItems: "stretch",
-          }}
+          className="grid grid-cols-1 items-stretch gap-5 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:overflow-hidden"
         >
           {/* LEFT — AI Suggestions & Smart Refactor */}
           <div
-            className="custom-scrollbar analysis-col"
-            style={{
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              paddingRight: 8,
-              height: "calc(100vh - 170px)",
-              maxHeight: "calc(100vh - 170px)",
-            }}
+            className="custom-scrollbar flex flex-col gap-4 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-2"
           >
-            {/* Sticky Header with Title */}
-            <div
-              style={{
-                position: "sticky",
-                top: 0,
-                zIndex: 10,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                padding: "10px 14px",
-                background: "rgba(10, 10, 30, 0.95)",
-                backdropFilter: "blur(16px)",
-                borderRadius: 14,
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                boxShadow: "0 8px 32px rgba(0,0,0,0.45)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "7px 14px",
-                    borderRadius: 8,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    border: "1px solid rgba(124, 58, 237, 0.55)",
-                    background:
-                      "linear-gradient(135deg, rgba(124, 58, 237, 0.35), rgba(6, 182, 212, 0.2))",
-                    color: "#fff",
-                  }}
-                >
-                  <span>✨ AI Suggestions</span>
-                  {pendingSuggestionsCount > 0 ? (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        padding: "1px 7px",
-                        borderRadius: 10,
-                        background: "linear-gradient(135deg, #10b981, #059669)",
-                        color: "#fff",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {pendingSuggestionsCount} pending
-                    </span>
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        padding: "1px 7px",
-                        borderRadius: 10,
-                        background: "rgba(255, 255, 255, 0.08)",
-                        color: "rgba(226, 232, 240, 0.65)",
-                      }}
-                    >
-                      {suggestions.length}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+
 
             {/* Limit Reached Banner */}
             {isOptLimitReached && (
               <div
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: 12,
-                  background: "rgba(239, 68, 68, 0.14)",
-                  border: "1px solid rgba(239, 68, 68, 0.4)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
+                className="flex flex-col items-start justify-between gap-2.5 rounded-xl border border-red-500/40 bg-red-500/15 px-3.5 py-3 sm:flex-row sm:items-center"
               >
                 <span style={{ fontSize: 12, color: "#fecaca", fontWeight: 600 }}>
                   {subInfo?.isExpired
                     ? "⚠️ Your subscription has expired. Upgrade to apply optimizations."
                     : isOptDisabled
-                    ? `⚠️ Resume Editor AI optimizations are locked on the ${currentPlanName} plan.`
-                    : `⚠️ Your ${currentPlanName} Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached.`}
+                      ? `⚠️ Resume Editor AI optimizations are locked on the ${currentPlanName} plan.`
+                      : `⚠️ Your ${currentPlanName} Resume Editor optimization limit (${optUsage?.limit ?? 0}) has been reached.`}
                 </span>
                 <button
                   type="button"
                   onClick={() =>
                     openUpgradeModal("Your Resume Editor limit has been reached. Upgrade your plan to continue.")
                   }
-                  style={{
-                    padding: "5px 12px",
-                    borderRadius: 8,
-                    background: "linear-gradient(135deg, #7c3aed, #ec4899)",
-                    border: "none",
-                    color: "white",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
+                  className="min-h-[40px] w-full shrink-0 whitespace-nowrap rounded-lg bg-linear-to-br from-violet-600 to-pink-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer sm:min-h-0 sm:w-auto sm:text-[11px]"
                 >
                   Upgrade Plan →
                 </button>
@@ -1822,8 +1829,8 @@ export default function ResumeEditor({
                   className="glass"
                   style={{ padding: "30px 20px", textAlign: "center", color: "rgba(148,163,184,0.8)" }}
                 >
-                  <Loader2 className="mx-auto mb-3 size-6 animate-spin text-violet-400" />
-                  <p style={{ fontSize: 14 }}>
+                  <SquareSpin size="md" className="mx-auto mb-3" />
+                  <p style={{ fontSize: 14, marginTop: 10 }}>
                     Analyzing your existing resume for real ATS improvements...
                   </p>
                 </div>
@@ -1901,22 +1908,30 @@ export default function ResumeEditor({
                                 ? "✓ Applied to Resume"
                                 : "✗ Rejected"}
                             </span>
-                            <button
-                              type="button"
-                              className="btn-ghost"
-                              style={{
-                                padding: "3px 8px",
-                                fontSize: 11,
-                                borderColor: "rgba(239, 68, 68, 0.4)",
-                                color: "#fca5a5",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                              }}
-                              onClick={() => updateStatus(s.id, "pending")}
-                              title="Undo and revert this suggestion"
-                            >
-                              ↩ Undo
-                            </button>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <button
+                                    type="button"
+                                    className="btn-ghost"
+                                    style={{
+                                      padding: "3px 8px",
+                                      fontSize: 11,
+                                      borderColor: "rgba(239, 68, 68, 0.4)",
+                                      color: "#fca5a5",
+                                      fontWeight: 600,
+                                      cursor: "pointer",
+                                    }}
+                                    onClick={() => updateStatus(s.id, "pending")}
+                                  >
+                                    ↩ Undo
+                                  </button>
+                                }
+                              />
+                              <TooltipContent side="top" sideOffset={6}>
+                                Undo and revert this suggestion
+                              </TooltipContent>
+                            </Tooltip>
                           </div>
                         )}
                       </div>
@@ -2037,8 +2052,8 @@ export default function ResumeEditor({
                                 {applyingId === s.id
                                   ? "Applying..."
                                   : isOptLimitReached
-                                  ? "🔒 Limit Reached"
-                                  : "✓ Apply"}
+                                    ? "🔒 Limit Reached"
+                                    : "✓ Apply"}
                               </button>
                               <button
                                 type="button"
@@ -2104,69 +2119,24 @@ export default function ResumeEditor({
 
           {/* RIGHT — Real Resume Preview with Interactive Editor Icons */}
           <div
-            className="glass resume-preview-card analysis-col"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              height: "calc(100vh - 170px)",
-              maxHeight: "calc(100vh - 170px)",
-            }}
+            className="glass flex max-h-[85vh] flex-col overflow-hidden lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)]"
           >
             <div
-              style={{
-                padding: "16px 20px 12px",
-                borderBottom: "1px solid rgba(255,255,255,0.07)",
-                flexShrink: 0,
-                position: "relative",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
+              className="flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3 sm:flex-row sm:px-5"
             >
-              <div style={{ textAlign: "center" }}>
-                <div
-                  style={{
-                    fontSize: 20,
-                    fontWeight: 800,
-                    color: "white",
-                    letterSpacing: "-0.01em",
-                  }}
-                >
+              <div className="min-w-0 text-center sm:text-left">
+                <div className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
                   Resume Preview
                 </div>
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontFamily: "JetBrains Mono",
-                    color: "rgba(148,163,184,0.5)",
-                    marginTop: 2,
-                  }}
-                >
+                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400/60">
                   {resumeFileName}
                 </div>
               </div>
-              <span
-                className="tag tag-purple"
-                style={{
-                  position: "absolute",
-                  right: 20,
-                  fontSize: 10,
-                  cursor: "default",
-                }}
-              >
-                ✎ Click text to edit
-              </span>
+
             </div>
 
             <div
-              className="resume-preview-body custom-scrollbar"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflowY: "auto",
-                padding: "16px 18px",
-              }}
+              className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:px-5"
             >
               {parsedResumeRecord && (
                 <ParsedResumePreviewContent

@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
 import {
   fetchAdminUsersApi,
   suspendUserApi,
-  changeUserPlanApi,
   issueUserRefundApi,
   resetUserPasswordApi,
 } from "@/services/adminUserService";
@@ -19,6 +19,8 @@ import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
 import EmptyState from "./EmptyState";
 import KpiDrilldownModal, { KpiModalType } from "./KpiDrilldownModal";
+import { SquareSpin } from "@/components/ui/loader";
+import { DatePicker } from "@/components/common";
 
 export interface AdminPanelProps {
   onLogout?: () => void;
@@ -26,6 +28,17 @@ export interface AdminPanelProps {
 }
 
 type TimeframeOption = "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom";
+
+function shiftDateString(dateStr: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  d.setDate(d.getDate() + days);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard" }: AdminPanelProps) {
   const [activeAdminScreen, setActiveAdminScreen] = useState<AdminScreen>(initialScreen);
@@ -58,15 +71,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
+  const [selectedDonutTier, setSelectedDonutTier] = useState<"basic" | "plus" | "pro" | "elite" | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [notification, setNotification] = useState<string | null>(null);
-
-  const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification((curr) => (curr === msg ? null : curr));
-    }, 3500);
-  };
 
   const addAuditLog = (action: string, targetId: string, type: string = "User Action") => {
     logAdminActivity({
@@ -112,6 +118,13 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   // Refresh stats whenever filter changes
   useEffect(() => {
+    if (
+      dashboardDateFilter === "Custom" &&
+      (!customStartDate || !customEndDate || customStartDate >= customEndDate)
+    ) {
+      return;
+    }
+
     async function refreshStats() {
       try {
         const statsData = await fetchDashboardStatsApi({
@@ -173,10 +186,47 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   // Plan Distribution Breakdown (Real Data)
   const planDistribution = useMemo(() => {
-    if (dashboardStats?.planDistribution) {
-      return dashboardStats.planDistribution;
-    }
     const withPlan = dashboardFilteredUsers.filter((u) => u.plan && u.plan !== "None");
+    const sumTierSpent = (list: AdminUser[]) =>
+      list.reduce((acc, u) => {
+        const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
+        return acc + num;
+      }, 0);
+
+    if (dashboardStats?.planDistribution) {
+      const apiDist = dashboardStats.planDistribution;
+      const computeTier = (
+        tierKey: "basic" | "plus" | "pro" | "elite",
+        tierData: { count: number; pct: number; revenue?: number; revenueFormatted?: string }
+      ) => {
+        if (tierData.revenueFormatted) {
+          return {
+            count: tierData.count,
+            pct: tierData.pct,
+            revenue: tierData.revenue ?? 0,
+            revenueFormatted: tierData.revenueFormatted,
+          };
+        }
+        const matched = withPlan.filter((u) => u.plan?.toLowerCase() === tierKey);
+        const rev = sumTierSpent(matched);
+        return {
+          count: tierData.count,
+          pct: tierData.pct,
+          revenue: rev,
+          revenueFormatted: `₹${rev.toLocaleString("en-IN")}`,
+        };
+      };
+
+      return {
+        totalWithPlan: apiDist.totalWithPlan,
+        basic: computeTier("basic", apiDist.basic),
+        plus: computeTier("plus", apiDist.plus),
+        pro: computeTier("pro", apiDist.pro),
+        elite: computeTier("elite", apiDist.elite),
+        revenueFormatted: apiDist.revenueFormatted,
+      };
+    }
+
     const totalWithPlan = withPlan.length;
 
     const basicUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "basic");
@@ -194,18 +244,18 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     const proPct = totalWithPlan > 0 ? Math.round((proCount / totalWithPlan) * 100) : 0;
     const elitePct = totalWithPlan > 0 ? Math.round((eliteCount / totalWithPlan) * 100) : 0;
 
-    // Plan revenue sum
-    const planRevenueSum = withPlan.reduce((acc, u) => {
-      const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
-      return acc + num;
-    }, 0);
+    const basicRev = sumTierSpent(basicUsers);
+    const plusRev = sumTierSpent(plusUsers);
+    const proRev = sumTierSpent(proUsers);
+    const eliteRev = sumTierSpent(eliteUsers);
+    const planRevenueSum = sumTierSpent(withPlan);
 
     return {
       totalWithPlan,
-      basic: { count: basicCount, pct: basicPct },
-      plus: { count: plusCount, pct: plusPct },
-      pro: { count: proCount, pct: proPct },
-      elite: { count: eliteCount, pct: elitePct },
+      basic: { count: basicCount, pct: basicPct, revenue: basicRev, revenueFormatted: `₹${basicRev.toLocaleString("en-IN")}` },
+      plus: { count: plusCount, pct: plusPct, revenue: plusRev, revenueFormatted: `₹${plusRev.toLocaleString("en-IN")}` },
+      pro: { count: proCount, pct: proPct, revenue: proRev, revenueFormatted: `₹${proRev.toLocaleString("en-IN")}` },
+      elite: { count: eliteCount, pct: elitePct, revenue: eliteRev, revenueFormatted: `₹${eliteRev.toLocaleString("en-IN")}` },
       revenueFormatted: `₹${planRevenueSum.toLocaleString("en-IN")}`,
     };
   }, [dashboardStats, dashboardFilteredUsers]);
@@ -262,14 +312,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   }, [activeKpiModal, dashboardFilteredUsers]);
 
   const promptSuspendUser = async (user: AdminUser) => {
+    const toastId = toast.loading(`Updating status for ${user.name}...`);
     try {
-      showNotification(`Updating status for ${user.name}...`);
       const updated = await suspendUserApi(user.id);
       setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
-      showNotification(`Account status for ${user.name} is now ${updated.status}`);
+      toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
         user.id,
@@ -284,7 +334,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
-      showNotification(`Account status updated to ${newStatus}`);
+      toast.warning(`Account status updated to ${newStatus}`, { id: toastId });
     }
   };
 
@@ -303,97 +353,85 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   };
 
   // SVG Donut calculation
-  const donutRadius = 58;
-  const donutCircumference = 2 * Math.PI * donutRadius; // ~364.42
+  const donutSize = 156;
+  const donutCenter = donutSize / 2;
+  const donutRadius = 56;
+  const donutCircumference = 2 * Math.PI * donutRadius; // ~351.86
   const segments = [
-    { label: "Basic", pct: planDistribution.basic.pct, color: "#00c2ff" },
-    { label: "Plus", pct: planDistribution.plus.pct, color: "#00e5ff" },
-    { label: "Pro", pct: planDistribution.pro.pct, color: "#ec4899" },
-    { label: "Elite", pct: planDistribution.elite.pct, color: "#a855f7" },
+    {
+      key: "basic" as const,
+      label: "Basic",
+      pct: planDistribution.basic.pct,
+      count: planDistribution.basic.count,
+      revenueFormatted: planDistribution.basic.revenueFormatted,
+      color: "#00c2ff",
+    },
+    {
+      key: "plus" as const,
+      label: "Plus",
+      pct: planDistribution.plus.pct,
+      count: planDistribution.plus.count,
+      revenueFormatted: planDistribution.plus.revenueFormatted,
+      color: "#00e5ff",
+    },
+    {
+      key: "pro" as const,
+      label: "Pro",
+      pct: planDistribution.pro.pct,
+      count: planDistribution.pro.count,
+      revenueFormatted: planDistribution.pro.revenueFormatted,
+      color: "#ec4899",
+    },
+    {
+      key: "elite" as const,
+      label: "Elite",
+      pct: planDistribution.elite.pct,
+      count: planDistribution.elite.count,
+      revenueFormatted: planDistribution.elite.revenueFormatted,
+      color: "#a855f7",
+    },
   ];
+
+  const activeDonutSegment = selectedDonutTier
+    ? segments.find((s) => s.key === selectedDonutTier) || null
+    : null;
+  const donutCenterAmount = activeDonutSegment
+    ? activeDonutSegment.revenueFormatted
+    : planDistribution.revenueFormatted;
+  const donutCenterLabel = activeDonutSegment
+    ? `${activeDonutSegment.label.toUpperCase()} REVENUE`
+    : "PLAN REVENUE";
 
   let currentDonutOffset = 0;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px", minHeight: "100%", background: "#090919", color: "#f8fafc" }}>
-      {/* Toast Notification */}
-      {notification && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.95)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 9999,
-            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>✅</span>
-          <span>{notification}</span>
-        </div>
-      )}
-
+    <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-5 bg-[#090919] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Selected Candidate User Detail View Modal */}
       {selectedUserDetail && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(10, 10, 26, 0.9)",
-            backdropFilter: "blur(8px)",
-            zIndex: 10000,
-            overflowY: "auto",
-            padding: 24,
-          }}
+          className="fixed inset-0 z-[10000] overflow-y-auto bg-[rgba(10,10,26,0.9)] p-4 backdrop-blur-md sm:p-6"
         >
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
               user={selectedUserDetail}
-              plans={plans}
               onBack={() => setSelectedUserDetail(null)}
               onSuspend={promptSuspendUser}
-              onChangePlan={async (usr, newPlan) => {
-                try {
-                  const updated = await changeUserPlanApi(usr.id, newPlan);
-                  setUsers((prev) => prev.map((u) => (u.id === usr.id ? updated : u)));
-                  setSelectedUserDetail({
-                    ...selectedUserDetail,
-                    ...updated,
-                    plan: newPlan,
-                  });
-                  showNotification(`Plan updated to ${newPlan}`);
-                  addAuditLog(`Changed plan of ${usr.name} to ${newPlan}`, usr.id, "User Action");
-                } catch (err: any) {
-                  const updated = { ...usr, plan: newPlan };
-                  setUsers((prev) => prev.map((u) => (u.id === usr.id ? updated : u)));
-                  setSelectedUserDetail(updated);
-                  showNotification(`Plan updated to ${newPlan}`);
-                }
-              }}
               onIssueRefund={async (usr, amt) => {
                 try {
                   await issueUserRefundApi(usr.id, amt);
-                  showNotification(`Refund of ${amt} issued to ${usr.name}`);
+                  toast.success(`Refund of ${amt} issued to ${usr.name}`);
                   addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, "User Action");
                 } catch (err: any) {
-                  showNotification(`Refund of ${amt} recorded for ${usr.name}`);
+                  toast.error(err?.message || `Failed to issue refund to ${usr.name}`);
                 }
               }}
               onResetPassword={async (usr) => {
                 try {
                   await resetUserPasswordApi(usr.id);
-                  showNotification(`Password reset link emailed to ${usr.email}`);
+                  toast.success(`Password reset link emailed to ${usr.email}`);
                   addAuditLog(`Reset password for ${usr.name}`, usr.id, "User Action");
                 } catch (err: any) {
-                  showNotification(`Password reset link generated for ${usr.email}`);
+                  toast.error(err?.message || `Failed to send reset link to ${usr.email}`);
                 }
               }}
             />
@@ -423,16 +461,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       )}
 
       {/* TOP HEADER & TIMEFRAME SELECTOR BAR */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 16,
-        }}
-      >
-        <div>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0">
           <h1
             style={{
               margin: 0,
@@ -445,128 +475,120 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             JobPrepAI Admin Module
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Real-time subscription &amp; candidate activity metrics
+            Real-time subscription &amp; candidate activity data
           </p>
         </div>
 
-        {/* TIMEFRAME Filter Capsule */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            background: "rgba(255, 255, 255, 0.04)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
-            borderRadius: 10,
-            padding: "4px 6px",
-            gap: 4,
-          }}
-        >
+        {/* TIMEFRAME Filter Capsule (Right-aligned, single row on sm+) */}
+        <div className="flex flex-col items-end gap-2 xl:shrink-0">
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "0 8px 0 4px",
-              fontFamily: "JetBrains Mono, monospace",
-              fontSize: 11,
-              fontWeight: 700,
-              color: "#94a3b8",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
-            }}
+            className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap"
           >
-            <span>📅</span>
-            <span>TIMEFRAME:</span>
+            <div
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]"
+            >
+              <span>📅</span>
+              <span>TIMEFRAME:</span>
+            </div>
+
+            {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
+              const isActive = dashboardDateFilter === filter;
+              return (
+                <button
+                  key={filter}
+                  onClick={() => {
+                    setDashboardDateFilter(filter);
+                    setDashboardTablePage(1);
+                    setCardTableFilter("all");
+                  }}
+                  className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
+                  style={{
+                    fontWeight: isActive ? 700 : 500,
+                    border: "none",
+                    background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
+                    color: isActive ? "#ffffff" : "#cbd5e1",
+                    boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  {filter}
+                </button>
+              );
+            })}
           </div>
 
-          {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
-            const isActive = dashboardDateFilter === filter;
-            return (
-              <button
-                key={filter}
-                onClick={() => {
-                  setDashboardDateFilter(filter);
+          {/* Optional Custom Date Inputs when Custom is selected */}
+          {dashboardDateFilter === "Custom" && (
+            <div
+              className="ml-auto flex w-full flex-wrap items-center justify-end gap-3 self-end rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 sm:w-fit"
+            >
+              <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
+              <DatePicker
+                value={customStartDate}
+                maxDate={customEndDate ? shiftDateString(customEndDate, -1) : undefined}
+                onChange={(val) => {
+                  if (val && customEndDate && val >= customEndDate) {
+                    toast.error("Start date must be earlier than end date.");
+                    return;
+                  }
+                  setCustomStartDate(val);
                   setDashboardTablePage(1);
-                  setCardTableFilter("all");
                 }}
+                aria-label="Custom start date"
                 style={{
-                  padding: "5px 12px",
+                  padding: "4px 10px",
                   fontSize: 12,
-                  fontWeight: isActive ? 700 : 500,
-                  borderRadius: 8,
-                  border: "none",
-                  background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
-                  color: isActive ? "#ffffff" : "#cbd5e1",
-                  boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
                 }}
-              >
-                {filter}
-              </button>
-            );
-          })}
+              />
+              <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
+              <DatePicker
+                value={customEndDate}
+                minDate={customStartDate ? shiftDateString(customStartDate, 1) : undefined}
+                onChange={(val) => {
+                  if (val && customStartDate && val <= customStartDate) {
+                    toast.error("End date must be later than start date.");
+                    return;
+                  }
+                  setCustomEndDate(val);
+                  setDashboardTablePage(1);
+                }}
+                align="end"
+                aria-label="Custom end date"
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 12,
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Optional Custom Date Inputs when Custom is selected */}
-      {dashboardDateFilter === "Custom" && (
+      {isLoading ? (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 12,
-            padding: "6px 12px",
-            background: "rgba(255,255,255,0.03)",
-            borderRadius: 8,
+            background: "rgba(16, 16, 38, 0.6)",
+            border: "1px solid rgba(255, 255, 255, 0.07)",
+            borderRadius: 14,
+            padding: 32,
           }}
         >
-          <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
-          <input
-            type="date"
-            value={customStartDate}
-            onChange={(e) => {
-              setCustomStartDate(e.target.value);
-              setDashboardTablePage(1);
-            }}
-            style={{
-              padding: "4px 10px",
-              fontSize: 12,
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 6,
-              color: "white",
-            }}
-          />
-          <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
-          <input
-            type="date"
-            value={customEndDate}
-            onChange={(e) => {
-              setCustomEndDate(e.target.value);
-              setDashboardTablePage(1);
-            }}
-            style={{
-              padding: "4px 10px",
-              fontSize: 12,
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 6,
-              color: "white",
-            }}
-          />
+          <SquareSpin size="lg" text="Loading admin dashboard data..." minHeight={260} />
         </div>
-      )}
-
-      {/* FOUR KPI STAT CARDS */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: 16,
-        }}
-      >
+      ) : (
+        <>
+          {/* FOUR KPI STAT CARDS */}
+          <div
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4"
+          >
         {/* Card 1: TOTAL USERS */}
         <div
           role="button"
@@ -631,9 +653,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(0, 229, 163, 0.1)",
-                border: "1px solid rgba(0, 229, 163, 0.35)",
-                color: "#00e5a3",
-                padding: "3px 10px",
+                // border: "1px solid rgba(0, 229, 163, 0.35)",
+                // color: "#00e5a3",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -641,8 +663,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>👤</span>
-              <span>VIEW LIST</span>
+              {/* <span>👤</span>
+              <span>VIEW LIST</span> */}
             </button>
           </div>
           <div
@@ -725,9 +747,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(0, 194, 255, 0.1)",
-                border: "1px solid rgba(0, 194, 255, 0.35)",
-                color: "#00c2ff",
-                padding: "3px 10px",
+                // border: "1px solid rgba(0, 194, 255, 0.35)",
+                // color: "#00c2ff",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -735,8 +757,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>⚡</span>
-              <span>VIEW ACTIVE</span>
+              {/* <span>⚡</span>
+              <span>VIEW ACTIVE</span> */}
             </button>
           </div>
           <div
@@ -819,9 +841,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(255, 42, 122, 0.1)",
-                border: "1px solid rgba(255, 42, 122, 0.35)",
-                color: "#fbbf24",
-                padding: "3px 10px",
+                // border: "1px solid rgba(255, 42, 122, 0.35)",
+                // color: "#fbbf24",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -829,8 +851,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>⚠️</span>
-              <span>VIEW LIST</span>
+              {/* <span>⚠️</span>
+              <span>VIEW LIST</span> */}
             </button>
           </div>
           <div
@@ -913,9 +935,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 alignItems: "center",
                 gap: 5,
                 background: "rgba(255, 138, 0, 0.1)",
-                border: "1px solid rgba(255, 138, 0, 0.35)",
-                color: "#ff8a00",
-                padding: "3px 10px",
+                // border: "1px solid rgba(255, 138, 0, 0.35)",
+                // color: "#ff8a00",
+                // padding: "3px 10px",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -923,8 +945,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              <span>👁</span>
-              <span>VIEW LOGS</span>
+              {/* <span>👁</span>
+              <span>VIEW LOGS</span> */}
             </button>
           </div>
           <div
@@ -946,28 +968,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
       {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1.25fr 1fr",
-          gap: 16,
-          marginTop: 4,
-        }}
+        className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1.05fr]"
       >
         {/* Left Chart: Revenue Growth (₹) */}
         <div
-          style={{
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "20px 24px",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-          }}
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
         >
           {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span>📈</span>
@@ -994,14 +1002,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
           {/* Bar Chart Area */}
           <div
-            style={{
-              height: 220,
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "space-between",
-              padding: "0 14px",
-              gap: 12,
-            }}
+            className="flex h-[180px] items-end justify-between gap-1.5 overflow-x-auto px-1 sm:gap-3 sm:px-3.5"
           >
             {revenueChartData.map((bar, idx) => (
               <div
@@ -1021,7 +1022,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                     fontSize: 11,
                     fontWeight: 600,
                     color: "#cbd5e1",
-                    marginBottom: 8,
+                    marginBottom: 5,
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -1049,7 +1050,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                     fontSize: 12,
                     fontWeight: bar.isHighlight ? 700 : 500,
                     color: bar.isHighlight ? "#ffffff" : "#94a3b8",
-                    marginTop: 10,
+                    marginTop: 6,
                   }}
                 >
                   {bar.label}
@@ -1061,19 +1062,10 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
         {/* Right Chart: Subscription Plan Distribution */}
         <div
-          style={{
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "20px 24px",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-          }}
+          className="flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
         >
           {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span>📊</span>
@@ -1081,7 +1073,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                   Subscription Plan Distribution
                 </span>
               </div>
-              <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
+              <p style={{ margin: "3px 0 0", fontSize: 12, color: "#94a3b8" }}>
                 Breakdown by Basic, Plus, Pro &amp; Elite
               </p>
             </div>
@@ -1092,8 +1084,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 color: "#f472b6",
                 fontSize: 11,
                 fontWeight: 700,
-                padding: "3px 10px",
+                padding: "3px 11px",
                 borderRadius: 9999,
+                whiteSpace: "nowrap",
               }}
             >
               {planDistribution.totalWithPlan} USERS
@@ -1101,26 +1094,52 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           </div>
 
           {/* SVG Donut Chart */}
-          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: 180, position: "relative" }}>
-            <svg width="170" height="170" viewBox="0 0 170 170">
-              {segments.map((seg, i) => {
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              minHeight: 156,
+              padding: "0",
+              position: "relative",
+            }}
+          >
+            <svg width={donutSize} height={donutSize} viewBox={`0 0 ${donutSize} ${donutSize}`}>
+              <circle
+                cx={donutCenter}
+                cy={donutCenter}
+                r={donutRadius}
+                fill="transparent"
+                stroke="rgba(255, 255, 255, 0.07)"
+                strokeWidth="18"
+              />
+              {segments.map((seg) => {
                 const dash = (seg.pct / 100) * donutCircumference;
                 const offset = -currentDonutOffset;
                 currentDonutOffset += dash;
+                const isSelected = selectedDonutTier === seg.key;
+                const isDimmed = selectedDonutTier !== null && !isSelected;
 
                 return (
                   <circle
-                    key={i}
-                    cx="85"
-                    cy="85"
+                    key={seg.key}
+                    cx={donutCenter}
+                    cy={donutCenter}
                     r={donutRadius}
                     fill="transparent"
                     stroke={seg.color}
-                    strokeWidth="24"
-                    strokeDasharray={`${dash} ${donutCircumference - dash}`}
+                    strokeWidth={isSelected ? "21" : "18"}
+                    strokeDasharray={`${dash} ${Math.max(0, donutCircumference - dash)}`}
                     strokeDashoffset={offset}
-                    transform="rotate(-90 85 85)"
-                    style={{ transition: "all 0.5s ease" }}
+                    transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
+                    onClick={() =>
+                      setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
+                    }
+                    style={{
+                      cursor: seg.pct > 0 ? "pointer" : "default",
+                      opacity: isDimmed ? 0.35 : 1,
+                      transition: "all 0.25s ease",
+                    }}
                   />
                 );
               })}
@@ -1130,84 +1149,120 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             <div
               style={{
                 position: "absolute",
+                maxWidth: 90,
+                padding: "2px 4px",
                 textAlign: "center",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
+                justifyContent: "center",
                 pointerEvents: "none",
               }}
             >
-              <span style={{ fontSize: 24, fontWeight: 800, color: "#ffffff", letterSpacing: "-0.01em" }}>
-                {planDistribution.revenueFormatted}
+              <span
+                style={{
+                  fontSize: donutCenterAmount.length > 8 ? 15 : 17,
+                  fontWeight: 800,
+                  color: "#ffffff",
+                  letterSpacing: "-0.01em",
+                  lineHeight: 1.15,
+                  wordBreak: "break-word",
+                }}
+              >
+                {donutCenterAmount}
               </span>
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 9,
                   fontWeight: 700,
-                  color: "#94a3b8",
-                  letterSpacing: "0.08em",
+                  color: activeDonutSegment ? activeDonutSegment.color : "#94a3b8",
+                  letterSpacing: "0.06em",
                   marginTop: 3,
+                  lineHeight: 1.2,
                 }}
               >
-                PLAN REVENUE
+                {donutCenterLabel}
               </span>
+              {activeDonutSegment && (
+                <span style={{ fontSize: 9, color: "#cbd5e1", marginTop: 2 }}>
+                  {activeDonutSegment.pct}% ({activeDonutSegment.count})
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Donut Legend (2x2 Grid) */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "8px 24px",
-              marginTop: 10,
-              fontSize: 12,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00c2ff" }} />
-              <span style={{ color: "#94a3b8" }}>Basic:</span>
-              <span style={{ color: "#cbd5e1", fontWeight: 600 }}>
-                {planDistribution.basic.pct}% ({planDistribution.basic.count})
-              </span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00e5ff" }} />
-              <span style={{ color: "#94a3b8" }}>Plus:</span>
-              <span style={{ color: "#cbd5e1", fontWeight: 600 }}>
-                {planDistribution.plus.pct}% ({planDistribution.plus.count})
-              </span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ec4899" }} />
-              <span style={{ color: "#94a3b8" }}>Pro:</span>
-              <span style={{ color: "#cbd5e1", fontWeight: 600 }}>
-                {planDistribution.pro.pct}% ({planDistribution.pro.count})
-              </span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#a855f7" }} />
-              <span style={{ color: "#94a3b8" }}>Elite:</span>
-              <span style={{ color: "#cbd5e1", fontWeight: 600 }}>
-                {planDistribution.elite.pct}% ({planDistribution.elite.count})
-              </span>
-            </div>
+          {/* Donut Amount Selection Grid (2x2 Grid with clear spacing & click targets) */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {segments.map((seg) => {
+              const isSelected = selectedDonutTier === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  onClick={() =>
+                    setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    minHeight: 38,
+                    padding: "6px 10px",
+                    borderRadius: 8,
+                    background: isSelected
+                      ? "rgba(255, 255, 255, 0.09)"
+                      : "rgba(255, 255, 255, 0.03)",
+                    border: isSelected
+                      ? `1px solid ${seg.color}`
+                      : "1px solid rgba(255, 255, 255, 0.08)",
+                    boxShadow: isSelected ? `0 0 14px ${seg.color}30` : "none",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "all 0.18s ease",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: "50%",
+                        background: seg.color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: "#e2e8f0", lineHeight: 1.2 }}>
+                        {seg.label}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>
+                        {seg.pct}% ({seg.count})
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: isSelected ? seg.color : "#ffffff",
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {seg.revenueFormatted}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
       {/* SUMMARY STRIP ROW */}
       <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "10px 14px",
-          marginTop: 6,
-          fontSize: 13,
-          color: "#94a3b8",
-          fontWeight: 600,
-        }}
+        className="mt-1.5 flex flex-col gap-2 px-3.5 py-2.5 text-[13px] font-semibold text-slate-400 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
       >
         <div>
           Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{directoryCandidates.length}</span>
@@ -1239,7 +1294,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             </h2>
           </div>
           <p style={{ margin: "4px 0 0", fontSize: 12, color: "#ec4899" }}>
-            Live candidate breakdown filtered by {dashboardDateFilter}
+            {/* Live candidate breakdown filtered by {dashboardDateFilter} */}
             {cardTableFilter !== "all" && (
               <span style={{ marginLeft: 8, color: "#94a3b8" }}>
                 (showing {cardTableFilter === "active" ? "active plan members" : "non-plan members"}) &bull;{" "}
@@ -1395,14 +1450,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
         {/* Table Pagination Footer */}
         <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: 18,
-            paddingTop: 12,
-            borderTop: "1px solid rgba(255,255,255,0.06)",
-          }}
+          className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
         >
           <span style={{ fontSize: 12, color: "#64748b" }}>
             Showing Page {directoryCandidates.length === 0 ? 0 : dashboardTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
@@ -1445,35 +1493,28 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Screen fallback if rendered standalone for other screens */}
       {activeAdminScreen === "admin-users" && (
         <UserDirectory
           users={users}
           onSuspendUser={promptSuspendUser}
-          onChangePlan={async (usr, newPlan) => {
-            try {
-              const updated = await changeUserPlanApi(usr.id, newPlan);
-              setUsers((prev) => prev.map((u) => (u.id === usr.id ? updated : u)));
-              showNotification(`Plan updated to ${newPlan}`);
-            } catch (err: any) {
-              showNotification(err?.message || "Failed to update plan");
-            }
-          }}
           onIssueRefund={async (usr, amt) => {
             try {
               await issueUserRefundApi(usr.id, amt);
-              showNotification(`Refund of ${amt} issued to ${usr.name}`);
+              toast.success(`Refund of ${amt} issued to ${usr.name}`);
             } catch (err: any) {
-              showNotification(err?.message || "Failed to issue refund");
+              toast.error(err?.message || "Failed to issue refund");
             }
           }}
           onResetPassword={async (usr) => {
             try {
               await resetUserPasswordApi(usr.id);
-              showNotification(`Password reset link emailed to ${usr.email}`);
+              toast.success(`Password reset link emailed to ${usr.email}`);
             } catch (err: any) {
-              showNotification(err?.message || "Failed to send reset link");
+              toast.error(err?.message || "Failed to send reset link");
             }
           }}
         />

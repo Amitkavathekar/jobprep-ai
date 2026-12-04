@@ -19,8 +19,20 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useRef, useState, useMemo } from "react"
+import { toast } from "sonner"
 import api from "@/lib/axios"
+import {
+  buildDocxBlob,
+  buildPdfBlob,
+  triggerBlobDownload,
+  type ExportSection,
+} from "@/utils/resumeExport"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import {
   SearchInput,
   LoadingSpinner,
@@ -119,14 +131,6 @@ export function ResumeTable() {
   } | null>(null)
   const [resumeToDelete, setResumeToDelete] = useState<ResumeData | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
-  const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null)
-
-  const showToast = (text: string, type: "success" | "error" = "success") => {
-    setNotification({ type, text })
-    setTimeout(() => {
-      setNotification((curr) => (curr?.text === text ? null : curr))
-    }, 4000)
-  }
 
   const fetchResumes = async () => {
     try {
@@ -201,14 +205,14 @@ export function ResumeTable() {
               return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
             })
         )
-        showToast(
+        toast.success(
           res.data.data.is_pinned
             ? `Pinned "${resume.resume_title}"`
             : `Unpinned "${resume.resume_title}"`
         )
       }
     } catch {
-      showToast("Failed to update pin status", "error")
+      toast.error("Failed to update pin status")
     }
   }
 
@@ -220,10 +224,10 @@ export function ResumeTable() {
       if (res.data?.success && res.data.data) {
         setResumes((current) => [res.data.data, ...current])
         notifyResumesUpdated()
-        showToast(`Created copy of "${resume.resume_title}"`)
+        toast.success(`Created copy of "${resume.resume_title}"`)
       }
     } catch {
-      showToast("Failed to duplicate resume", "error")
+      toast.error("Failed to duplicate resume")
     } finally {
       setActionLoading(false)
     }
@@ -238,13 +242,13 @@ export function ResumeTable() {
       if (res.data?.success) {
         setResumes((current) => current.filter((r) => r._id !== resumeToDelete._id))
         notifyResumesUpdated()
-        showToast(`Deleted "${resumeToDelete.resume_title}"`)
+        toast.success(`Deleted "${resumeToDelete.resume_title}"`)
         setResumeToDelete(null)
       } else {
-        showToast(res.data?.message || "Failed to delete resume", "error")
+        toast.error(res.data?.message || "Failed to delete resume")
       }
     } catch {
-      showToast("Failed to delete resume", "error")
+      toast.error("Failed to delete resume")
     } finally {
       setActionLoading(false)
     }
@@ -331,73 +335,94 @@ export function ResumeTable() {
       }
 
       const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `${safeTitle}.txt`
-      anchor.click()
-      URL.revokeObjectURL(url)
+      triggerBlobDownload(blob, `${safeTitle}.txt`)
+      toast.success(`Exported "${resume.resume_title}" as TXT`)
       return
     }
 
-    const esc = (str: string) =>
-      String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-
-    const sectionBlocks: string[] = []
+    const exportSections: ExportSection[] = [
+      {
+        title: candidateHeading,
+        isHeader: true,
+        content: [resume.job_title, resume.contact_info].filter(Boolean).join("\n"),
+      },
+    ]
     if (resume.resume_summary) {
-      sectionBlocks.push(
-        `<div class="sec"><div class="sec-title">Professional Summary</div><p class="sec-text">${esc(resume.resume_summary)}</p></div>`
-      )
+      exportSections.push({ title: "Professional Summary", content: resume.resume_summary })
     }
     if (resume.skills && resume.skills.length > 0) {
-      sectionBlocks.push(
-        `<div class="sec"><div class="sec-title">Key Skills</div><p class="sec-text">${esc(resume.skills.join(", "))}</p></div>`
-      )
+      exportSections.push({ title: "Key Skills", content: resume.skills.join(", ") })
     }
     if (resume.work_experience && resume.work_experience.length > 0) {
-      const items = resume.work_experience
-        .map(
-          (exp) =>
-            `<div class="item"><div class="item-head"><strong>${esc(exp.position)}</strong>${exp.company ? ` · ${esc(exp.company)}` : ""}<span class="muted">${esc(exp.duration || "")}</span></div>${exp.description ? `<p class="sec-text">${esc(exp.description)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Work Experience</div>${items}</div>`)
+      exportSections.push({
+        title: "Work Experience",
+        content: resume.work_experience
+          .map((exp) =>
+            [
+              `${exp.position}${exp.company ? ` · ${exp.company}` : ""}${exp.duration ? ` — ${exp.duration}` : ""}`,
+              exp.description,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.projects && resume.projects.length > 0) {
-      const items = resume.projects
-        .map(
-          (proj) =>
-            `<div class="item"><div class="item-head"><strong>${esc(proj.name)}</strong>${proj.technologies ? `<span class="muted"> (${esc(proj.technologies)})</span>` : ""}</div>${proj.description ? `<p class="sec-text">${esc(proj.description)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Projects</div>${items}</div>`)
+      exportSections.push({
+        title: "Projects",
+        content: resume.projects
+          .map((proj) =>
+            [
+              proj.name,
+              proj.technologies ? `Tech: ${proj.technologies}` : "",
+              proj.url ? `Link: ${proj.url}` : "",
+              proj.description,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.education && resume.education.length > 0) {
-      const items = resume.education
-        .map(
-          (edu) =>
-            `<div class="item"><div class="item-head"><strong>${esc(edu.degree)}</strong>${edu.institution ? ` · ${esc(edu.institution)}` : ""}<span class="muted">${esc([edu.year, edu.gpa ? `GPA: ${edu.gpa}` : ""].filter(Boolean).join(" · "))}</span></div>${edu.details ? `<p class="sec-text">${esc(edu.details)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Education</div>${items}</div>`)
+      exportSections.push({
+        title: "Education",
+        content: resume.education
+          .map((edu) =>
+            [
+              `${edu.degree}${edu.institution ? ` · ${edu.institution}` : ""}${
+                edu.year || edu.gpa
+                  ? ` — ${[edu.year, edu.gpa ? `GPA: ${edu.gpa}` : ""].filter(Boolean).join(" · ")}`
+                  : ""
+              }`,
+              edu.details,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.certifications && resume.certifications.length > 0) {
-      const items = resume.certifications
-        .map(
-          (cert) =>
-            `<div class="item"><div class="item-head"><strong>${esc(cert.name)}</strong>${cert.issuer ? ` · ${esc(cert.issuer)}` : ""}<span class="muted">${esc(cert.date || "")}</span></div>${cert.credential_url ? `<p class="sec-text">${esc(cert.credential_url)}</p>` : ""}</div>`
-        )
-        .join("")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Certifications</div>${items}</div>`)
+      exportSections.push({
+        title: "Certifications",
+        content: resume.certifications
+          .map((cert) =>
+            [[cert.name, cert.issuer, cert.date].filter(Boolean).join(" · "), cert.credential_url]
+              .filter(Boolean)
+              .join("\n")
+          )
+          .join("\n\n"),
+      })
     }
     if (resume.achievements && resume.achievements.length > 0) {
-      const items = resume.achievements
-        .map((ach) => `• ${esc(String(ach).replace(/^[•\-\*]\s*/, ""))}`)
-        .join("\n")
-      sectionBlocks.push(`<div class="sec"><div class="sec-title">Achievements &amp; Awards</div><p class="sec-text">${items}</p></div>`)
+      exportSections.push({
+        title: "Achievements & Awards",
+        content: resume.achievements
+          .map((ach) => `• ${String(ach).replace(/^[•\-\*]\s*/, "")}`)
+          .join("\n"),
+      })
     }
     if (
       (!resume.work_experience || resume.work_experience.length === 0) &&
@@ -405,54 +430,26 @@ export function ResumeTable() {
       resume.resume_sections.length > 0
     ) {
       resume.resume_sections.forEach((sec) => {
-        if (!sec.isHeader) {
-          sectionBlocks.push(
-            `<div class="sec"><div class="sec-title">${esc(sec.title)}</div><p class="sec-text">${esc(sec.content)}</p></div>`
-          )
+        if (!sec.isHeader && sec.content?.trim()) {
+          exportSections.push({ title: sec.title, content: sec.content })
         }
       })
     }
 
     if (format === "docx") {
-      const docHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${esc(safeTitle)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;color:#111827;padding:24px;}h1{margin:0 0 4px;font-size:20pt;color:#0f172a;}.role{color:#4f46e5;font-weight:bold;margin-bottom:6px;}.contact{color:#475569;font-size:9.5pt;border-bottom:1px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;}.sec-title{color:#4f46e5;font-size:10pt;font-weight:bold;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px;}.sec-text{white-space:pre-wrap;margin:4px 0 8px;}.item{margin-bottom:10px;}.muted{color:#64748b;margin-left:8px;font-size:9.5pt;}</style></head><body><h1>${esc(candidateHeading)}</h1>${resume.job_title ? `<div class="role">${esc(resume.job_title)}</div>` : ""}${resume.contact_info ? `<div class="contact">${esc(resume.contact_info)}</div>` : ""}${sectionBlocks.join("")}</body></html>`
-      const blob = new Blob([docHtml], { type: "application/msword;charset=utf-8" })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `${safeTitle}.docx`
-      anchor.click()
-      URL.revokeObjectURL(url)
+      const blob = buildDocxBlob(exportSections)
+      triggerBlobDownload(blob, `${safeTitle}.docx`)
+      toast.success(`Exported "${resume.resume_title}" as DOCX`)
       return
     }
 
-    const printWin = window.open("", "_blank")
-    if (printWin) {
-      printWin.document.write(
-        `<!DOCTYPE html><html><head><title>${esc(safeTitle)}</title><style>body{font-family:'Inter',-apple-system,sans-serif;padding:40px;color:#1e293b;max-width:800px;margin:0 auto;line-height:1.6;}h1{color:#0f172a;margin:0 0 4px;font-size:26px;font-weight:800;}.role{font-size:14px;font-weight:600;color:#6366f1;margin-bottom:6px;}.contact{font-size:12px;color:#64748b;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #e2e8f0;}.sec{margin-bottom:18px;}.sec-title{font-size:12px;font-weight:700;color:#6366f1;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px;}.sec-text{font-size:13px;color:#334155;white-space:pre-wrap;margin:4px 0 8px;}.item{margin-bottom:10px;}.item-head{display:flex;justify-content:space-between;gap:12px;font-size:13px;}.muted{color:#64748b;font-size:12px;font-weight:400;}</style></head><body><h1>${esc(candidateHeading)}</h1>${resume.job_title ? `<div class="role">${esc(resume.job_title)}</div>` : ""}${resume.contact_info ? `<div class="contact">${esc(resume.contact_info)}</div>` : ""}${sectionBlocks.join("")}<script>window.onload=function(){window.print();}</script></body></html>`
-      )
-      printWin.document.close()
-    }
+    const blob = buildPdfBlob(exportSections)
+    triggerBlobDownload(blob, `${safeTitle}.pdf`)
+    toast.success(`Exported "${resume.resume_title}" as PDF`)
   }
 
   return (
     <>
-      {notification && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-2xl backdrop-blur-md transition-all ${
-            notification.type === "success"
-              ? "border-emerald-500/40 bg-emerald-950/80 text-emerald-200 shadow-emerald-900/30"
-              : "border-red-500/40 bg-red-950/80 text-red-200 shadow-red-900/30"
-          }`}
-        >
-          {notification.type === "success" ? (
-            <Check className="size-4 text-emerald-400" />
-          ) : (
-            <X className="size-4 text-red-400" />
-          )}
-          <span>{notification.text}</span>
-        </div>
-      )}
-
       <section
         aria-labelledby="dashboard-resumes-heading"
         className="flex min-h-[395px] flex-col rounded-2xl border border-white/10 bg-linear-to-br from-violet-300/10 via-slate-900/60 to-cyan-300/5 p-5 sm:p-6"
@@ -465,14 +462,12 @@ export function ResumeTable() {
             >
               Resumes
             </h2>
-            <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2.5 py-0.5 text-xs font-semibold text-violet-300">
-              {resumes.length} saved
-            </span>
+         
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
             {/* Search input */}
-            <div className="w-44 sm:w-56">
+            <div className="w-full sm:w-50">
               <SearchInput
                 placeholder="Search resumes..."
                 value={searchQuery}
@@ -518,21 +513,29 @@ export function ResumeTable() {
                       key={resume._id}
                     >
                       <td className="px-3 py-3.5 text-[13px] font-medium text-white">
-                        <button
-                          className="flex max-w-full items-center gap-2 text-left text-violet-300 hover:text-violet-200 hover:underline"
-                          onClick={() => setActiveModal({ resume, initialEditing: false })}
-                          title={`Preview ${resume.resume_title}`}
-                          type="button"
-                        >
-                          <FileText
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-slate-300/80"
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                className="flex max-w-full items-center gap-2 text-left text-violet-300 hover:text-violet-200 hover:underline"
+                                onClick={() => setActiveModal({ resume, initialEditing: false })}
+                                type="button"
+                              >
+                                <FileText
+                                  aria-hidden="true"
+                                  className="size-4 shrink-0 text-slate-300/80"
+                                />
+                                <span className="truncate">{resume.resume_title || "Untitled Resume"}</span>
+                                {resume.is_pinned && (
+                                  <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
+                                )}
+                              </button>
+                            }
                           />
-                          <span className="truncate">{resume.resume_title || "Untitled Resume"}</span>
-                          {resume.is_pinned && (
-                            <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
-                          )}
-                        </button>
+                          <TooltipContent side="top" sideOffset={6}>
+                            {`Preview ${resume.resume_title || "Untitled Resume"}`}
+                          </TooltipContent>
+                        </Tooltip>
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono text-xs text-slate-400">
@@ -546,76 +549,116 @@ export function ResumeTable() {
                       <td className="whitespace-nowrap px-3 py-3.5">
                         <div className="flex items-center justify-center gap-1">
                           {/* Edit Button */}
-                          <Button
-                            aria-label={`Edit ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-cyan-300"
-                            onClick={() => setActiveModal({ resume, initialEditing: true })}
-                            size="icon-xs"
-                            title="Edit resume details"
-                            variant="ghost"
-                          >
-                            <FilePenLine aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Edit ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-cyan-300"
+                                  onClick={() => setActiveModal({ resume, initialEditing: true })}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <FilePenLine aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Edit resume details
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Download Button */}
-                          <Button
-                            aria-label={`Download ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-sky-300"
-                            onClick={() => exportResume(resume, "txt")}
-                            size="icon-xs"
-                            title="Download resume"
-                            variant="ghost"
-                          >
-                            <Download aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Download ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-sky-300"
+                                  onClick={() => exportResume(resume, "txt")}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Download aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Download resume
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Duplicate Button */}
-                          <Button
-                            aria-label={`Duplicate ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-emerald-300"
-                            onClick={() => handleDuplicate(resume)}
-                            disabled={actionLoading}
-                            size="icon-xs"
-                            title="Duplicate resume"
-                            variant="ghost"
-                          >
-                            <Copy aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Duplicate ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-emerald-300"
+                                  onClick={() => handleDuplicate(resume)}
+                                  disabled={actionLoading}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Copy aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Duplicate resume
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Pin Button */}
-                          <Button
-                            aria-label={
-                              resume.is_pinned
-                                ? `Unpin ${resume.resume_title}`
-                                : `Pin ${resume.resume_title}`
-                            }
-                            className={
-                              resume.is_pinned
-                                ? "text-amber-400 hover:text-amber-300"
-                                : "text-slate-300 hover:text-amber-300"
-                            }
-                            onClick={() => handleTogglePin(resume)}
-                            size="icon-xs"
-                            title={resume.is_pinned ? "Unpin resume" : "Pin resume to top"}
-                            variant="ghost"
-                          >
-                            <Pin
-                              aria-hidden="true"
-                              className={`size-3.5 ${resume.is_pinned ? "fill-current" : ""}`}
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={
+                                    resume.is_pinned
+                                      ? `Unpin ${resume.resume_title}`
+                                      : `Pin ${resume.resume_title}`
+                                  }
+                                  className={
+                                    resume.is_pinned
+                                      ? "text-amber-400 hover:text-amber-300"
+                                      : "text-slate-300 hover:text-amber-300"
+                                  }
+                                  onClick={() => handleTogglePin(resume)}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Pin
+                                    aria-hidden="true"
+                                    className={`size-3.5 ${resume.is_pinned ? "fill-current" : ""}`}
+                                  />
+                                </Button>
+                              }
                             />
-                          </Button>
+                            <TooltipContent side="top" sideOffset={6}>
+                              {resume.is_pinned ? "Unpin resume" : "Pin resume to top"}
+                            </TooltipContent>
+                          </Tooltip>
 
                           {/* Delete Button */}
-                          <Button
-                            aria-label={`Delete ${resume.resume_title}`}
-                            className="text-slate-300 hover:text-red-400"
-                            onClick={() => setResumeToDelete(resume)}
-                            size="icon-xs"
-                            title="Delete resume"
-                            variant="ghost"
-                          >
-                            <Trash2 aria-hidden="true" className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  aria-label={`Delete ${resume.resume_title}`}
+                                  className="text-slate-300 hover:text-red-400"
+                                  onClick={() => setResumeToDelete(resume)}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                >
+                                  <Trash2 aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6}>
+                              Delete resume
+                            </TooltipContent>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -715,7 +758,7 @@ export function ResumeTable() {
               prev ? { ...prev, resume: updatedResume } : null
             )
             notifyResumesUpdated()
-            showToast(`Resume "${updatedResume.resume_title}" updated successfully!`)
+            toast.success(`Resume "${updatedResume.resume_title}" updated successfully!`)
           }}
         />
       )}
@@ -1073,7 +1116,7 @@ function ResumePreviewEditModal({
         role="dialog"
       >
         {/* Top Modal Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <FileText aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
             {isEditing ? (
@@ -1163,8 +1206,8 @@ function ResumePreviewEditModal({
         )}
 
         {/* Scrollable Document Container (Unified View & Seamless Inline Edit UI) */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
-          <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-6 sm:p-8">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
             {/* Candidate Header Block */}
             <div>
               {isEditing ? (
@@ -1442,7 +1485,7 @@ function ResumePreviewEditModal({
                     >
                       {isEditing ? (
                         <>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
                               placeholder="Project Name"
@@ -1467,6 +1510,18 @@ function ResumePreviewEditModal({
                               }}
                               className={`${inlineDocInputClass} text-xs text-cyan-300`}
                             />
+                            <input
+                              type="url"
+                              placeholder="Project URL (https://...)"
+                              value={proj.url || ""}
+                              onChange={(e) => {
+                                const updated = [...projects]
+                                updated[idx] = { ...updated[idx], url: e.target.value }
+                                setProjects(updated)
+                                markDirty()
+                              }}
+                              className={`${inlineDocInputClass} text-xs text-cyan-300`}
+                            />
                           </div>
                           <AutoResizeTextarea
                             placeholder="Project description..."
@@ -1482,7 +1537,19 @@ function ResumePreviewEditModal({
                         </>
                       ) : (
                         <>
-                          <p className="text-sm font-semibold text-white">{proj.name}</p>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <p className="text-sm font-semibold text-white">{proj.name}</p>
+                            {proj.url && (
+                              <a
+                                href={/^https?:\/\//i.test(proj.url) ? proj.url : `https://${proj.url}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs text-cyan-300 hover:underline break-all"
+                              >
+                                {proj.url}
+                              </a>
+                            )}
+                          </div>
                           {proj.technologies && (
                             <p className="text-xs text-cyan-300">
                               Tech: {proj.technologies}
@@ -1623,6 +1690,18 @@ function ResumePreviewEditModal({
                           }}
                           className={`${inlineDocInputClass} max-w-[120px] font-mono text-xs text-slate-300`}
                         />
+                        <input
+                          type="url"
+                          placeholder="Credential URL (https://...)"
+                          value={cert.credential_url || ""}
+                          onChange={(e) => {
+                            const updated = [...certifications]
+                            updated[idx] = { ...updated[idx], credential_url: e.target.value }
+                            setCertifications(updated)
+                            markDirty()
+                          }}
+                          className={`${inlineDocInputClass} text-xs text-cyan-300`}
+                        />
                       </div>
                     ) : (
                       <div
@@ -1640,7 +1719,14 @@ function ResumePreviewEditModal({
                             )}
                           </p>
                           {cert.credential_url && (
-                            <p className="text-xs text-cyan-300">{cert.credential_url}</p>
+                            <a
+                              href={/^https?:\/\//i.test(cert.credential_url) ? cert.credential_url : `https://${cert.credential_url}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-cyan-300 hover:underline break-all"
+                            >
+                              {cert.credential_url}
+                            </a>
                           )}
                         </div>
                         {cert.date && (
@@ -1739,7 +1825,7 @@ function ResumePreviewEditModal({
         </div>
 
         {/* Footer with Upward Export Format Selector + Save & Export + Close + Save Changes */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4">
+        <div className="flex flex-col items-stretch justify-between gap-3 border-t border-white/10 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-6">
           <div className="relative flex flex-wrap items-center gap-2.5">
             {formatMenuOpen && (
               <>

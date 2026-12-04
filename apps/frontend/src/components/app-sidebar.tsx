@@ -1,27 +1,27 @@
 "use client"
 
 import {
+  AlertTriangle,
   BarChart3,
   BriefcaseBusiness,
   Check,
+  ChevronDown,
+  ChevronUp,
   FileText,
   LayoutDashboard,
   PencilLine,
   Mic,
   LogOut,
-  Sparkles,
+  ReceiptText,
+  ShieldCheck,
   UserRound,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { toast } from "sonner"
 import api from "@/lib/axios"
-import { fetchCurrentUserApi } from "@/services/userService"
-import {
-  fetchMySubscriptionApi,
-  openUpgradeModal,
-  UserSubscriptionInfo,
-} from "@/services/subscriptionService"
+import { fetchCurrentUserApi, getCachedUser } from "@/services/userService"
 
 import {
   Sidebar,
@@ -35,14 +35,28 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar"
-import { Button } from "./ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { ConfirmModal } from "@/components/common"
 
 type SidebarUser = {
   id?: string
   fullName?: string
   email?: string
   avatarUrl?: string
+  role?: string
 }
 
 function subscribeToUserChanges(onChange: () => void) {
@@ -64,6 +78,11 @@ function getStoredUser() {
 }
 
 const GATED_HREFS = new Set([
+  "/ai-analysis",
+  "/resume-editor",
+  "/ats-analysis",
+  "/interview-prep",
+  "/mock-interview",
   "/user/ai-analysis",
   "/user/resume-editor",
   "/user/ats-analysis",
@@ -128,10 +147,17 @@ function subscribeToUnlockedState(onChange: () => void) {
 }
 
 function getRouteStep(pathname: string): number | null {
-  if (pathname === "/user/resume" || pathname.startsWith("/user/resume/")) return 1
-  if (pathname === "/user/ai-analysis") return 2
-  if (pathname === "/user/resume-editor") return 3
-  if (pathname === "/user/ats-analysis") return 4
+  if (
+    pathname === "/resume" ||
+    pathname.startsWith("/resume/") ||
+    pathname === "/user/resume" ||
+    pathname.startsWith("/user/resume/")
+  ) {
+    return 1
+  }
+  if (pathname === "/ai-analysis" || pathname === "/user/ai-analysis") return 2
+  if (pathname === "/resume-editor" || pathname === "/user/resume-editor") return 3
+  if (pathname === "/ats-analysis" || pathname === "/user/ats-analysis") return 4
   return null
 }
 
@@ -182,31 +208,37 @@ function PadlockIcon({ className = "size-3" }: { className?: string }) {
 }
 
 function parseSidebarUser(value: string | null): SidebarUser | null {
-  if (!value) return null
-  try {
-    const parsed: unknown = JSON.parse(value)
-    if (typeof parsed !== "object" || parsed === null) return null
-
-    const user = parsed as Record<string, unknown>
-    return {
-      id: typeof user.id === "string" ? user.id : typeof user._id === "string" ? user._id : undefined,
-      fullName:
-        typeof user.fullName === "string"
-          ? user.fullName.trim()
-          : typeof user.full_name === "string"
-          ? (user.full_name as string).trim()
-          : undefined,
-      email: typeof user.email === "string" ? user.email.trim() : undefined,
-      avatarUrl:
-        typeof user.avatarUrl === "string"
-          ? user.avatarUrl
-          : typeof user.avatar_url === "string"
-          ? (user.avatar_url as string)
-          : undefined,
+  const cached = getCachedUser() as Record<string, unknown> | null
+  let parsed: Record<string, unknown> | null = null
+  if (value) {
+    try {
+      const rawParsed: unknown = JSON.parse(value)
+      if (typeof rawParsed === "object" && rawParsed !== null) {
+        parsed = rawParsed as Record<string, unknown>
+      }
+    } catch (error) {
+      console.error("Unable to parse the signed-in user for the sidebar.", error)
     }
-  } catch (error) {
-    console.error("Unable to parse the signed-in user for the sidebar.", error)
-    return null
+  }
+  const user = { ...(parsed || {}), ...(cached || {}) }
+  if (Object.keys(user).length === 0) return null
+
+  return {
+    id: typeof user.id === "string" ? user.id : typeof user._id === "string" ? user._id : undefined,
+    fullName:
+      typeof user.fullName === "string"
+        ? user.fullName.trim()
+        : typeof user.full_name === "string"
+        ? (user.full_name as string).trim()
+        : undefined,
+    email: typeof user.email === "string" ? user.email.trim() : undefined,
+    avatarUrl:
+      typeof user.avatarUrl === "string"
+        ? user.avatarUrl
+        : typeof user.avatar_url === "string"
+        ? (user.avatar_url as string)
+        : undefined,
+    role: typeof user.role === "string" ? user.role : undefined,
   }
 }
 
@@ -229,7 +261,7 @@ const navigation: NavSection[] = [
     items: [
       {
         title: "Dashboard",
-        href: "/user/dashboard",
+        href: "/dashboard",
         icon: LayoutDashboard,
       },
     ],
@@ -240,25 +272,25 @@ const navigation: NavSection[] = [
     items: [
       {
         title: "Job & Resume",
-        href: "/user/resume",
+        href: "/resume",
         icon: FileText,
         stepNumber: 1,
       },
       {
         title: "AI Analysis",
-        href: "/user/ai-analysis",
+        href: "/ai-analysis",
         icon: BarChart3,
         stepNumber: 2,
       },
       {
         title: "Resume Editor",
-        href: "/user/resume-editor",
+        href: "/resume-editor",
         icon: PencilLine,
         stepNumber: 3,
       },
       {
         title: "ATS Analysis",
-        href: "/user/ats-analysis",
+        href: "/ats-analysis",
         icon: BarChart3,
         stepNumber: 4,
       },
@@ -269,12 +301,12 @@ const navigation: NavSection[] = [
     items: [
       {
         title: "Interview Prep",
-        href: "/user/interview-prep",
+        href: "/interview-prep",
         icon: BriefcaseBusiness,
       },
       {
         title: "Mock Interview",
-        href: "/user/mock-interview",
+        href: "/mock-interview",
         icon: Mic,
       },
     ],
@@ -284,18 +316,18 @@ const navigation: NavSection[] = [
     items: [
       {
         title: "Reports & History",
-        href: "/user/reports",
+        href: "/reports",
         icon: BriefcaseBusiness,
       },
     ],
   },
   {
-    label: "Settings",
+    label: "Billing",
     items: [
       {
-        title: "Profile Settings",
-        href: "/user/profile",
-        icon: UserRound,
+        title: "Billing & Invoices",
+        href: "/billing",
+        icon: ReceiptText,
       },
     ],
   },
@@ -304,6 +336,7 @@ const navigation: NavSection[] = [
 export function AppSidebar() {
   const pathname = usePathname()
   const router = useRouter()
+  const { state, isMobile, setOpenMobile } = useSidebar()
   const storedUser = useSyncExternalStore(
     subscribeToUserChanges,
     getStoredUser,
@@ -325,8 +358,18 @@ export function AppSidebar() {
     () => 2
   )
   const [checkedUserId, setCheckedUserId] = useState<string | null>(null)
-  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
-  const user = useMemo(() => parseSidebarUser(storedUser), [storedUser])
+  const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false)
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
+  const [profileTick, setProfileTick] = useState(0)
+  useEffect(() => {
+    const onProfileUpdated = () => setProfileTick((t) => t + 1)
+    window.addEventListener("user-profile-updated", onProfileUpdated)
+    return () => window.removeEventListener("user-profile-updated", onProfileUpdated)
+  }, [])
+  const user = useMemo(() => {
+    void profileTick
+    return parseSidebarUser(storedUser)
+  }, [storedUser, profileTick])
   const unlockCheckDone = Boolean(user?.id && checkedUserId === user.id)
   const routeStep = getRouteStep(pathname)
   const currentStep = !isUnlocked ? 1 : (routeStep ?? storedActiveStep)
@@ -345,21 +388,15 @@ export function AppSidebar() {
   }, [routeStep, user?.id])
 
   useEffect(() => {
+    if (pathname === "/dashboard" && user?.role === "admin") {
+      document.cookie = "user_role=admin; path=/; SameSite=Lax"
+      window.location.replace("/dashboard")
+    }
+  }, [pathname, user?.role])
+
+  useEffect(() => {
     // Fetch live user information directly from MongoDB database
     fetchCurrentUserApi().catch(() => {})
-
-    const syncSub = () => {
-      fetchMySubscriptionApi().then((data) => {
-        if (data) setSubInfo(data)
-      })
-    }
-    syncSub()
-    window.addEventListener("subscription-updated", syncSub)
-    window.addEventListener("subscription-usage-updated", syncSub)
-    return () => {
-      window.removeEventListener("subscription-updated", syncSub)
-      window.removeEventListener("subscription-usage-updated", syncSub)
-    }
   }, [])
 
   useEffect(() => {
@@ -404,8 +441,15 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (unlockCheckDone && !isUnlocked && GATED_HREFS.has(pathname)) {
-      if (pathname === "/user/interview-prep" && hasJobDescription) return
-      router.replace("/user/resume")
+      if (
+        (pathname === "/interview-prep" ||
+          pathname === "/mock-interview" ||
+          pathname === "/user/interview-prep" ||
+          pathname === "/user/mock-interview") &&
+        hasJobDescription
+      )
+        return
+      router.replace("/resume")
     }
   }, [unlockCheckDone, isUnlocked, hasJobDescription, pathname, router])
 
@@ -419,65 +463,54 @@ export function AppSidebar() {
       .toUpperCase() || "JP"
 
   const handleSignOut = () => {
+    setIsSignOutConfirmOpen(false)
     try {
       localStorage.clear()
       sessionStorage.clear()
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
+      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
     } catch (e) {
       console.error("Sign out error:", e)
     }
+    toast.info("Signed out successfully.")
     router.push("/login")
   }
 
   return (
+    <>
     <Sidebar collapsible="icon">
-      <SidebarHeader className="gap-4 border-b border-sidebar-border p-4">
-        <div className="flex items-center gap-2">
-          {user?.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={user.fullName || "User Avatar"}
-              className="size-8 shrink-0 rounded-full object-cover border border-violet-500/40 shadow-sm shadow-violet-500/30"
-            />
-          ) : (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-cyan-400 text-xs font-bold text-white">
-              {initials}
-            </span>
-          )}
-          <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-sm font-semibold text-white">
-              {user?.fullName || "Your account"}
-            </p>
-            {user?.email && (
-              <p className="truncate text-[11px] text-sidebar-foreground/60">
-                {user.email}
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => openUpgradeModal()}
-              title="Upgrade Your Membership Plan"
-              className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wide transition cursor-pointer ${
-                subInfo?.hasActiveSubscription && !subInfo?.isExpired
-                  ? "border-violet-400/35 bg-violet-500/15 text-violet-200 hover:border-violet-400/60 hover:bg-violet-500/25"
-                  : "border-amber-400/35 bg-linear-to-r from-amber-500/15 via-violet-500/15 to-cyan-500/15 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.12)] hover:border-amber-300/60 hover:brightness-110"
-              }`}
-            >
-              <Sparkles className="size-2.5 shrink-0" />
-              <span className="truncate">
-                {subInfo?.hasActiveSubscription && !subInfo?.isExpired
-                  ? /plan$/i.test(subInfo?.plan?.name || "")
-                    ? subInfo?.plan?.name
-                    : `${subInfo?.plan?.name || "Active"} Plan`
-                  : "Free Plan"}
-              </span>
-            </button>
-          </div>
-          <SidebarTrigger
-            aria-label="Toggle navigation sidebar"
-            className="size-7 shrink-0 text-sidebar-foreground hover:bg-white/10 hover:text-white"
+      <SidebarHeader className="border-b border-sidebar-border px-4 py-3.5 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:py-3">
+        <Tooltip disabled={state !== "collapsed" || isMobile}>
+          <TooltipTrigger
+            render={
+              <Link
+                href="/dashboard"
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                }}
+                className="flex items-center gap-2.5 rounded-lg focus:outline-none group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-1"
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-[#7c3aed] to-[#06b6d4] text-sm font-extrabold text-white shadow-[0_0_20px_rgba(124,58,237,0.35)]">
+                  JP
+                </div>
+                <div className="min-w-0 flex flex-col group-data-[collapsible=icon]:hidden">
+                  <span className="truncate text-base leading-[1.1] font-extrabold tracking-tight text-white">
+                    JobPrep <span className="text-cyan-400">AI</span>
+                  </span>
+                  <span className="mt-1 font-mono text-[11px] font-medium leading-none text-sidebar-foreground/75">
+                    v1
+                  </span>
+                </div>
+                <span className="hidden font-mono text-[10px] font-medium leading-none text-sidebar-foreground/75 group-data-[collapsible=icon]:block">
+                  v1
+                </span>
+              </Link>
+            }
           />
-        </div>
+          <TooltipContent side="right" sideOffset={8} align="center">
+            JobPrep AI v1
+          </TooltipContent>
+        </Tooltip>
       </SidebarHeader>
 
       <SidebarContent className="px-2 py-2">
@@ -501,7 +534,7 @@ export function AppSidebar() {
                 )}
               </SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu className="relative gap-1">
+                <SidebarMenu className="relative gap-1 group-data-[collapsible=icon]:items-center">
                   {section.isStepper && section.items.length > 1 && (
                     <div
                       aria-hidden="true"
@@ -520,12 +553,19 @@ export function AppSidebar() {
                     const isItemDisabled =
                       isGated &&
                       !isUnlocked &&
-                      !(item.href === "/user/interview-prep" && hasJobDescription)
+                      !(
+                        (item.href === "/interview-prep" ||
+                          item.href === "/mock-interview" ||
+                          item.href === "/user/interview-prep" ||
+                          item.href === "/user/mock-interview") &&
+                        hasJobDescription
+                      )
 
                     const isActive =
                       pathname === item.href ||
-                      (item.href === "/user/resume" &&
-                        pathname.startsWith("/user/resume/"))
+                      pathname === `/user${item.href}` ||
+                      (item.href === "/resume" &&
+                        (pathname.startsWith("/resume/") || pathname.startsWith("/user/resume/")))
 
                     const showRightColumn = section.isStepper || isItemDisabled
                     const stepNum = item.stepNumber ?? 1
@@ -575,16 +615,17 @@ export function AppSidebar() {
                         <SidebarMenuItem key={item.title}>
                           <SidebarMenuButton
                             isActive={false}
-                            tooltip={`${item.title} (Locked - Complete Step 2: Validate Data & Proceed to AI Analysis to unlock)`}
-                            className="h-9 rounded-lg text-[13px] font-medium opacity-45 cursor-not-allowed hover:bg-transparent hover:text-sidebar-foreground flex items-center pr-9"
+                            tooltip={item.title}
+                            className="min-h-[44px] lg:min-h-0 lg:h-9 rounded-lg text-[13px] font-medium opacity-45 cursor-not-allowed hover:bg-transparent hover:text-sidebar-foreground flex items-center pr-9"
                             onClick={(e) => {
                               e.preventDefault()
-                              router.push("/user/resume")
+                              if (isMobile) setOpenMobile(false)
+                              router.push("/resume")
                             }}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:gap-0">
                               <item.icon className="shrink-0 size-4" />
-                              <span className="truncate">{item.title}</span>
+                              <span className="truncate group-data-[collapsible=icon]:hidden">{item.title}</span>
                             </div>
                           </SidebarMenuButton>
                           {rightIndicator}
@@ -595,16 +636,28 @@ export function AppSidebar() {
                     return (
                       <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton
-                          render={<Link href={item.href} />}
+                          render={
+                            <Link
+                              href={item.href}
+                              onClick={() => {
+                                if (item.href === "/ats-analysis") {
+                                  try {
+                                    localStorage.removeItem("jobprep_needs_ats_scan")
+                                  } catch {}
+                                }
+                                if (isMobile) setOpenMobile(false)
+                              }}
+                            />
+                          }
                           isActive={isActive}
                           tooltip={item.title}
-                          className={`h-9 rounded-lg text-[13px] font-medium data-[active=true]:bg-linear-to-r data-[active=true]:from-violet-600/35 data-[active=true]:to-cyan-500/20 data-[active=true]:text-white hover:bg-white/5 hover:text-white flex items-center ${
+                          className={`min-h-[44px] lg:min-h-0 lg:h-9 rounded-lg text-[13px] font-medium data-[active=true]:bg-linear-to-r data-[active=true]:from-violet-600/35 data-[active=true]:to-cyan-500/20 data-[active=true]:text-white hover:bg-white/5 hover:text-white flex items-center ${
                             showRightColumn ? "pr-9" : ""
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:gap-0">
                             <item.icon className="shrink-0 size-4" />
-                            <span className="truncate">{item.title}</span>
+                            <span className="truncate group-data-[collapsible=icon]:hidden">{item.title}</span>
                           </div>
                         </SidebarMenuButton>
                         {rightIndicator}
@@ -618,17 +671,130 @@ export function AppSidebar() {
         })}
       </SidebarContent>
 
-      <SidebarFooter className="text-xs text-sidebar-foreground/60 p-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleSignOut}
-          className="w-full justify-start gap-2 border-white/10 bg-white/5 text-sidebar-foreground hover:bg-red-500/10 hover:text-red-300 transition-colors"
-        >
-          <LogOut className="size-4" />
-          <span className="group-data-[collapsible=icon]:hidden">Sign Out</span>
-        </Button>
+      <SidebarFooter className="border-t border-sidebar-border p-2.5 group-data-[collapsible=icon]:px-2">
+        <div className="flex items-center gap-2 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
+          <DropdownMenu open={isUserMenuOpen} onOpenChange={setIsUserMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Open account menu"
+                  title={
+                    state === "collapsed" && !isMobile
+                      ? user?.fullName || "Your account"
+                      : undefined
+                  }
+                  className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-xl border border-violet-500/45 bg-white/[0.04] px-2.5 py-2 text-left transition hover:border-violet-400/75 hover:bg-white/[0.08] focus:outline-none group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
+                    {user?.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={user.avatarUrl}
+                        alt={user.fullName || "User Avatar"}
+                        className="size-7 shrink-0 rounded-full border border-violet-500/40 object-cover shadow-sm shadow-violet-500/30"
+                      />
+                    ) : (
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-cyan-400 text-[11px] font-bold text-white">
+                        {initials}
+                      </span>
+                    )}
+                    <span className="truncate text-[13px] font-semibold text-white group-data-[collapsible=icon]:hidden">
+                      {user?.fullName || "Your account"}
+                    </span>
+                  </div>
+                  {isUserMenuOpen ? (
+                    <ChevronUp className="size-4 shrink-0 text-sidebar-foreground/75 group-data-[collapsible=icon]:hidden" />
+                  ) : (
+                    <ChevronDown className="size-4 shrink-0 text-sidebar-foreground/75 group-data-[collapsible=icon]:hidden" />
+                  )}
+                </button>
+              }
+            />
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              sideOffset={8}
+              className="dark w-[236px] min-w-(--anchor-width) rounded-xl border border-white/12 bg-[#13122b] p-1.5 text-white shadow-2xl shadow-black/60"
+            >
+              <div className="px-2.5 py-2">
+                <p className="truncate text-sm font-semibold text-white">
+                  {user?.fullName || "Your account"}
+                </p>
+                {user?.email && (
+                  <p className="truncate text-xs text-slate-400">
+                    {user.email}
+                  </p>
+                )}
+              </div>
+              <DropdownMenuSeparator className="my-1 bg-white/10" />
+              <DropdownMenuItem
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                  router.push("/profile")
+                }}
+                className="cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-200 focus:bg-violet-500/20 focus:text-white"
+              >
+                <UserRound className="size-4 text-slate-400" />
+                <span>General Profile</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                  router.push("/profile/security")
+                }}
+                className="cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-200 focus:bg-yellow-500/15 focus:text-yellow-300"
+              >
+                <ShieldCheck className="size-4 text-yellow-400/80" />
+                <span>Security &amp; Password</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                  router.push("/profile/danger-zone")
+                }}
+                className="cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-red-300 focus:bg-red-500/15 focus:text-red-200"
+              >
+                <AlertTriangle className="size-4 text-red-400" />
+                <span>Danger Zone</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="my-1 bg-white/10" />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setIsSignOutConfirmOpen(true)}
+                className="cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-red-300 focus:bg-red-500/15 focus:text-red-200"
+              >
+                <LogOut className="size-4" />
+                <span>Sign Out</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <SidebarTrigger
+                  aria-label="Toggle navigation sidebar"
+                  className="size-8 shrink-0 rounded-lg text-sidebar-foreground hover:bg-white/10 hover:text-white"
+                />
+              }
+            />
+            <TooltipContent side="right" sideOffset={8} align="center">
+              {state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </SidebarFooter>
     </Sidebar>
+    <ConfirmModal
+      isOpen={isSignOutConfirmOpen}
+      title="Sign Out?"
+      message="Are you sure you want to sign out of your JobPrep AI account?"
+      confirmText="Sign Out"
+      cancelText="Cancel"
+      onCancel={() => setIsSignOutConfirmOpen(false)}
+      onConfirm={handleSignOut}
+    />
+    </>
   )
 }

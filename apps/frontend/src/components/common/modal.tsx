@@ -63,7 +63,7 @@ export default function Modal({
       >
         {/* Header */}
         {(title || icon) && (
-          <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
             <div className="flex items-center gap-3">
               {icon && <div className="text-xl">{icon}</div>}
               <div>
@@ -91,11 +91,11 @@ export default function Modal({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="border-t border-white/10 px-6 py-3.5 bg-white/[0.02]">
+          <div className="border-t border-white/10 bg-white/[0.02] px-4 py-3.5 sm:px-6">
             {footer}
           </div>
         )}

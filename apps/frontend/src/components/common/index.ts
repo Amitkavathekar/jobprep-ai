@@ -7,14 +7,17 @@ export type { ModalProps } from "./modal";
 export { default as ConfirmModal } from "./confirm-modal";
 export type { ConfirmModalProps } from "./confirm-modal";
 
-export { default as LoadingSpinner } from "./loading-spinner";
-export type { LoadingSpinnerProps } from "./loading-spinner";
+export { default as LoadingSpinner, SquareSpin } from "./loading-spinner";
+export type { LoadingSpinnerProps, SquareSpinProps } from "./loading-spinner";
 
 export { default as SearchInput } from "./search-input";
 export type { SearchInputProps } from "./search-input";
 
 export { default as FilterDropdown } from "./filter-dropdown";
 export type { FilterDropdownProps, FilterOption } from "./filter-dropdown";
+
+export { default as DatePicker } from "./date-picker";
+export type { DatePickerProps } from "./date-picker";
 
 export { default as EmptyState } from "./empty-state";
 export type { EmptyStateProps } from "./empty-state";

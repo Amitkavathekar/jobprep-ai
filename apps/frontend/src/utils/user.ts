@@ -1,5 +1,6 @@
 import type { UserProfile, Education } from "@/types";
 import { STORAGE_KEYS, CUSTOM_EVENTS } from "@/constants";
+import { getCachedUser } from "@/services/userService";
 
 /**
  * Safely retrieve the stored user ID from local storage.
@@ -43,13 +44,16 @@ export function getStoredUser<T = Record<string, unknown>>(): T | null {
 }
 
 /**
- * Parse the stored user object into a strongly typed UserProfile.
+ * Parse the live user profile from the in-memory MongoDB cache merged with
+ * minimal session metadata from localStorage.
  */
 export function parseStoredUser(): UserProfile {
   try {
+    const cached = getCachedUser() as Record<string, any> | null;
     const raw = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEYS.USER) : null;
-    if (!raw) return {};
-    const u = JSON.parse(raw);
+    const sessionStub = raw ? JSON.parse(raw) : {};
+    const u = { ...sessionStub, ...(cached || {}) };
+    if (!u || Object.keys(u).length === 0) return {};
 
     const educationList: Education[] = Array.isArray(u.educationList)
       ? u.educationList

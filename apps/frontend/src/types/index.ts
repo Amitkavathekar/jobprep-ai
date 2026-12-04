@@ -25,6 +25,7 @@ export interface AdminUser {
   name: string;
   email: string;
   plan: string; // 'Basic' | 'Plus' | 'Pro' | 'Elite' | 'None'
+  purchasedPlan?: string;
   planExpiry?: string;
   status: 'Active' | 'Suspended' | 'Expired';
   joined: string;
@@ -118,6 +119,7 @@ export interface UserProfile {
   language?: string;
   timezone?: string;
   is_2fa_enabled?: boolean;
+  hasPassword?: boolean;
   educationList?: Education[];
   degree?: string;
   field_of_study?: string;

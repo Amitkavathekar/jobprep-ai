@@ -3,6 +3,7 @@ import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
 import { MockInterviewsReport } from "../../user/reports/mock-interview-report.model";
 import { TransactionModel } from "../../user/payments/transaction.model";
 import { getAdminUsersService, AdminUserResponse } from "../user/user.service";
+import { BadRequestError } from "../../../errors/BadRequestError";
 
 export interface DashboardFilterQuery {
   period?: "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom" | string;
@@ -20,12 +21,19 @@ export interface RevenueChartPoint {
   isHighlight: boolean;
 }
 
+export interface PlanTierDistribution {
+  count: number;
+  pct: number;
+  revenue: number;
+  revenueFormatted: string;
+}
+
 export interface PlanDistributionStats {
   totalWithPlan: number;
-  basic: { count: number; pct: number };
-  plus: { count: number; pct: number };
-  pro: { count: number; pct: number };
-  elite: { count: number; pct: number };
+  basic: PlanTierDistribution;
+  plus: PlanTierDistribution;
+  pro: PlanTierDistribution;
+  elite: PlanTierDistribution;
   revenueFormatted: string;
 }
 
@@ -53,6 +61,12 @@ export function getDateRange(query: DashboardFilterQuery): { start?: Date; end?:
   if (period === "Custom" && startDate && endDate) {
     const start = new Date(startDate);
     const end = new Date(endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestError("Invalid custom date range");
+    }
+    if (startDate >= endDate || start.getTime() >= end.getTime()) {
+      throw new BadRequestError("Start date must be earlier than end date");
+    }
     end.setHours(23, 59, 59, 999);
     const duration = end.getTime() - start.getTime();
     const prevStart = new Date(start.getTime() - duration);
@@ -301,17 +315,25 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   const proPct = totalWithPlan > 0 ? Math.round((proCount / totalWithPlan) * 100) : 0;
   const elitePct = totalWithPlan > 0 ? Math.round((eliteCount / totalWithPlan) * 100) : 0;
 
-  const planRevenueSum = withPlan.reduce((acc, u) => {
-    const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
-    return acc + num;
-  }, 0);
+  const sumTierSpent = (list: AdminUserResponse[]) =>
+    list.reduce((acc, u) => {
+      const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
+      return acc + num;
+    }, 0);
+
+  const basicRev = sumTierSpent(basicUsers);
+  const plusRev = sumTierSpent(plusUsers);
+  const proRev = sumTierSpent(proUsers);
+  const eliteRev = sumTierSpent(eliteUsers);
+
+  const planRevenueSum = sumTierSpent(withPlan);
 
   const planDistribution: PlanDistributionStats = {
     totalWithPlan,
-    basic: { count: basicCount, pct: basicPct },
-    plus: { count: plusCount, pct: plusPct },
-    pro: { count: proCount, pct: proPct },
-    elite: { count: eliteCount, pct: elitePct },
+    basic: { count: basicCount, pct: basicPct, revenue: basicRev, revenueFormatted: `₹${basicRev.toLocaleString("en-IN")}` },
+    plus: { count: plusCount, pct: plusPct, revenue: plusRev, revenueFormatted: `₹${plusRev.toLocaleString("en-IN")}` },
+    pro: { count: proCount, pct: proPct, revenue: proRev, revenueFormatted: `₹${proRev.toLocaleString("en-IN")}` },
+    elite: { count: eliteCount, pct: elitePct, revenue: eliteRev, revenueFormatted: `₹${eliteRev.toLocaleString("en-IN")}` },
     revenueFormatted: `₹${planRevenueSum.toLocaleString("en-IN")}`,
   };
 

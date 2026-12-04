@@ -20,7 +20,7 @@ export function logAdminActivity(item: {
 }): ActivityLogItem {
   const newLog: ActivityLogItem = {
     id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-    adminName: item.adminName || "Super Admin",
+    adminName: item.adminName || "Admin",
     action: item.action,
     target: item.target,
     type: item.type,

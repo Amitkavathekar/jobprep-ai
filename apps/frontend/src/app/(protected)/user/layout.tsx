@@ -23,11 +23,19 @@ export default function UserLayout({
       }
     >
       <AppSidebar />
-      <SidebarInset className="min-h-svh bg-[#0b0a20] text-white">
-        <header className="flex h-12 items-center px-4 md:hidden">
-          <SidebarTrigger className="text-slate-300 hover:bg-white/10 hover:text-white" />
+      <SidebarInset className="min-h-svh min-w-0 overflow-x-hidden bg-[#0b0a20] text-white">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-white/10 bg-[#0b0a20]/90 px-4 backdrop-blur-md lg:hidden">
+          <div className="flex items-center gap-2.5">
+            <SidebarTrigger
+              aria-label="Open navigation menu"
+              className="min-h-[44px] min-w-[44px] text-slate-300 hover:bg-white/10 hover:text-white"
+            />
+            <span className="text-sm font-extrabold tracking-tight text-white">
+              JobPrep <span className="text-cyan-400">AI</span>
+            </span>
+          </div>
         </header>
-        <div className="flex-1 overflow-y-auto px-5 pb-8 pt-3 sm:px-7 lg:px-8">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-8 pt-3 sm:px-6 md:px-7 lg:px-8">
           {children}
         </div>
       </SidebarInset>

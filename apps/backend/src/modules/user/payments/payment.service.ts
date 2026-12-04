@@ -377,9 +377,14 @@ async function finalizeRazorpayPayment(input: FinalizePaymentInput) {
 
       // Update User Profile
       await UserModel.findByIdAndUpdate(user._id, {
-        plan: plan.name,
-        planExpiry: expiryDate,
-        status: "Active",
+        $set: {
+          plan: plan.name,
+          planExpiry: expiryDate,
+          status: "Active",
+        },
+        $unset: {
+          planAssignedAt: 1,
+        },
       });
 
       // Initialize fresh usage record for the new subscription period

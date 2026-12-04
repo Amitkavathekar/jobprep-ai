@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import api from "@/lib/axios";
 import { LoadingSpinner } from "@/components/common";
 
@@ -26,12 +27,6 @@ export default function AdminRolesPermissionsPage() {
   const [selectedRoleId, setSelectedRoleId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
 
   const loadData = async () => {
     try {
@@ -47,6 +42,7 @@ export default function AdminRolesPermissionsPage() {
       }
     } catch (err) {
       console.error("Error loading roles from database:", err);
+      toast.error("Failed to load roles and permissions.");
     } finally {
       setLoading(false);
     }
@@ -79,36 +75,16 @@ export default function AdminRolesPermissionsPage() {
         permissions: selectedRole.permissions,
         description: selectedRole.description,
       });
-      showToast(`Permissions for "${selectedRole.name}" saved to database!`);
+      toast.success(`Permissions for "${selectedRole.name}" saved to database!`);
     } catch {
-      showToast("Error updating role in database");
+      toast.error("Error updating role in database");
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc" }}>
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            background: "rgba(16, 185, 129, 0.9)",
-            color: "white",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 700,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            zIndex: 9999,
-          }}
-        >
-          ✓ {toastMessage}
-        </div>
-      )}
-
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Screen Header */}
       <div style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: "white" }}>
@@ -127,7 +103,7 @@ export default function AdminRolesPermissionsPage() {
       )}
 
       {!loading && (
-        <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 24 }}>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
           {/* Roles Navigation Sidebar */}
           <div
             className="glass-card"
@@ -228,15 +204,10 @@ export default function AdminRolesPermissionsPage() {
                   return (
                     <label
                       key={perm.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-4 py-3 cursor-pointer"
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "12px 16px",
-                        borderRadius: 10,
                         background: isChecked ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.01)",
                         border: isChecked ? "1px solid rgba(255,255,255,0.12)" : "1px solid rgba(255,255,255,0.04)",
-                        cursor: "pointer",
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

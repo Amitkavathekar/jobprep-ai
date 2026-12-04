@@ -39,7 +39,7 @@ export default function AdminMembershipScreen({
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h4
           style={{
             margin: 0,
@@ -53,9 +53,9 @@ export default function AdminMembershipScreen({
         >
           Financial Analytics &amp; Plan Revenue Overview
         </h4>
-        <span style={{ fontSize: 11, color: "#64748b" }}>
+        {/* <span style={{ fontSize: 11, color: "#64748b" }}>
           💡 Click any plan card to view filtered candidates
-        </span>
+        </span> */}
       </div>
 
       <div
@@ -85,9 +85,8 @@ export default function AdminMembershipScreen({
               key={plan.id || plan.name || idx}
               className="glass-card"
               onClick={() => {
-                router.push(`/admin/users?plan=${encodeURIComponent(plan.name)}`);
+                router.push(`/users?plan=${encodeURIComponent(plan.name)}`);
               }}
-              title={`Click to filter candidates directory by "${plan.name}" plan`}
               style={{
                 padding: 18,
                 borderLeft: `4px solid ${color}`,
@@ -185,11 +184,7 @@ export default function AdminMembershipScreen({
       </div>
 
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-          gap: 20,
-        }}
+        className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
       >
         {plans.map((plan) => (
           <MembershipPlanCard
@@ -456,7 +451,7 @@ function MembershipPlanCard({
           </button>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
             type="button"
             onClick={() => onToggleStatus(plan)}

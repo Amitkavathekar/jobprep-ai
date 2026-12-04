@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { Modal, LoadingSpinner } from "@/components/common";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   fetchNotificationSettingsApi,
   updateNotificationSettingApi,
@@ -16,7 +22,6 @@ export default function NotificationSettingsScreen() {
     "all" | "monetization" | "support" | "system"
   >("all");
   const [loading, setLoading] = useState(true);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // New setting modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -35,11 +40,6 @@ export default function NotificationSettingsScreen() {
   const [broadcastExpiresAt, setBroadcastExpiresAt] = useState("");
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
-  };
-
   // Load from database on mount
   useEffect(() => {
     let mounted = true;
@@ -52,6 +52,7 @@ export default function NotificationSettingsScreen() {
         }
       } catch (err) {
         console.error("Error loading notification settings from database:", err);
+        toast.error("Failed to load notification settings.");
       } finally {
         if (mounted) setLoading(false);
       }
@@ -77,10 +78,10 @@ export default function NotificationSettingsScreen() {
 
     try {
       await updateNotificationSettingApi(targetId, { enabled: newStatus });
-      showToast(`Notification setting updated in database!`);
+      toast.success("Notification setting updated in database!");
     } catch (err) {
       console.error("Failed to update notification setting in database:", err);
-      showToast("Error updating notification setting");
+      toast.error("Error updating notification setting");
     }
   };
 
@@ -99,10 +100,10 @@ export default function NotificationSettingsScreen() {
       setIsModalOpen(false);
       setNewTitle("");
       setNewDesc("");
-      showToast("New notification rule saved to database!");
+      toast.success("New notification rule saved to database!");
     } catch (err) {
       console.error("Failed to create notification setting:", err);
-      showToast("Error saving notification rule");
+      toast.error("Error saving notification rule");
     }
   };
 
@@ -116,7 +117,10 @@ export default function NotificationSettingsScreen() {
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!broadcastTarget || !broadcastMessage.trim()) return;
+    if (!broadcastTarget || !broadcastMessage.trim()) {
+      toast.warning("Please enter a broadcast message.");
+      return;
+    }
 
     const targetId =
       broadcastTarget.id || broadcastTarget._id || broadcastTarget.notificationId || "";
@@ -130,7 +134,7 @@ export default function NotificationSettingsScreen() {
         expiresAt: broadcastExpiresAt ? new Date(broadcastExpiresAt).toISOString() : null,
       });
       setBroadcastTarget(null);
-      showToast(res.message);
+      toast.success(res.message);
     } catch (err: unknown) {
       console.error("Failed to broadcast notification:", err);
       const axiosMsg =
@@ -141,7 +145,7 @@ export default function NotificationSettingsScreen() {
           "string"
           ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
           : undefined;
-      showToast(axiosMsg || "Error sending notification");
+      toast.error(axiosMsg || "Error sending notification");
     } finally {
       setIsBroadcasting(false);
     }
@@ -153,30 +157,7 @@ export default function NotificationSettingsScreen() {
       : settings.filter((s) => s.category === activeTab);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "24px 32px" }}>
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            top: 20,
-            right: 20,
-            zIndex: 1100,
-            background: "rgba(16, 185, 129, 0.9)",
-            border: "1px solid #10b981",
-            color: "white",
-            padding: "10px 16px",
-            borderRadius: 10,
-            fontSize: 12,
-            fontWeight: 700,
-            backdropFilter: "blur(12px)",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.6)",
-          }}
-        >
-          ✓ {toastMsg}
-        </div>
-      )}
-
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Screen Header */}
       <div
         style={{
@@ -191,27 +172,10 @@ export default function NotificationSettingsScreen() {
           <h3 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "white" }}>
             🔔 Notifications Settings
           </h3>
-          <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-            Automated notifications, alerts and triggers configured and persisted in MongoDB database.
-          </p>
+          
         </div>
 
-        <button
-          onClick={() => setIsModalOpen(true)}
-          style={{
-            background: "linear-gradient(135deg, #ec4899, #7c3aed)",
-            color: "white",
-            border: "none",
-            borderRadius: 10,
-            padding: "8px 16px",
-            fontSize: 12,
-            fontWeight: 700,
-            cursor: "pointer",
-            boxShadow: "0 4px 14px rgba(236,72,153,0.3)",
-          }}
-        >
-          + Add Notification Rule
-        </button>
+        
       </div>
 
       {/* CATEGORY FILTER TABS */}
@@ -269,12 +233,8 @@ export default function NotificationSettingsScreen() {
               return (
                 <div
                   key={targetId}
+                  className="flex flex-col items-start justify-between gap-3 rounded-[10px] p-3.5 sm:flex-row sm:items-center"
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: 14,
-                    borderRadius: 10,
                     background: item.enabled
                       ? "rgba(255,255,255,0.03)"
                       : "rgba(255,255,255,0.01)",
@@ -365,29 +325,37 @@ export default function NotificationSettingsScreen() {
                     }}
                   >
                     {item.notificationId === "notif-sys-1" && (
-                      <button
-                        type="button"
-                        disabled={!item.enabled}
-                        onClick={() => handleOpenBroadcast(item)}
-                        title={
-                          item.enabled
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="inline-flex">
+                              <button
+                                type="button"
+                                disabled={!item.enabled}
+                                onClick={() => handleOpenBroadcast(item)}
+                                style={{
+                                  background: "rgba(124, 58, 237, 0.18)",
+                                  border: "1px solid rgba(124, 58, 237, 0.4)",
+                                  color: "#c4b5fd",
+                                  padding: "4px 10px",
+                                  borderRadius: 6,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  cursor: item.enabled ? "pointer" : "not-allowed",
+                                  opacity: item.enabled ? 1 : 0.45,
+                                }}
+                              >
+                                Broadcast
+                              </button>
+                            </span>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {item.enabled
                             ? "Send System Maintenance Window Alert"
-                            : "Enable this rule first to send alert"
-                        }
-                        style={{
-                          background: "rgba(124, 58, 237, 0.18)",
-                          border: "1px solid rgba(124, 58, 237, 0.4)",
-                          color: "#c4b5fd",
-                          padding: "4px 10px",
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          cursor: item.enabled ? "pointer" : "not-allowed",
-                          opacity: item.enabled ? 1 : 0.45,
-                        }}
-                      >
-                        Broadcast
-                      </button>
+                            : "Enable this rule first to send alert"}
+                        </TooltipContent>
+                      </Tooltip>
                     )}
                     <span style={{ fontSize: 11, color: "#64748b" }}>Channel:</span>
                     <span
@@ -450,7 +418,7 @@ export default function NotificationSettingsScreen() {
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                 Category:
@@ -554,7 +522,7 @@ export default function NotificationSettingsScreen() {
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                 Maintenance Window:

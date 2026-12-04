@@ -1,13 +1,12 @@
 "use client"
 
-import { useEffect, useMemo, useSyncExternalStore } from "react"
-import { fetchCurrentUserApi } from "@/services/userService"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { fetchCurrentUserApi, getCachedUser } from "@/services/userService"
 
 import { DashboardMetrics } from "./components/dashboard-metrics"
 import { DashboardHeader } from "./components/dashboard-header"
 import { RecentActivity } from "./components/recent-activity"
 import { ResumeTable } from "./components/resume-table"
-import { BillingInvoices } from "./components/billing-invoices"
 import type { DashboardUser } from "./types"
 
 function subscribeToUserChanges(onChange: () => void) {
@@ -50,8 +49,13 @@ function getDashboardUser(value: unknown): DashboardUser | null {
 }
 
 export default function DashboardPage() {
+  const [profileTick, setProfileTick] = useState(0)
+
   useEffect(() => {
+    const onProfileUpdated = () => setProfileTick((t) => t + 1)
+    window.addEventListener("user-profile-updated", onProfileUpdated)
     fetchCurrentUserApi().catch(() => {})
+    return () => window.removeEventListener("user-profile-updated", onProfileUpdated)
   }, [])
 
   const storedUser = useSyncExternalStore(
@@ -60,24 +64,29 @@ export default function DashboardPage() {
     () => null
   )
   const user = useMemo(() => {
-    if (!storedUser) return null
-    try {
-      return getDashboardUser(JSON.parse(storedUser))
-    } catch (error) {
-      console.error("Unable to parse the signed-in user for the dashboard.", error)
-      return null
+    void profileTick
+    const cached = getCachedUser()
+    let parsed: Record<string, unknown> = {}
+    if (storedUser) {
+      try {
+        const rawParsed = JSON.parse(storedUser)
+        if (isRecord(rawParsed)) parsed = rawParsed
+      } catch (error) {
+        console.error("Unable to parse the signed-in user for the dashboard.", error)
+      }
     }
-  }, [storedUser])
+    const merged = { ...parsed, ...(isRecord(cached) ? cached : {}) }
+    return Object.keys(merged).length > 0 ? getDashboardUser(merged) : null
+  }, [storedUser, profileTick])
 
   return (
-    <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 pt-4 text-white">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 pt-2 text-white sm:gap-6 sm:pt-4 2xl:max-w-screen-2xl">
       <DashboardHeader user={user} />
       <DashboardMetrics />
-      <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">
         <ResumeTable />
         <RecentActivity />
       </div>
-      <BillingInvoices />
     </main>
   )
 }

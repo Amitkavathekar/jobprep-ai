@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import AdminMembershipScreen from "@/components/admin/AdminMembershipScreen";
 import PlanModal, { PlanData } from "@/components/admin/PlanModal";
 import { ConfirmModal } from "@/components/common";
+import { SquareSpin } from "@/components/ui/loader";
 import { Coupon } from "@/types";
 import { fetchCouponsApi } from "@/services/couponService";
 import { fetchAdminUsersApi } from "@/services/adminUserService";
@@ -23,7 +25,6 @@ export default function AdminPlansPage() {
   const [planToDelete, setPlanToDelete] = useState<PlanData | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -55,6 +56,7 @@ export default function AdminPlansPage() {
         setCoupons(dbCoupons);
       } catch (err) {
         console.error("Error loading plans from database:", err);
+        toast.error("Failed to load membership plans from database.");
       } finally {
         setIsLoading(false);
       }
@@ -62,13 +64,6 @@ export default function AdminPlansPage() {
 
     loadData();
   }, []);
-
-  const showNotification = (msg: string) => {
-    setSaveStatus(msg);
-    setTimeout(() => {
-      setSaveStatus((current) => (current === msg ? null : current));
-    }, 3500);
-  };
 
   const handleOpenAdd = () => {
     setEditingPlan(null);
@@ -92,9 +87,10 @@ export default function AdminPlansPage() {
       setPlans((prev) =>
         prev.map((p) => (p.id === plan.id || p.id === updated.id ? updated : p))
       );
-      showNotification(`Plan "${plan.name}" status updated to ${nextStatus} in database.`);
+      toast.success(`Plan "${plan.name}" status updated to ${nextStatus} in database.`);
     } catch (err) {
       console.error("Failed to toggle status in database:", err);
+      toast.error("Failed to update plan status in database.");
       // Revert if error
       setPlans((prev) =>
         prev.map((p) => (p.id === plan.id ? { ...p, status: plan.status } : p))
@@ -103,23 +99,26 @@ export default function AdminPlansPage() {
   };
 
   const handleSavePlan = async (plan: PlanData) => {
+    const toastId = toast.loading(
+      editingPlan
+        ? `Updating plan "${plan.name}" in database...`
+        : `Creating plan "${plan.name}" in database...`
+    );
     try {
       if (editingPlan) {
-        showNotification(`Updating plan "${plan.name}" in database...`);
         const updated = await updatePlanApi(editingPlan.id, plan);
         setPlans((prev) =>
           prev.map((p) => (p.id === editingPlan.id || p.id === updated.id ? updated : p))
         );
-        showNotification(`Plan "${plan.name}" saved successfully to database.`);
+        toast.success(`Plan "${plan.name}" saved successfully to database.`, { id: toastId });
       } else {
-        showNotification(`Creating plan "${plan.name}" in database...`);
         const created = await createPlanApi(plan);
         setPlans((prev) => [...prev.filter((p) => p.id !== created.id), created]);
-        showNotification(`New plan "${plan.name}" stored in database.`);
+        toast.success(`New plan "${plan.name}" stored in database.`, { id: toastId });
       }
     } catch (err) {
       console.error("Failed to save plan in database:", err);
-      showNotification("Error saving plan to database. Please check backend connection.");
+      toast.error("Error saving plan to database. Please check backend connection.", { id: toastId });
     }
   };
 
@@ -129,46 +128,22 @@ export default function AdminPlansPage() {
     try {
       await deletePlanApi(planToDelete.id);
       setPlans((prev) => prev.filter((p) => p.id !== planToDelete.id));
-      showNotification(`Plan "${planToDelete.name}" deleted from database.`);
+      toast.success(`Plan "${planToDelete.name}" deleted from database.`);
       setPlanToDelete(null);
     } catch (err) {
       console.error("Failed to delete plan from database:", err);
-      showNotification("Error deleting plan from database. Please check backend connection.");
+      toast.error("Error deleting plan from database. Please check backend connection.");
     } finally {
       setIsDeleting(false);
     }
   };
 
   return (
-    <div style={{ padding: "28px 32px", minHeight: "100%", background: "#0a0a1a", color: "#f8fafc", position: "relative" }}>
-      {/* Database status toast */}
-      {saveStatus && (
-        <div
-          style={{
-            position: "fixed",
-            top: 24,
-            right: 24,
-            zIndex: 99999,
-            background: "linear-gradient(135deg, #10b981, #059669)",
-            color: "#ffffff",
-            padding: "10px 18px",
-            borderRadius: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            boxShadow: "0 10px 25px rgba(0, 0, 0, 0.5)",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>💾</span>
-          <span>{saveStatus}</span>
-        </div>
-      )}
-
+    <div className="relative mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {isLoading && (
-        <div style={{ color: "#94a3b8", fontSize: 12, marginBottom: 12 }}>
-          Loading plans...
+        <div className="mb-3 flex items-center gap-2.5 text-xs text-slate-400">
+          <SquareSpin size="sm" />
+          <span>Loading plans...</span>
         </div>
       )}
 

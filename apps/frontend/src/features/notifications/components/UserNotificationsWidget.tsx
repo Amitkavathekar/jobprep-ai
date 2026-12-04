@@ -1,8 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Bell, Check, CheckCheck, Copy, Sparkles, Tag, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
+import { SquareSpin } from "@/components/ui/loader";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   fetchUserNotificationsApi,
   markAllUserNotificationsReadApi,
@@ -169,6 +176,7 @@ export default function UserNotificationsWidget() {
       await markUserNotificationReadApi(id);
     } catch (err) {
       console.error("Failed to mark notification read:", err);
+      toast.error("Failed to mark notification as read.");
     }
   };
 
@@ -178,8 +186,10 @@ export default function UserNotificationsWidget() {
 
     try {
       await markAllUserNotificationsReadApi();
+      toast.success("All notifications marked as read.");
     } catch (err) {
       console.error("Failed to mark all notifications read:", err);
+      toast.error("Failed to mark all notifications as read.");
     }
   };
 
@@ -187,6 +197,7 @@ export default function UserNotificationsWidget() {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(code).catch(() => {});
       setCopiedCode(code);
+      toast.success(`Coupon code "${code}" copied to clipboard!`);
       setTimeout(() => setCopiedCode(null), 2000);
     }
   };
@@ -350,9 +361,7 @@ export default function UserNotificationsWidget() {
         }
       >
         {loading ? (
-          <div className="py-10 text-center text-sm text-slate-400">
-            Loading notifications...
-          </div>
+          <SquareSpin size="md" text="Loading notifications..." minHeight={140} />
         ) : notifications.length === 0 ? (
           <div className="py-10 text-center">
             <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-400">
@@ -430,15 +439,23 @@ export default function UserNotificationsWidget() {
 
                           {!item.isRead && (
                             <div className="ml-auto flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleMarkRead(item.id)}
-                                title="Mark as read"
-                                className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
-                              >
-                                <Check className="size-3" />
-                                Read
-                              </button>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkRead(item.id)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
+                                    >
+                                      <Check className="size-3" />
+                                      Read
+                                    </button>
+                                  }
+                                />
+                                <TooltipContent side="top" sideOffset={6}>
+                                  Mark as read
+                                </TooltipContent>
+                              </Tooltip>
                             </div>
                           )}
                         </div>

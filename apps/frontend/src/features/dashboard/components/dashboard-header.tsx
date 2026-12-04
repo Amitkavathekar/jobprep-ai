@@ -36,9 +36,9 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
   )
 
   return (
-    <header className="mt-2 mb-2 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+    <header className="mt-1 mb-2 flex flex-col gap-4 sm:mt-2 lg:flex-row lg:items-center lg:justify-between lg:gap-5">
       <div className="min-w-0">
-        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
+        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
           {greeting}
           {firstName && (
             <>
@@ -49,36 +49,38 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
             </>
           )}
           <span aria-hidden="true" className="ml-2">
-            👋
+            
           </span>
         </h1>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <UserNotificationBell />
+      <div className="flex flex-col gap-2 min-[481px]:flex-row min-[481px]:flex-wrap min-[481px]:items-center">
+        <div className="flex items-center gap-2 max-[480px]:justify-between">
+          <UserNotificationBell />
+          <Button
+            type="button"
+            className="min-h-[44px] flex-1 border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 cursor-pointer sm:min-h-[36px] sm:flex-none"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("open-complete-profile-modal"));
+              }
+            }}
+            variant="outline"
+          >
+            <UserRound aria-hidden="true" />
+            Edit Complete Profile
+          </Button>
+        </div>
         <Button
-          type="button"
-          className="border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 cursor-pointer"
-          onClick={() => {
-            if (typeof window !== "undefined") {
-              window.dispatchEvent(new Event("open-complete-profile-modal"));
-            }
-          }}
-          variant="outline"
-        >
-          <UserRound aria-hidden="true" />
-          Edit Complete Profile
-        </Button>
-        <Button
-          className="border-0 bg-linear-to-r from-violet-500 to-cyan-500 text-white shadow-lg shadow-cyan-500/15 hover:brightness-110"
+          className="min-h-[44px] w-full border-0 bg-linear-to-r from-violet-500 to-cyan-500 text-white shadow-lg shadow-cyan-500/15 hover:brightness-110 min-[481px]:w-auto sm:min-h-[36px]"
           onClick={() => setShowAtsModal(true)}
         >
           <ScanSearch aria-hidden="true" />
           Check ATS Score
         </Button>
         <Button
-          className="border-0 bg-linear-to-r from-violet-600 to-cyan-600 text-white hover:brightness-110"
+          className="min-h-[44px] w-full border-0 bg-linear-to-r from-violet-600 to-cyan-600 text-white hover:brightness-110 min-[481px]:w-auto sm:min-h-[36px]"
           nativeButton={false}
-          render={<Link href="/user/resume" />}
+          render={<Link href="/resume" />}
         >
           + New Analysis
           <ArrowUpRight data-icon="inline-end" />

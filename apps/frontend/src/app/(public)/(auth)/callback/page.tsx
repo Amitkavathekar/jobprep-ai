@@ -2,6 +2,7 @@
 
 import { useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { SquareSpin } from "@/components/ui/loader";
 
 function CallbackContent() {
   const router = useRouter();
@@ -18,16 +19,13 @@ function CallbackContent() {
     }
 
     if (token) {
-      // Store token in localStorage
+      // Store token in localStorage & cookies
       localStorage.setItem("token", token);
       localStorage.setItem("show_complete_profile_modal", "true");
+      document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
+      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
 
-      // Redirect based on user role
-      if (role === "admin") {
-        router.push("/admin/dashboard");
-      } else {
-        router.push("/user/dashboard");
-      }
+      window.location.assign("/dashboard");
     } else {
       router.push("/login");
     }
@@ -35,9 +33,9 @@ function CallbackContent() {
 
   return (
     <div className="flex flex-col items-center justify-center space-y-4">
-      <div className="size-10 animate-spin rounded-full border-4 border-violet-500 border-t-transparent"></div>
+      <SquareSpin size="lg" />
       <p className="text-sm font-medium text-slate-300">
-        Authenticating & signing you in...
+        Authenticating &amp; signing you in...
       </p>
     </div>
   );
@@ -46,7 +44,7 @@ function CallbackContent() {
 export default function AuthCallbackPage() {
   return (
     <main className="flex h-screen w-full items-center justify-center bg-[#07071a]">
-      <Suspense fallback={<div className="text-sm text-slate-400">Loading...</div>}>
+      <Suspense fallback={<SquareSpin size="lg" text="Loading..." />}>
         <CallbackContent />
       </Suspense>
     </main>

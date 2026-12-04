@@ -109,7 +109,7 @@ export function PricingCard({ plan, className }: PricingCardProps) {
         <Button
           size="lg"
           className={cn(
-            "w-full rounded-xl py-3 text-center text-sm font-bold transition-all hover:scale-[1.02] h-auto cursor-pointer",
+            "min-h-[44px] w-full rounded-xl py-3 text-center text-sm font-bold transition-all hover:scale-[1.02] h-auto cursor-pointer",
             plan.popular
               ? "bg-gradient-to-br from-violet-600 to-cyan-500 text-white shadow-[0_0_20px_rgba(124,58,237,0.4)] hover:opacity-95"
               : plan.isElite

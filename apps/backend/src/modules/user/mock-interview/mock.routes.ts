@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getTargetRoleController,
+  syncJdController,
   chatWithAlexController,
   evaluateAnswerController,
   generateQuestionsController,
@@ -14,11 +15,13 @@ const router = Router();
 // Protect mock interview endpoints with authentication
 router.use(authenticate);
 
-router.get("/",  getMockInterviewsController);
+router.get("/", getMockInterviewsController);
 router.get("/target-role", getTargetRoleController);
-router.post("/chat",  chatWithAlexController);
+router.post("/target-role", getTargetRoleController);
+router.post("/sync-jd", syncJdController);
+router.post("/chat", chatWithAlexController);
 router.post("/evaluate-answer", evaluateAnswerController);
-router.post("/generate-questions",  generateQuestionsController);
-router.post("/scorecard",  generateScorecardController);
+router.post("/generate-questions", generateQuestionsController);
+router.post("/scorecard", generateScorecardController);
 
 export default router;

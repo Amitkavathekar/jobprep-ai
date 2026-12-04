@@ -1,6 +1,7 @@
 "use client";
 
 import api, { getApiBaseUrl } from "@/lib/axios";
+import { buildSessionUserStub, clearCachedUser } from "@/services/userService";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,10 +11,16 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
+import { toast } from "sonner";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -39,8 +46,10 @@ const registerSchema = z
   .object({
     fullName: z
       .string()
+      .trim()
       .min(2, "Full name must be at least 2 characters")
-      .max(50, "Full name must be less than 50 characters"),
+      .max(50, "Full name must be less than 50 characters")
+      .regex(/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/, "Full name can only contain letters and spaces"),
 
     email: z
       .string()
@@ -106,6 +115,7 @@ export default function AuthCard({ type }: AuthCardProps) {
   //register form
   const registerForm = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
+    mode: "onChange",
     defaultValues: {
       fullName: "",
       email: "",
@@ -113,6 +123,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       confirmPassword: "",
     },
   });
+  const fullNameField = registerForm.register("fullName");
 //submit
 
   const onLogin = async (data: LoginFormData) => {
@@ -129,6 +140,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       const role = user?.role || response.data?.data?.role || response.data?.role;
 
       // Clean storage so data from a previously logged in employee does not leak
+      clearCachedUser();
       try {
         localStorage.clear();
         sessionStorage.clear();
@@ -138,24 +150,28 @@ export default function AuthCard({ type }: AuthCardProps) {
 
       if (token) {
         localStorage.setItem("token", token);
+        document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
       }
       if (user) {
-        localStorage.setItem("user", JSON.stringify(user));
+        localStorage.setItem("user", JSON.stringify(buildSessionUserStub(user)));
       }
+      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
       if (role !== "admin" && !user?.profile_completed) {
         localStorage.setItem("show_complete_profile_modal", "true");
       }
 
       if (role === "admin") {
-        router.push("/admin/dashboard");
+        toast.success("Welcome back, Admin!");
       } else {
-        router.push("/user/dashboard");
+        toast.success("Signed in successfully!");
       }
+      window.location.assign("/dashboard");
     } catch (error: any) {
     console.error("login error:", error);
         const message =
         error.response?.data?.message || "Invalid emailid or password";
     setAuthError(message);
+    toast.error(message);
     }
   };
 
@@ -169,16 +185,18 @@ export default function AuthCard({ type }: AuthCardProps) {
         password: data.password,
       });
 
+      toast.success("Account created successfully! Please sign in.");
       router.push("/login");
     } catch (error: any) {
       const message =
         error.response?.data?.message || "Registration failed. Please try again.";
       setAuthError(message);
+      toast.error(message);
     }
   };
 
   return (
-    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#07071a] px-5 py-10">
+    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#07071a] px-4 py-8 sm:px-5 sm:py-10">
       <Suspense fallback={null}>
         <SearchParamsHandler onError={setAuthError} />
       </Suspense>
@@ -190,7 +208,7 @@ export default function AuthCard({ type }: AuthCardProps) {
       <div className="relative w-full max-w-sm">
 
         <header className="mb-6 text-center">
-          <p className="bg-linear-to-r from-violet-400 to-cyan-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent">
+          <p className="bg-linear-to-r from-violet-400 to-cyan-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent sm:text-3xl">
             JobPrep AI
           </p>
 
@@ -201,13 +219,13 @@ export default function AuthCard({ type }: AuthCardProps) {
 
         <Card className="gap-0 overflow-hidden border-white/10 bg-white/6 py-0 text-slate-100 shadow-2xl shadow-purple-950/30 ring-white/10 backdrop-blur-2xl">
 
-          <CardHeader className="px-5 pt-5 pb-4">
+          <CardHeader className="px-4 pt-5 pb-4 sm:px-5">
 
             <nav className="mb-4 flex gap-1 rounded-lg bg-white/4 p-1">
 
               <Link
                 href="/login"
-                className={`flex-1 rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors ${isLogin
+                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors sm:min-h-[34px] ${isLogin
                     ? "bg-linear-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-violet-950/20"
                     : "text-slate-400 hover:text-white"
                   }`}
@@ -217,7 +235,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
               <Link
                 href="/register"
-                className={`flex-1 rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors ${!isLogin
+                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-md px-3 py-1.5 text-center text-xs font-semibold transition-colors sm:min-h-[34px] ${!isLogin
                     ? "bg-linear-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-violet-950/20"
                     : "text-slate-400 hover:text-white"
                   }`}
@@ -229,7 +247,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
           </CardHeader>
 
-          <CardContent className="px-5 pb-5">
+          <CardContent className="px-4 pb-5 sm:px-5">
 
             {authError && (
               <div className="mb-4 rounded-lg bg-red-500/10 p-2.5 text-center text-xs text-red-400 border border-red-500/20">
@@ -291,18 +309,27 @@ export default function AuthCard({ type }: AuthCardProps) {
                         {...loginForm.register("password")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowLoginPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={showLoginPassword ? "Hide password" : "Show password"}
-                      >
-                        {showLoginPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowLoginPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={showLoginPassword ? "Hide password" : "Show password"}
+                            >
+                              {showLoginPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showLoginPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {loginForm.formState.errors.password && (
@@ -328,7 +355,7 @@ export default function AuthCard({ type }: AuthCardProps) {
 
                   <Button
                     type="submit"
-                    className="h-9 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110"
+                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 sm:h-9"
                   >
                     Sign In →
                   </Button>
@@ -360,7 +387,14 @@ export default function AuthCard({ type }: AuthCardProps) {
                       type="text"
                       placeholder="Amit K"
                       autoComplete="name"
-                      {...registerForm.register("fullName")}
+                      {...fullNameField}
+                      onChange={(e) => {
+                        const sanitized = e.target.value.replace(/[^A-Za-z\s]/g, "");
+                        if (sanitized !== e.target.value) {
+                          e.target.value = sanitized;
+                        }
+                        fullNameField.onChange(e);
+                      }}
                       className="h-9 rounded-lg border-white/10 bg-white/4 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                     />
 
@@ -416,21 +450,35 @@ export default function AuthCard({ type }: AuthCardProps) {
                         id="password"
                         type={showRegisterPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          toast.warning("Pasting into the password field is not allowed.");
+                        }}
+                        onDrop={(e) => e.preventDefault()}
                         {...registerForm.register("password")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegisterPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={showRegisterPassword ? "Hide password" : "Show password"}
-                      >
-                        {showRegisterPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowRegisterPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={showRegisterPassword ? "Hide password" : "Show password"}
+                            >
+                              {showRegisterPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showRegisterPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {registerForm.formState.errors.password && (
@@ -457,23 +505,37 @@ export default function AuthCard({ type }: AuthCardProps) {
                         id="confirmPassword"
                         type={showRegisterConfirmPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          toast.warning("Pasting into the password field is not allowed.");
+                        }}
+                        onDrop={(e) => e.preventDefault()}
                         {...registerForm.register("confirmPassword")}
                         className="h-9 rounded-lg border-white/10 bg-white/4 pr-9 text-sm text-white placeholder:text-slate-500 focus-visible:border-violet-400 focus-visible:ring-violet-400/20"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegisterConfirmPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
-                        aria-label={
-                          showRegisterConfirmPassword ? "Hide confirm password" : "Show confirm password"
-                        }
-                      >
-                        {showRegisterConfirmPassword ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              onClick={() => setShowRegisterConfirmPassword((prev) => !prev)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors focus:outline-none"
+                              aria-label={
+                                showRegisterConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                              }
+                            >
+                              {showRegisterConfirmPassword ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="top" sideOffset={6}>
+                          {showRegisterConfirmPassword ? "Hide password" : "Show password"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
 
                     {registerForm.formState.errors.confirmPassword && (
@@ -488,7 +550,8 @@ export default function AuthCard({ type }: AuthCardProps) {
 
                   <Button
                     type="submit"
-                    className="h-9 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110"
+                    disabled={!registerForm.formState.isValid || registerForm.formState.isSubmitting}
+                    className="h-11 w-full rounded-lg bg-linear-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 sm:h-9"
                   >
                     Create Account →
                   </Button>
@@ -510,18 +573,18 @@ export default function AuthCard({ type }: AuthCardProps) {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 min-[481px]:grid-cols-2">
                   <button
                     type="button"
                     onClick={() => handleOAuth("google")}
-                    className="flex h-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none"
+                    className="flex h-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none sm:h-9"
                   >
                     Google
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOAuth("linkedin")}
-                    className="flex h-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none"
+                    className="flex h-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white focus:outline-none sm:h-9"
                   >
                     LinkedIn
                   </button>
