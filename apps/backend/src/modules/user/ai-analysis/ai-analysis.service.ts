@@ -15,6 +15,7 @@ import { uploadAndCreateResume } from "../resume/resume.service";
 export interface AIAnalysisOutput {
   id: string;
   jobResumeId?: string;
+  selectedTemplateId?: string;
   score: number;
   matchLevel: string;
   workingPoints: string[];
@@ -316,6 +317,7 @@ function buildParsedResumeViewFromDoc(
   return {
     // Exact ParsedResumeRecord fields used by ParsedResumePreviewModal
     _id: jr?._id?.toString(),
+    selected_template_id: jr?.selected_template_id || "",
     resume_title: jr?.resume_title || "",
     file_name: jr?.file_name || "",
     candidate_name: candidateName,
@@ -809,6 +811,7 @@ Return ONLY valid JSON:
   return {
     id: analysisDocId,
     jobResumeId,
+    selectedTemplateId: jobResumeDoc?.selected_template_id || "",
     score,
     matchLevel: matchLevelStr,
     workingPoints,
@@ -872,6 +875,7 @@ export async function getLatestAnalysis(userId?: string): Promise<AIAnalysisOutp
   return {
     id: doc._id.toString(),
     jobResumeId: doc.job_resume_id?.toString(),
+    selectedTemplateId: jr?.selected_template_id || "",
     score: typeof doc.match_score === "number" ? doc.match_score : 0,
     matchLevel:
       doc.match_level ||

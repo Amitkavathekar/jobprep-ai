@@ -11,6 +11,7 @@ import {
 
 export interface ParsedResumeRecord {
   _id?: string
+  selected_template_id?: string
   resume_title?: string
   file_name?: string
   candidate_name?: string
