@@ -50,6 +50,39 @@ function buildAtsFingerprint(
   return `${(resumeText || "").trim()}|||${(jobDescription || "").trim()}|||${(targetRole || "").trim().toLowerCase()}`;
 }
 
+function extractJobTitleFromJd(jdText?: string): string {
+  const trimmed = (jdText || "").trim();
+  if (!trimmed) return "";
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[•\-*▪▫‣●◦>\s]+/, "").trim())
+    .filter(Boolean);
+
+  for (const line of lines.slice(0, 10)) {
+    const labelMatch = line.match(
+      /^(?:job\s*title|role\s*title|position\s*title|role|position|designation)\s*[:\-–]\s*(.+)$/i
+    );
+    if (labelMatch?.[1]?.trim()) {
+      return labelMatch[1].trim().slice(0, 80);
+    }
+    const atMatch = line.match(
+      /^(.{3,70}?)\s+(?:at|@|\||–|—|-)\s+([A-Z][A-Za-z0-9&.,'()\s]{1,50})$/
+    );
+    if (atMatch?.[1]?.trim()) {
+      return atMatch[1].trim().slice(0, 80);
+    }
+  }
+
+  const sentenceMatch = trimmed.match(
+    /(?:we\s+are\s+(?:looking\s+for|hiring|seeking)|hiring\s+(?:for)?|seeking)\s+(?:a|an)\s+([A-Za-z0-9][A-Za-z0-9\s/+\-.&()]{2,65}?)(?:\s+(?:to\s+join|who\s+will|with\s+\d|at\s+|for\s+our)|[.,;\n]|$)/i
+  );
+  if (sentenceMatch?.[1]?.trim()) {
+    return sentenceMatch[1].trim().slice(0, 80);
+  }
+
+  return lines[0] ? lines[0].slice(0, 60) : "";
+}
+
 function computeRealKeywordCoverage(
   matchedSkills: string[],
   missingSkills: string[],
@@ -482,18 +515,25 @@ export default function ATSAnalysis({
       }
 
       let userId = "";
+      let jobResumeId = "";
       try {
         const userRaw = typeof window !== "undefined" ? localStorage.getItem("user") : null;
         if (userRaw) {
           const u = JSON.parse(userRaw);
           userId = u?.id || u?._id || "";
         }
+        jobResumeId =
+          (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
+          localStorage.getItem("jobprep_resume_id") ||
+          "";
       } catch {}
 
       const res = await api.post("/ats/analyze", {
         resumeText: resumeText.trim(),
         targetJobRole: effectiveRole || "Target Role",
         jobDescription: effectiveJd.trim(),
+        resumeName: resumeName || uploadedFileName || "",
+        jobResumeId,
       });
 
       if (res?.data?.success && res.data?.data) {
@@ -627,23 +667,21 @@ export default function ATSAnalysis({
 
         setFinalResumeRawText(finalResumeText);
 
-        // 3. Resolve Target Job Role from Step 3 parsed resume or Step 1 JD
-        let effectiveRole = "";
-        const editorParsedRaw =
-          (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
-          localStorage.getItem("jobprep_editor_parsed_resume");
-        if (editorParsedRaw) {
-          try {
-            const ep = JSON.parse(editorParsedRaw);
-            const editedTitle = ep?.job_title || ep?.parsed_data?.job_title || "";
-            if (editedTitle) {
-              effectiveRole = editedTitle;
-            }
-          } catch {}
-        }
-        if (!effectiveRole && targetJd.trim()) {
-          const firstLine = targetJd.trim().split("\n")[0].trim().slice(0, 60);
-          if (firstLine) effectiveRole = firstLine;
+        // 3. Resolve Target Job Role from uploaded JD first, then fallback to parsed resume
+        let effectiveRole = extractJobTitleFromJd(targetJd);
+        if (!effectiveRole) {
+          const editorParsedRaw =
+            (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
+            localStorage.getItem("jobprep_editor_parsed_resume");
+          if (editorParsedRaw) {
+            try {
+              const ep = JSON.parse(editorParsedRaw);
+              const editedTitle = ep?.job_title || ep?.parsed_data?.job_title || "";
+              if (editedTitle) {
+                effectiveRole = editedTitle;
+              }
+            } catch {}
+          }
         }
         if (!effectiveRole) {
           effectiveRole = "Target Role";

@@ -58,6 +58,7 @@ interface AdminSidebarProps {
   isOpen: boolean;
   onToggle: () => void;
   isMobileDrawer?: boolean;
+  pendingDeletionCount?: number;
 }
 
 export default function AdminSidebar({
@@ -67,6 +68,7 @@ export default function AdminSidebar({
   isOpen,
   onToggle,
   isMobileDrawer = false,
+  pendingDeletionCount = 0,
 }: AdminSidebarProps) {
   const width = isOpen ? 238 : 64;
 
@@ -241,6 +243,23 @@ export default function AdminSidebar({
                             <span style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 13, fontWeight: isActive ? 700 : 500 }}>
                               {item.label}
                             </span>
+                            {item.id === "admin-users" && pendingDeletionCount > 0 && (
+                              <span
+                                title={`${pendingDeletionCount} pending account deletion request(s)`}
+                                style={{
+                                  fontSize: 10,
+                                  fontFamily: "JetBrains Mono",
+                                  color: "#fda4af",
+                                  background: "rgba(244, 63, 94, 0.22)",
+                                  border: "1px solid rgba(244, 63, 94, 0.45)",
+                                  padding: "1px 6px",
+                                  borderRadius: 999,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {pendingDeletionCount}
+                              </span>
+                            )}
                             {item.tag && (
                               <span
                                 style={{

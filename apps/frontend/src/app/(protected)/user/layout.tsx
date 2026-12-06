@@ -8,6 +8,7 @@ import MembershipModalProvider from "@/components/MembershipModalProvider"
 import CompleteProfileModalProvider from "@/components/CompleteProfileModalProvider"
 import FloatingSupportWidget from "@/components/FloatingSupportWidget"
 import UserNotificationsWidget from "@/components/UserNotificationsWidget"
+import { AccountStatusGate } from "@/components/AccountStatusGate"
 
 export default function UserLayout({
   children,
@@ -36,7 +37,7 @@ export default function UserLayout({
           </div>
         </header>
         <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-8 pt-3 sm:px-6 md:px-7 lg:px-8">
-          {children}
+          <AccountStatusGate>{children}</AccountStatusGate>
         </div>
       </SidebarInset>
       <MembershipModalProvider />

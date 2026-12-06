@@ -4,12 +4,15 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  CheckCircle2,
   LayoutGrid,
   Loader2,
   ArrowLeft,
   Check,
   Download,
+  Save,
 } from "lucide-react";
+import { validateParsedResumeRecord } from "@/utils/resumeValidation";
 import { SquareSpin } from "@/components/ui/loader";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
@@ -791,6 +794,8 @@ export default function ResumeEditor({
   const [previewMode, setPreviewMode] = useState<"editor" | "gallery">("editor");
   const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [dbSaveState, setDbSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const lastToastErrorRef = useRef<string>("");
   const resumeSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeTemplateDocRef = useRef<ResumeDocument | null>(null);
 
@@ -1299,29 +1304,96 @@ export default function ResumeEditor({
     syncStructuredResumeToMongo(nextRecord);
   };
 
+  const showValidationToast = (message: string) => {
+    if (lastToastErrorRef.current !== message) {
+      lastToastErrorRef.current = message;
+      toast.error(message);
+      window.setTimeout(() => {
+        if (lastToastErrorRef.current === message) {
+          lastToastErrorRef.current = "";
+        }
+      }, 3000);
+    }
+  };
+
+  const saveResumeToMongoNow = async (
+    record: ParsedResumeRecord,
+    showSuccessToast = false
+  ): Promise<boolean> => {
+    const validation = validateParsedResumeRecord(record);
+    if (!validation.isValid) {
+      setDbSaveState("error");
+      toast.error(validation.errors[0].message);
+      return false;
+    }
+
+    if (!activeResumeId) {
+      return true;
+    }
+
+    if (resumeSyncTimerRef.current) {
+      clearTimeout(resumeSyncTimerRef.current);
+      resumeSyncTimerRef.current = null;
+    }
+
+    setDbSaveState("saving");
+    try {
+      const res = await api.put(`/resume/${activeResumeId}`, {
+        candidate_name: record.candidate_name ?? record.personal_details?.full_name ?? "",
+        job_title: record.job_title ?? record.parsed_data?.job_title ?? "",
+        contact_info: record.contact_info ?? record.parsed_data?.contact_info ?? "",
+        personal_details: record.personal_details ?? record.parsed_data?.personal_details,
+        resume_summary: record.resume_summary ?? record.parsed_data?.summary ?? "",
+        skills: record.skills ?? record.parsed_data?.skills ?? [],
+        work_experience: record.work_experience ?? record.parsed_data?.work_experience ?? [],
+        projects: record.projects ?? record.parsed_data?.projects ?? [],
+        education: record.education ?? record.parsed_data?.education ?? [],
+        certifications: record.certifications ?? record.parsed_data?.certifications ?? [],
+        achievements: record.achievements ?? record.parsed_data?.achievements ?? [],
+        parsed_data: record.parsed_data,
+      });
+      if (res.data?.success) {
+        setDbSaveState("saved");
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("jobprep_resumes_updated"));
+        }
+        if (showSuccessToast) {
+          toast.success("Resume changes saved to database!");
+        }
+        return true;
+      }
+      setDbSaveState("error");
+      toast.error(res.data?.message || "Failed to save resume to database.");
+      return false;
+    } catch (err: any) {
+      setDbSaveState("error");
+      const msg =
+        err?.response?.data?.message || "Could not save resume updates to database.";
+      toast.error(msg);
+      return false;
+    }
+  };
+
   const syncStructuredResumeToMongo = (record: ParsedResumeRecord) => {
+    const validation = validateParsedResumeRecord(record);
+    if (!validation.isValid) {
+      if (resumeSyncTimerRef.current) {
+        clearTimeout(resumeSyncTimerRef.current);
+        resumeSyncTimerRef.current = null;
+      }
+      setDbSaveState("error");
+      showValidationToast(
+        validation.errors[0]?.message || "Please fix invalid resume fields."
+      );
+      return;
+    }
+
     if (!activeResumeId) return;
     if (resumeSyncTimerRef.current) clearTimeout(resumeSyncTimerRef.current);
-    resumeSyncTimerRef.current = setTimeout(async () => {
-      try {
-        await api.put(`/resume/${activeResumeId}`, {
-          candidate_name: record.candidate_name ?? record.personal_details?.full_name ?? "",
-          job_title: record.job_title ?? record.parsed_data?.job_title ?? "",
-          contact_info: record.contact_info ?? record.parsed_data?.contact_info ?? "",
-          personal_details: record.personal_details ?? record.parsed_data?.personal_details,
-          resume_summary: record.resume_summary ?? record.parsed_data?.summary ?? "",
-          skills: record.skills ?? record.parsed_data?.skills ?? [],
-          work_experience: record.work_experience ?? record.parsed_data?.work_experience ?? [],
-          projects: record.projects ?? record.parsed_data?.projects ?? [],
-          education: record.education ?? record.parsed_data?.education ?? [],
-          certifications: record.certifications ?? record.parsed_data?.certifications ?? [],
-          achievements: record.achievements ?? record.parsed_data?.achievements ?? [],
-          parsed_data: record.parsed_data,
-        });
-      } catch (err) {
-        console.warn("Could not sync resume updates to MongoDB:", err);
-      }
-    }, 800);
+    setDbSaveState("saving");
+    resumeSyncTimerRef.current = setTimeout(() => {
+      void saveResumeToMongoNow(record, false);
+    }, 650);
   };
 
   const handleSelectTemplate = async (templateId: string) => {
@@ -1447,6 +1519,10 @@ export default function ResumeEditor({
   };
 
   const saveEdit = async (id: number) => {
+    if (!editText.trim() || editText.trim().length < 5) {
+      toast.error("Suggestion text must be at least 5 characters before applying.");
+      return;
+    }
     if (isOptLimitReached) {
       openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
       return;
@@ -1492,6 +1568,20 @@ export default function ResumeEditor({
     const nextOrder = getVisibleSectionKeys(updated, sectionOrder);
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(updated, nextOrder));
+
+    const validation = validateParsedResumeRecord(updated);
+    if (!validation.isValid) {
+      if (resumeSyncTimerRef.current) {
+        clearTimeout(resumeSyncTimerRef.current);
+        resumeSyncTimerRef.current = null;
+      }
+      setDbSaveState("error");
+      showValidationToast(
+        validation.errors[0]?.message || "Please fix invalid resume fields."
+      );
+      return;
+    }
+
     persistEditorStructuredState(updated, nextOrder, updated);
     syncStructuredResumeToMongo(updated);
   };
@@ -1638,6 +1728,11 @@ export default function ResumeEditor({
       document.activeElement.blur();
     }
 
+    if (parsedResumeRecord) {
+      const savedOk = await saveResumeToMongoNow(parsedResumeRecord, false);
+      if (!savedOk) return;
+    }
+
     const nextVer = version + 1;
     const cleanBaseName = candidateName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_");
     const fileName = `${cleanBaseName || "Resume"}_v${nextVer}`;
@@ -1746,11 +1841,15 @@ export default function ResumeEditor({
         <div className="flex w-full flex-col items-stretch gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <button
             className="btn-primary min-h-[44px] w-full px-4 py-2 text-[13px] sm:min-h-0 sm:w-auto"
-            onClick={() => {
+            onClick={async () => {
+              if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              if (parsedResumeRecord) {
+                const savedOk = await saveResumeToMongoNow(parsedResumeRecord, false);
+                if (!savedOk) return;
+              }
               try {
-                if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
-                  document.activeElement.blur();
-                }
                 const userId = getUserId();
                 let sectionsToPersist = editorSections;
                 const liveFromStorage =
@@ -2315,35 +2414,63 @@ export default function ResumeEditor({
               className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-3 sm:px-5"
             >
               <div className="min-w-0 flex-1 text-left">
-                <div className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                  Resume Preview
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                    Resume Preview
+                  </div>
+                  {dbSaveState === "saving" && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      Saving...
+                    </span>
+                  )}
+                  {dbSaveState === "saved" && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-2.5 w-2.5" />
+                      Saved
+                    </span>
+                  )}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400/60">
                   {resumeFileName}
                 </div>
               </div>
 
-              {/* Template Selector Button aligned right of Resume Preview */}
-              <button
-                type="button"
-                onClick={() =>
-                  setPreviewMode((prev) =>
-                    prev === "gallery" ? "editor" : "gallery"
-                  )
-                }
-                className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                  previewMode === "gallery"
-                    ? "border-violet-400 bg-violet-600 text-white shadow-lg shadow-violet-600/25"
-                    : "border-violet-500/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 hover:text-white"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5 text-violet-200" />
-                <span>
-                  {previewMode === "gallery"
-                    ? "Browse Templates"
-                    : `Template: ${getTemplate(selectedTemplateId || DEFAULT_TEMPLATE_ID).name}`}
-                </span>
-              </button>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {parsedResumeRecord && activeResumeId && (
+                  <button
+                    type="button"
+                    disabled={dbSaveState === "saving"}
+                    onClick={() => void saveResumeToMongoNow(parsedResumeRecord, true)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25 hover:text-white disabled:opacity-60 cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>Save</span>
+                  </button>
+                )}
+
+                {/* Template Selector Button aligned right of Resume Preview */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewMode((prev) =>
+                      prev === "gallery" ? "editor" : "gallery"
+                    )
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    previewMode === "gallery"
+                      ? "border-violet-400 bg-violet-600 text-white shadow-lg shadow-violet-600/25"
+                      : "border-violet-500/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 hover:text-white"
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-violet-200" />
+                  <span>
+                    {previewMode === "gallery"
+                      ? "Browse Templates"
+                      : `Template: ${getTemplate(selectedTemplateId || DEFAULT_TEMPLATE_ID).name}`}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div

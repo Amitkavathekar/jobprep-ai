@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
 import {
   fetchAdminUsersApi,
+  fetchDeletionRequestsApi,
   suspendUserApi,
   issueUserRefundApi,
   resetUserPasswordApi,
@@ -82,12 +84,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     });
   };
 
+  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
+
   // Load real data from MongoDB, no dummy data fallback
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [statsData, loadedUsers, loadedPlans, loadedCoupons] = await Promise.all([
+        const [statsData, loadedUsers, loadedPlans, loadedCoupons, delData] = await Promise.all([
           fetchDashboardStatsApi({
             period: dashboardDateFilter,
             startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
@@ -96,7 +100,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           fetchAdminUsersApi(),
           fetchPlansApi(),
           fetchCouponsApi(),
+          fetchDeletionRequestsApi(),
         ]);
+        setPendingDeletionCount(delData?.pendingCount || 0);
         if (statsData) {
           setDashboardStats(statsData);
         }
@@ -571,6 +577,21 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           )}
         </div>
       </div>
+
+      {pendingDeletionCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span>
+            <strong>{pendingDeletionCount}</strong> pending account deletion request
+            {pendingDeletionCount === 1 ? " requires" : "s require"} Admin confirmation or rejection.
+          </span>
+          <Link
+            href="/users?tab=deletion-requests"
+            className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+          >
+            Review Requests
+          </Link>
+        </div>
+      )}
 
       {isLoading ? (
         <div

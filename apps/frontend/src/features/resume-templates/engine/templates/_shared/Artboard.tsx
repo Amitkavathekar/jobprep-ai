@@ -1008,7 +1008,15 @@ function EditableContacts({
                 edit={edit}
                 value={text}
                 apply={(c, v) => {
-                  ;(c.basics.profiles ??= [])[i].label = v.trim()
+                  const prof = (c.basics.profiles ??= [])[i]
+                  if (!prof) return
+                  const next = v.trim()
+                  if (next && !/\s/.test(next) && next.includes('.')) {
+                    prof.url = /^https?:\/\//i.test(next) ? next : `https://${next}`
+                    prof.label = ''
+                  } else {
+                    prof.label = next
+                  }
                 }}
                 placeholder="Label"
                 label={L('{network} link text', { network: p.network || L('Profile') })}

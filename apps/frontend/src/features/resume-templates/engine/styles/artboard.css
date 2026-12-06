@@ -3783,9 +3783,12 @@
   .mode-preview .rm-section :is(.rm-chips-edit, .rm-inline-edit) .rm-add-btn:hover {
     opacity: 1;
   }
+  .mode-preview .rm-contact > .rm-title-link-btn,
   .mode-preview .rm-contact > .rm-title-link-btn.is-linked {
-    opacity: 0;
+    opacity: 0.55;
+    pointer-events: auto;
   }
+  .mode-preview .rm-contact:is(:hover, :focus-within) > .rm-title-link-btn,
   .mode-preview .rm-contact:is(:hover, :focus-within) > .rm-title-link-btn.is-linked {
     opacity: 1;
   }

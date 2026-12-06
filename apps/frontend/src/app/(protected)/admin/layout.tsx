@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { toast } from "sonner";
 import AdminSidebar from "@/components/admin-sidebar";
 import { ConfirmModal } from "@/components/common";
 import { usePathname, useRouter } from "next/navigation";
 import { AdminScreen } from "@/types";
+import { fetchDeletionRequestsApi } from "@/services/adminUserService";
 
 export default function AdminLayout({
   children,
@@ -14,8 +15,26 @@ export default function AdminLayout({
   const [isOpen, setIsOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
+  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
   const pathname = usePathname();
   const router = useRouter();
+
+  useEffect(() => {
+    let active = true;
+    const syncDeletionCount = async () => {
+      const data = await fetchDeletionRequestsApi();
+      if (active) {
+        setPendingDeletionCount(data.pendingCount || 0);
+      }
+    };
+    syncDeletionCount();
+    const handler = () => syncDeletionCount();
+    window.addEventListener("admin-deletion-requests-updated", handler);
+    return () => {
+      active = false;
+      window.removeEventListener("admin-deletion-requests-updated", handler);
+    };
+  }, [pathname]);
 
   const getActiveScreen = (): AdminScreen => {
     if (pathname.includes("/membership") || pathname.includes("/plans")) return "admin-membership";
@@ -69,6 +88,7 @@ export default function AdminLayout({
           onLogout={() => setIsLogoutConfirmOpen(true)}
           isOpen={isOpen}
           onToggle={() => setIsOpen(!isOpen)}
+          pendingDeletionCount={pendingDeletionCount}
         />
       </div>
 
@@ -92,6 +112,7 @@ export default function AdminLayout({
               isOpen={true}
               onToggle={() => setMobileMenuOpen(false)}
               isMobileDrawer
+              pendingDeletionCount={pendingDeletionCount}
             />
           </div>
         </div>

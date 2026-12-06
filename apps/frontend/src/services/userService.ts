@@ -1,5 +1,5 @@
 import api from "@/lib/axios";
-import type { UserProfile } from "@/types";
+import type { AccountDeletionRequestItem, UserProfile } from "@/types";
 
 export type { UserProfile };
 
@@ -25,6 +25,8 @@ export function buildSessionUserStub(user: Record<string, any>) {
     plan: user.plan || "Free",
     planId: user.planId || undefined,
     planExpiry: user.planExpiry || undefined,
+    status: user.status || "Active",
+    deletionStatus: user.deletionStatus || "None",
   };
 }
 
@@ -122,12 +124,76 @@ export async function changeUserPasswordApi(payload: {
   return res.data;
 }
 
-export async function deleteUserAccountApi(): Promise<{
+export async function toggleAccountStatusApi(
+  action?: "deactivate" | "reactivate"
+): Promise<{
+  success: boolean;
+  message: string;
+  data: {
+    status: string;
+    deactivatedAt?: string;
+    reactivatedAt?: string;
+    message: string;
+  };
+}> {
+  const res = await api.post("/users/account/toggle-status", action ? { action } : {});
+  if (res.data?.success && res.data.data) {
+    const newStatus = res.data.data.status;
+    cachedUser = cachedUser ? { ...cachedUser, status: newStatus } : cachedUser;
+    if (typeof window !== "undefined") {
+      try {
+        const storedRaw = localStorage.getItem("user");
+        if (storedRaw) {
+          const parsed = JSON.parse(storedRaw);
+          localStorage.setItem(
+            "user",
+            JSON.stringify({ ...parsed, status: newStatus })
+          );
+        }
+      } catch {}
+      notifyUserProfileUpdated();
+    }
+    await fetchCurrentUserApi();
+  }
+  return res.data;
+}
+
+export async function requestAccountDeletionApi(reason = ""): Promise<{
+  success: boolean;
+  message: string;
+  data: {
+    deletionRequested: boolean;
+    request: AccountDeletionRequestItem;
+    message: string;
+  };
+}> {
+  const res = await api.post("/users/account/deletion-request", { reason });
+  if (res.data?.success) {
+    await fetchCurrentUserApi();
+  }
+  return res.data;
+}
+
+export async function getAccountDeletionStatusApi(): Promise<{
+  accountStatus: string;
+  deletionStatus: string;
+  deletionRequestedAt: string | null;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  retentionUntil: string | null;
+  latestRequest: AccountDeletionRequestItem | null;
+  requests: AccountDeletionRequestItem[];
+}> {
+  const res = await api.get("/users/account/deletion-status");
+  return res.data?.data;
+}
+
+export async function deleteUserAccountApi(reason = ""): Promise<{
   success: boolean;
   message: string;
 }> {
-  const res = await api.delete("/users/account");
-  cachedUser = null;
+  const res = await api.delete("/users/account", { data: { reason } });
+  await fetchCurrentUserApi();
   return res.data;
 }
 

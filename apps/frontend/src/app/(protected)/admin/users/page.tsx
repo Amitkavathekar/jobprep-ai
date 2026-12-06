@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { toast } from "sonner";
-import { AdminUser, AdminScreen } from "@/types";
+import { AdminUser, AdminScreen, AccountDeletionRequestItem } from "@/types";
 import {
   fetchAdminUsersApi,
+  fetchDeletionRequestsApi,
   suspendUserApi,
   issueUserRefundApi,
   resetUserPasswordApi,
@@ -14,11 +15,15 @@ import { PlanData } from "@/components/admin/PlanModal";
 import { logAdminActivity } from "@/services/activityLogService";
 import UserDirectory from "@/features/admin/components/UserDirectory";
 import UserDetailView from "@/features/admin/components/UserDetailView";
+import DeletionRequestsSection from "@/features/admin/components/DeletionRequestsSection";
 import { SquareSpin } from "@/components/ui/loader";
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [plans, setPlans] = useState<PlanData[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestItem[]>([]);
+  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
+  const [activeTab, setActiveTab] = useState<"directory" | "deletion-requests">("directory");
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const activeAdminScreen: AdminScreen = "admin-users";
@@ -31,25 +36,33 @@ export default function AdminUsersPage() {
     });
   };
 
+  const loadData = useCallback(async () => {
+    try {
+      const [userData, planData, delData] = await Promise.all([
+        fetchAdminUsersApi(),
+        fetchPlansApi(),
+        fetchDeletionRequestsApi(),
+      ]);
+      setUsers(userData);
+      setPlans(planData);
+      setDeletionRequests(delData.requests || []);
+      setPendingDeletionCount(delData.pendingCount || 0);
+    } catch (err) {
+      console.error("Error loading users & plans from database:", err);
+      toast.error("Failed to load candidate directory from database.");
+    }
+  }, []);
+
   useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
-      try {
-        const [userData, planData] = await Promise.all([
-          fetchAdminUsersApi(),
-          fetchPlansApi(),
-        ]);
-        setUsers(userData);
-        setPlans(planData);
-      } catch (err) {
-        console.error("Error loading users & plans from database:", err);
-        toast.error("Failed to load candidate directory from database.");
-      } finally {
-        setIsLoading(false);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("tab") === "deletion-requests") {
+        setActiveTab("deletion-requests");
       }
     }
-    loadData();
-  }, []);
+    setIsLoading(true);
+    loadData().finally(() => setIsLoading(false));
+  }, [loadData]);
 
   const promptSuspendUser = async (user: AdminUser) => {
     const toastId = toast.loading(`Updating status for ${user.name}...`);
@@ -76,14 +89,65 @@ export default function AdminUsersPage() {
   return (
     <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
       {/* Page Header */}
-      <div style={{ marginBottom: 24 }}>
-        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "white" }}>
-          👥 Candidate &amp; User Directory
-        </h2>
-        <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-          Manage registered candidate accounts, active subscriptions, payment adjustments, and security privileges.
-        </p>
+      <div style={{ marginBottom: 20 }} className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "white" }}>
+            👥 Candidate &amp; User Directory
+          </h2>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
+            Manage registered candidate accounts, active subscriptions, payment adjustments, deletion approvals, and security privileges.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab("directory")}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "directory"
+                ? "bg-pink-500/20 text-pink-300 border border-pink-500/40"
+                : "text-slate-300 hover:bg-white/5"
+            }`}
+          >
+            All Candidates ({users.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedUserDetail(null);
+              setActiveTab("deletion-requests");
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "deletion-requests"
+                ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                : "text-slate-300 hover:bg-white/5"
+            }`}
+          >
+            Deletion Requests
+            {pendingDeletionCount > 0 && (
+              <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {pendingDeletionCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
+
+      {!isLoading && pendingDeletionCount > 0 && activeTab === "directory" && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span>
+            <strong>{pendingDeletionCount}</strong> account deletion request
+            {pendingDeletionCount === 1 ? " awaits" : "s await"} Admin review and confirmation.
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveTab("deletion-requests")}
+            className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+          >
+            Review Deletion Requests
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div
@@ -99,7 +163,13 @@ export default function AdminUsersPage() {
       ) : (
         /* 4. USERS: USER DIRECTORY & USER DETAIL VIEW */
         activeAdminScreen === 'admin-users' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          activeTab === "deletion-requests" ? (
+            <DeletionRequestsSection
+              requests={deletionRequests}
+              onUpdated={loadData}
+            />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             {selectedUserDetail ? (
               <UserDetailView
                 user={selectedUserDetail}
@@ -161,7 +231,8 @@ export default function AdminUsersPage() {
                 />
               </Suspense>
             )}
-          </div>
+            </div>
+          )
         )
       )}
     </div>

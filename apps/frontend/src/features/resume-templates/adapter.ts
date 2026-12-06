@@ -535,8 +535,8 @@ export function applyCVAurumDocumentToParsedResume(
     .join(", ");
   const portfolio = cleanPlainField(b.url);
 
-  let linkedin = prevPersonal.linkedin || "";
-  let github = prevPersonal.github || "";
+  let linkedin = Array.isArray(b.profiles) ? "" : prevPersonal.linkedin || "";
+  let github = Array.isArray(b.profiles) ? "" : prevPersonal.github || "";
   const otherLinks: string[] = [];
   for (const prof of b.profiles || []) {
     const net = (prof.network || "").toLowerCase();
@@ -556,7 +556,7 @@ export function applyCVAurumDocumentToParsedResume(
     portfolio,
     linkedin,
     github,
-    other_links: otherLinks.length > 0 ? otherLinks : prevPersonal.other_links,
+    other_links: Array.isArray(b.profiles) ? otherLinks : prevPersonal.other_links,
   };
 
   const nextContactParts = [email, phone, city, portfolio, linkedin, github, ...otherLinks]
@@ -575,13 +575,19 @@ export function applyCVAurumDocumentToParsedResume(
     description: mergeSummaryAndHighlights(w.summary, w.highlights),
   }));
 
-  const nextProjects = (c.projects || []).map((p) => ({
-    name: cleanPlainField(p.name),
-    duration: joinDateRange(p.startDate, p.endDate),
-    technologies: (p.keywords || []).map((k) => cleanPlainField(k)).filter(Boolean).join(", "),
-    description: mergeSummaryAndHighlights(p.description, p.highlights),
-    url: cleanPlainField(p.url) || undefined,
-  }));
+  const nextProjects = (c.projects || []).map((p) => {
+    const primaryUrl =
+      cleanPlainField(p.url) ||
+      (p.links || []).map((l) => cleanPlainField(l.url)).find(Boolean) ||
+      "";
+    return {
+      name: cleanPlainField(p.name),
+      duration: joinDateRange(p.startDate, p.endDate),
+      technologies: (p.keywords || []).map((k) => cleanPlainField(k)).filter(Boolean).join(", "),
+      description: mergeSummaryAndHighlights(p.description, p.highlights),
+      url: primaryUrl || undefined,
+    };
+  });
 
   const nextEducation = (c.education || []).map((e) => ({
     degree: [e.studyType, e.area].map((v) => cleanPlainField(v)).filter(Boolean).join(" — "),

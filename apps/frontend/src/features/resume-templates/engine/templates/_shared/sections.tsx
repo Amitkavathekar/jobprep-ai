@@ -1068,6 +1068,7 @@ function ItemHead({
               clickable={opts?.linksClickable !== false}
               extra={linkExtra}
               onChange={(v) => edit((c) => setHref(c, v))}
+              onRemove={() => edit((c) => setHref(c, ''))}
             />
           ) : null}
         </div>
@@ -2037,6 +2038,7 @@ function Projects({ doc, edit, opts }: { doc: ResumeDocument; edit?: EditFn; opt
                         }}
                         onClick={(e) => {
                           e.preventDefault()
+                          e.stopPropagation()
                           open(e)
                         }}
                       >
@@ -2131,6 +2133,7 @@ function Projects({ doc, edit, opts }: { doc: ResumeDocument; edit?: EditFn; opt
                                 }}
                                 onClick={(e) => {
                                   e.preventDefault()
+                                  e.stopPropagation()
                                   open(e)
                                 }}
                               >
@@ -2909,6 +2912,7 @@ function Certificates({ doc, edit, opts }: { doc: ResumeDocument; edit?: EditFn;
                         }}
                         onClick={(e) => {
                           e.preventDefault()
+                          e.stopPropagation()
                           open(e)
                         }}
                       >

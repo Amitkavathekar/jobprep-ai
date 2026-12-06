@@ -301,6 +301,8 @@ export default function UserDirectory({
             options={[
               { label: 'All Statuses', value: 'All' },
               { label: 'Active', value: 'Active' },
+              { label: 'Deactivated', value: 'Deactivated' },
+              { label: 'Deleted', value: 'Deleted' },
               { label: 'Suspended', value: 'Suspended' },
               { label: 'Expired', value: 'Expired' },
             ]}
@@ -403,28 +405,44 @@ export default function UserDirectory({
 
                     {/* Status Badge */}
                     <td style={{ padding: 10 }}>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          borderRadius: 4,
-                          fontSize: 11,
-                          fontWeight: 600,
-                          background:
-                            usr.status === 'Active'
-                              ? 'rgba(16, 185, 129, 0.15)'
-                              : usr.status === 'Suspended'
-                                ? 'rgba(239, 68, 68, 0.15)'
-                                : 'rgba(234, 179, 8, 0.15)',
-                          color:
-                            usr.status === 'Active'
-                              ? '#34d399'
-                              : usr.status === 'Suspended'
-                                ? '#f87171'
-                                : '#facc15',
-                        }}
-                      >
-                        {usr.status}
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 4,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background:
+                              usr.status === 'Active'
+                                ? 'rgba(16, 185, 129, 0.15)'
+                                : usr.status === 'Suspended' || usr.status === 'Deleted'
+                                  ? 'rgba(239, 68, 68, 0.15)'
+                                  : usr.status === 'Deactivated'
+                                    ? 'rgba(249, 115, 22, 0.15)'
+                                    : 'rgba(234, 179, 8, 0.15)',
+                            color:
+                              usr.status === 'Active'
+                                ? '#34d399'
+                                : usr.status === 'Suspended' || usr.status === 'Deleted'
+                                  ? '#f87171'
+                                  : usr.status === 'Deactivated'
+                                    ? '#fb923c'
+                                    : '#facc15',
+                          }}
+                        >
+                          {usr.status}
+                        </span>
+                        {usr.deletionStatus === 'Pending' && (
+                          <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 600 }}>
+                            Deletion Pending
+                          </span>
+                        )}
+                        {usr.status === 'Deleted' && usr.retentionUntil && (
+                          <span style={{ fontSize: 10, color: '#94a3b8' }}>
+                            Retained until {usr.retentionUntil}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Joined Date */}
