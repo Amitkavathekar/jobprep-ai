@@ -2,7 +2,11 @@ import { Schema, Types, model } from "mongoose";
 
 export interface IAtsAnalysesCombinedReport {
   user_id: Types.ObjectId;
+  job_resume_id?: Types.ObjectId;
   target_job_role: string;
+  jd_job_title?: string;
+  resume_name?: string;
+  report_name?: string;
   company?: string;
   overall_match_score: number;
   ats_parse_score: number;
@@ -24,10 +28,30 @@ const AtsAnalysesCombinedReportSchema = new Schema<IAtsAnalysesCombinedReport>(
       required: true,
       index: true,
     },
+    job_resume_id: {
+      type: Schema.Types.ObjectId,
+      ref: "JobResume",
+      required: false,
+    },
     target_job_role: {
       type: String,
       required: true,
       trim: true,
+    },
+    jd_job_title: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    resume_name: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    report_name: {
+      type: String,
+      trim: true,
+      default: "",
     },
     company: {
       type: String,

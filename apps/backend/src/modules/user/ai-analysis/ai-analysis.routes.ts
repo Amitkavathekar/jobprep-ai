@@ -6,20 +6,21 @@ import {
   getLatestAnalysisController,
 } from "./ai-analysis.controller";
 import { resumeUpload } from "../../../middlewares/upload.middleware";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 
 const router = Router();
 
 router.post(
   "/analyze",
   authenticate,
+  requireActiveAccount,
   resumeUpload.single("resume"),
   analyzeController,
 );
 
-router.post("/editor-suggestions", authenticate, getEditorSuggestionsController);
-router.get("/latest", authenticate, getLatestAnalysisController);
-router.post("/clear", authenticate, clearLatestAnalysisController);
-router.delete("/latest", authenticate, clearLatestAnalysisController);
+router.post("/editor-suggestions", authenticate, requireActiveAccount, getEditorSuggestionsController);
+router.get("/latest", authenticate, requireActiveAccount, getLatestAnalysisController);
+router.post("/clear", authenticate, requireActiveAccount, clearLatestAnalysisController);
+router.delete("/latest", authenticate, requireActiveAccount, clearLatestAnalysisController);
 
 export default router;

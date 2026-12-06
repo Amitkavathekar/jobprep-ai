@@ -1,8 +1,12 @@
 import type { Request, Response, NextFunction } from "express";
 import { analyzeResume } from "./ats.service";
 import { AtsAnalysesCombinedReport } from "../reports/ats-analysis-combined-report.model";
+import { JobResume } from "../resume/resume.model";
 import { logUserActivity } from "../users/user-activity.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
+import { Types } from "mongoose";
+import { extractJobTitleFromJd, isGenericRoleName } from "../../../shared/utils/jd-parser.util";
+import { UserModel } from "../users/user.model";
 import {
   checkFeatureLimit,
   incrementFeatureUsage,
@@ -42,6 +46,38 @@ export async function analyzeResumeController(
       return;
     }
 
+    const dbUser = await UserModel.findById(userId)
+      .select("status isDeleted")
+      .lean();
+
+    if (!dbUser || (dbUser as any).isDeleted || dbUser.status === "Deleted") {
+      res.status(HTTP_STATUS.FORBIDDEN).json({
+        success: false,
+        accountDeleted: true,
+        message: "Your account has been deleted and can no longer be accessed.",
+      });
+      return;
+    }
+
+    if (dbUser.status === "Suspended") {
+      res.status(HTTP_STATUS.FORBIDDEN).json({
+        success: false,
+        accountSuspended: true,
+        message: "Your account has been suspended. Please contact support.",
+      });
+      return;
+    }
+
+    if (dbUser.status === "Deactivated") {
+      res.status(HTTP_STATUS.FORBIDDEN).json({
+        success: false,
+        accountDeactivated: true,
+        message:
+          "Your account is currently deactivated. Please reactivate your account in Danger Zone to access this feature.",
+      });
+      return;
+    }
+
     // 1. Backend validation of subscription expiry & feature limit
     const limitCheck = await checkFeatureLimit(userId, "ats_scan");
     if (!limitCheck.allowed) {
@@ -69,12 +105,59 @@ export async function analyzeResumeController(
       return;
     }
 
+    const requestedJobResumeId =
+      typeof req.body.jobResumeId === "string" && Types.ObjectId.isValid(req.body.jobResumeId.trim())
+        ? req.body.jobResumeId.trim()
+        : undefined;
+
+    let linkedResumeDoc: any = null;
+    if (requestedJobResumeId) {
+      linkedResumeDoc = await JobResume.findOne({
+        _id: new Types.ObjectId(requestedJobResumeId),
+        user_id: new Types.ObjectId(userId),
+      })
+        .select("_id file_name resume_title job_description_raw")
+        .lean()
+        .catch(() => null);
+    } else if (!file) {
+      linkedResumeDoc = await JobResume.findOne({
+        user_id: new Types.ObjectId(userId),
+      })
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .select("_id file_name resume_title job_description_raw")
+        .lean()
+        .catch(() => null);
+    }
+
+    const effectiveJobDescription =
+      (typeof req.body.jobDescription === "string" && req.body.jobDescription.trim()) ||
+      linkedResumeDoc?.job_description_raw ||
+      "";
+
+    const resolvedResumeName =
+      file?.originalname?.trim() ||
+      (typeof req.body.resumeName === "string" && req.body.resumeName.trim()) ||
+      linkedResumeDoc?.file_name?.trim() ||
+      linkedResumeDoc?.resume_title?.trim() ||
+      "";
+
     // 2. Perform ATS analysis
     const analysis = await analyzeResume(
       file || resumeText.trim(),
       req.body.targetJobRole,
-      req.body.jobDescription,
+      effectiveJobDescription,
     );
+
+    const jdMeta = extractJobTitleFromJd(effectiveJobDescription);
+    const actualJdJobTitle =
+      (!isGenericRoleName(analysis.targetJobRole) && analysis.targetJobRole) ||
+      (!isGenericRoleName(jdMeta.jobTitle) && jdMeta.jobTitle) ||
+      analysis.targetJobRole;
+    const resolvedCompany =
+      (typeof req.body.company === "string" && req.body.company.trim()) ||
+      analysis.company ||
+      jdMeta.company ||
+      "Target Role Application";
 
     let savedReportId: string | undefined = undefined;
 
@@ -82,8 +165,12 @@ export async function analyzeResumeController(
       try {
         const saved = await AtsAnalysesCombinedReport.create({
           user_id: userId,
-          target_job_role: analysis.targetJobRole,
-          company: req.body.company?.trim() || "Target Role Application",
+          job_resume_id: linkedResumeDoc?._id,
+          target_job_role: actualJdJobTitle,
+          jd_job_title: actualJdJobTitle,
+          resume_name: resolvedResumeName,
+          report_name: actualJdJobTitle,
+          company: resolvedCompany,
           overall_match_score: analysis.score,
           ats_parse_score: analysis.score,
           matched_skills: analysis.matchedSkills,
@@ -98,9 +185,9 @@ export async function analyzeResumeController(
         await logUserActivity(
           userId,
           "ats_scan",
-          `ATS Compatibility Scan: ${analysis.targetJobRole} (${analysis.score}/100)`,
-          `Evaluated ${analysis.targetJobRole} application with ${analysis.matchedSkills?.length || 0} matched skills`,
-          { score: analysis.score, role: analysis.targetJobRole }
+          `ATS Compatibility Scan: ${actualJdJobTitle} (${analysis.score}/100)`,
+          `Evaluated ${resolvedResumeName || actualJdJobTitle} with ${analysis.matchedSkills?.length || 0} matched skills`,
+          { score: analysis.score, role: actualJdJobTitle, resumeName: resolvedResumeName }
         );
       } catch (err) {
         console.error("Failed to persist ATS analysis report to history:", err);

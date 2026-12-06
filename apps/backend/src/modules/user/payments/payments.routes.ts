@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 import {
   createPaymentOrder,
   verifyPayment,
@@ -16,11 +16,11 @@ const router = Router();
 router.post("/webhook", razorpayWebhookHandler);
 
 // Protected endpoints for candidates
-router.post("/create-order", authenticate, createPaymentOrder);
-router.post("/verify", authenticate, verifyPayment);
-router.get("/my-transactions", authenticate, getMyTransactions);
-router.get("/invoices", authenticate, getMyInvoices);
-router.get("/invoices/:invoiceId", authenticate, getMyInvoiceDetail);
-router.get("/invoices/:invoiceId/pdf", authenticate, getMyInvoicePdf);
+router.post("/create-order", authenticate, requireActiveAccount, createPaymentOrder);
+router.post("/verify", authenticate, requireActiveAccount, verifyPayment);
+router.get("/my-transactions", authenticate, requireActiveAccount, getMyTransactions);
+router.get("/invoices", authenticate, requireActiveAccount, getMyInvoices);
+router.get("/invoices/:invoiceId", authenticate, requireActiveAccount, getMyInvoiceDetail);
+router.get("/invoices/:invoiceId/pdf", authenticate, requireActiveAccount, getMyInvoicePdf);
 
 export default router;

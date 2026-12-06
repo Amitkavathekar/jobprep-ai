@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 import {
   getATSReportsController,
   getInterviewReportsController,
@@ -11,7 +11,7 @@ import {
 const router = Router();
 
 // Secure all user reports routes
-router.use(authenticate);
+router.use(authenticate, requireActiveAccount);
 
 router.get("/ats", getATSReportsController);
 router.get("/interviews", getInterviewReportsController);

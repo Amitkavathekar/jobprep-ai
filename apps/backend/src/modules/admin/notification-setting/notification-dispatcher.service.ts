@@ -134,7 +134,8 @@ export async function dispatchCouponAnnouncementAlert(coupon: any): Promise<void
       : "All Plans";
 
   const users = await UserModel.find({
-    status: { $ne: "Suspended" },
+    status: { $nin: ["Suspended", "Deactivated", "Deleted"] },
+    isDeleted: { $ne: true },
     email: { $exists: true, $ne: "" },
   })
     .select("_id email fullName")
@@ -238,7 +239,8 @@ export async function dispatchBroadcastRuleAlert(
   }
 
   const users = await UserModel.find({
-    status: { $ne: "Suspended" },
+    status: { $nin: ["Suspended", "Deactivated", "Deleted"] },
+    isDeleted: { $ne: true },
     email: { $exists: true, $ne: "" },
   })
     .select("email fullName")
@@ -302,7 +304,13 @@ export async function processSubscriptionRenewalAlerts(): Promise<{
 
   for (const sub of expiringSubs) {
     const userDoc = sub.userId as any;
-    if (!userDoc || !userDoc._id || userDoc.status === "Suspended" || !userDoc.email) {
+    if (
+      !userDoc ||
+      !userDoc._id ||
+      ["Suspended", "Deactivated", "Deleted"].includes(userDoc.status) ||
+      userDoc.isDeleted ||
+      !userDoc.email
+    ) {
       continue;
     }
     const planDoc = sub.membershipPlanId as any;
@@ -323,7 +331,8 @@ export async function processSubscriptionRenewalAlerts(): Promise<{
 
   // 2. Also check User documents whose planExpiry is within 3 days
   const expiringUsers = await UserModel.find({
-    status: { $ne: "Suspended" },
+    status: { $nin: ["Suspended", "Deactivated", "Deleted"] },
+    isDeleted: { $ne: true },
     plan: { $nin: ["None", "Free", "free", "none", ""] },
     planExpiry: { $gt: now, $lte: windowEnd },
     email: { $exists: true, $ne: "" },

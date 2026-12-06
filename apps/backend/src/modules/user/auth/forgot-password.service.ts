@@ -17,6 +17,9 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   if (!user) {
     throw new NotFoundError("No account found with this email address");
   }
+  if ((user as any).isDeleted || user.status === "Deleted") {
+    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  }
 
   // Generate 6-digit numeric OTP
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
@@ -104,6 +107,9 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   const user = await UserModel.findOne({ email });
   if (!user) {
     throw new NotFoundError("User account not found");
+  }
+  if ((user as any).isDeleted || user.status === "Deleted") {
+    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
   }
 
   // Hash new password and update user

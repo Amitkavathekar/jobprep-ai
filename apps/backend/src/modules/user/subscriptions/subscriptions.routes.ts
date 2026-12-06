@@ -5,7 +5,7 @@ import {
   checkFeatureLimitHandler,
   consumeFeatureLimitHandler,
 } from "./subscription.controller";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 
 const router = Router();
 
@@ -16,9 +16,9 @@ router.get("/plans", getAdminPlans);
 router.get("/my-subscription", authenticate, getMySubscriptionHandler);
 
 // POST /api/subscriptions/check-limit (Authenticated - validate specific feature allowance)
-router.post("/check-limit", authenticate, checkFeatureLimitHandler);
+router.post("/check-limit", authenticate, requireActiveAccount, checkFeatureLimitHandler);
 
 // POST /api/subscriptions/consume-limit (Authenticated - check and increment feature usage)
-router.post("/consume-limit", authenticate, consumeFeatureLimitHandler);
+router.post("/consume-limit", authenticate, requireActiveAccount, consumeFeatureLimitHandler);
 
 export default router;

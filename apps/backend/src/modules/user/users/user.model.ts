@@ -123,8 +123,39 @@ const UserSchema = new Schema({
 
     status: {
       type: String,
-      enum: ["Active", "Suspended", "Expired"],
+      enum: ["Active", "Suspended", "Expired", "Deactivated", "Deleted"],
       default: "Active",
+    },
+
+    deactivatedAt: {
+      type: Date,
+    },
+
+    reactivatedAt: {
+      type: Date,
+    },
+
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+
+    deletedAt: {
+      type: Date,
+    },
+
+    retentionUntil: {
+      type: Date,
+    },
+
+    deletionStatus: {
+      type: String,
+      enum: ["None", "Pending", "Confirmed", "Rejected"],
+      default: "None",
+    },
+
+    deletionRequestedAt: {
+      type: Date,
     },
 
     plan: {

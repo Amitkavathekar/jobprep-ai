@@ -3,9 +3,14 @@ import { groq, GROQ_MODEL, GROQ_MAX_TOKENS } from "../../../config/groq.config";
 import { extractResumeText } from "../../../services/pdf-parser.service";
 import { repairTruncatedJSON } from "../../../services/resume-parser.service";
 import { validateATSRequest } from "./ats.validation";
+import {
+  extractJobTitleFromJd,
+  isGenericRoleName,
+} from "../../../shared/utils/jd-parser.util";
 
 export interface ATSAnalysisResult {
   targetJobRole: string;
+  company?: string;
   score: number;
   summary: string;
   matchedSkills: string[];
@@ -59,7 +64,8 @@ function parseAIResponse(content: string): ATSAnalysisResult {
     totalSkills > 0 ? Math.round((matchedSkills.length / totalSkills) * 100) : 0;
 
   return {
-    targetJobRole: getString(data.targetJobRole),
+    targetJobRole: getString(data.targetJobRole).trim(),
+    company: getString(data.company).trim() || undefined,
     score:
       typeof data.score === "number" && Number.isFinite(data.score)
         ? Math.max(0, Math.min(100, Math.round(data.score)))
@@ -121,7 +127,9 @@ Calculate "score" (0 to 100) objectively using this weighted rubric:
 - ATS Structure & Completeness (15 points): clear contact info, summary, experience, skills, education, and standard date formatting.
 
 Analyze strictly based on the actual resume text and job description above:
-1. "score": Integer from 0 to 100 computed from the weighted rubric above.
+1. "targetJobRole": Extract the exact job title/role from the JOB DESCRIPTION (or TARGET ROLE if no JD is given). Do NOT use generic placeholders like "Target Role".
+2. "company": Company name if explicitly mentioned in the JOB DESCRIPTION, otherwise "".
+3. "score": Integer from 0 to 100 computed from the weighted rubric above.
 2. "matchedSkills": All specific technical skills, tools, frameworks, and domain competencies required by the JD/role that ARE explicitly present in the resume (up to 15 items).
 3. "missingSkills": Specific technical skills, tools, or qualifications required by the JD/role that are NOT present in the resume (up to 15 items).
 4. "strengths": Up to 5 concrete strengths found in this resume relative to the JD/role.
@@ -134,7 +142,8 @@ Only consider skills actually mentioned in the resume as matched. Do not invent 
 Return ONLY valid JSON in this format:
 
 {
-  "targetJobRole": ${JSON.stringify(targetJobRole)},
+  "targetJobRole": "<exact job title from JD or target role>",
+  "company": "<company name from JD or empty string>",
   "score": <0-100>,
   "summary": "<concise 1-2 sentence assessment>",
   "matchedSkills": [],
@@ -199,8 +208,28 @@ Return ONLY valid JSON in this format:
   // 8. Parse AI response
   const analysis = parseAIResponse(content);
 
-  // 9. Set validated job role
-  analysis.targetJobRole = targetJobRole;
+  // 9. Resolve actual JD job title instead of generic role names
+  const jdExtracted = extractJobTitleFromJd(jobDescription);
+  if (jobDescription?.trim()) {
+    if (!isGenericRoleName(analysis.targetJobRole)) {
+      analysis.targetJobRole = analysis.targetJobRole.trim();
+    } else if (!isGenericRoleName(jdExtracted.jobTitle)) {
+      analysis.targetJobRole = jdExtracted.jobTitle;
+    } else if (!isGenericRoleName(targetJobRole)) {
+      analysis.targetJobRole = targetJobRole;
+    } else {
+      analysis.targetJobRole = targetJobRole;
+    }
+    if (!analysis.company && jdExtracted.company) {
+      analysis.company = jdExtracted.company;
+    }
+  } else {
+    analysis.targetJobRole = !isGenericRoleName(targetJobRole)
+      ? targetJobRole
+      : !isGenericRoleName(analysis.targetJobRole)
+      ? analysis.targetJobRole.trim()
+      : targetJobRole;
+  }
 
   return analysis;
 }
