@@ -35,7 +35,6 @@ export interface KeywordCategory {
 export interface Recommendation {
   priority: "Critical" | "High" | "Medium" | "Low";
   text: string;
-  fix: string;
 }
 
 // Dynamic ATS keyword rules fetched from MongoDB database
@@ -393,7 +392,6 @@ export default function ATSAnalysis({
       dynamicRecs.push({
         priority: "High",
         text: `Incorporate missing keywords '${missing.slice(0, 4).join("', '")}' in your skills or experience sections.`,
-        fix: "Add keywords",
       });
     }
     if (Array.isArray(d.recommendations) && d.recommendations.length > 0) {
@@ -401,7 +399,6 @@ export default function ATSAnalysis({
         dynamicRecs.push({
           priority: idx === 0 ? "Critical" : idx === 1 ? "High" : "Medium",
           text: r,
-          fix: "Auto-fix",
         });
       });
     }
@@ -410,7 +407,6 @@ export default function ATSAnalysis({
         dynamicRecs.push({
           priority: "Critical",
           text: w,
-          fix: "Edit resume",
         });
       });
     }
@@ -1319,13 +1315,6 @@ export default function ATSAnalysis({
               <span className="min-w-0 flex-1 text-[13px] text-slate-200/80">
                 {r.text}
               </span>
-              <button
-                type="button"
-                className="btn-ghost min-h-[40px] w-full shrink-0 px-3.5 py-1.5 text-xs sm:min-h-0 sm:w-auto"
-                onClick={() => handleNav("resume-editor")}
-              >
-                {r.fix}
-              </button>
             </div>
           );
         };
