@@ -9,6 +9,7 @@ export interface DashboardFilterQuery {
   period?: "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom" | string;
   startDate?: string;
   endDate?: string;
+  status?: "All" | "Active" | "Suspended" | string;
   page?: number;
   limit?: number;
 }
@@ -43,12 +44,27 @@ export interface DashboardStatsResponse {
   activeSubscribers: number;
   conversionRate: string;
   freeOrExpiredUsers: number;
+  suspendedUsers: number;
   mocksCompleted: number;
   mocksGrowth: string;
   totalRevenue: string;
   yoyGrowth: string;
   revenueChartData: RevenueChartPoint[];
   planDistribution: PlanDistributionStats;
+}
+
+function normalizeStatusFilter(status?: string): "all" | "active" | "suspended" {
+  const norm = typeof status === "string" ? status.trim().toLowerCase() : "all";
+  if (norm === "active") return "active";
+  if (norm === "suspended") return "suspended";
+  return "all";
+}
+
+function matchesUserStatusFilter(user: AdminUserResponse, status?: string): boolean {
+  const norm = normalizeStatusFilter(status);
+  if (norm === "active") return user.status === "Active";
+  if (norm === "suspended") return user.status === "Suspended";
+  return true;
 }
 
 /**
@@ -96,11 +112,12 @@ export function getDateRange(query: DashboardFilterQuery): { start?: Date; end?:
 export async function getDashboardStatsService(query: DashboardFilterQuery): Promise<DashboardStatsResponse> {
   const { start, end, prevStart, prevEnd } = getDateRange(query);
   const now = new Date();
+  const normalizedStatus = normalizeStatusFilter(query.status);
 
   const [allUsers, allTxns] = await Promise.all([
     getAdminUsersService(),
     TransactionModel.find({ status: "Success" })
-      .select("amount createdAt completedAt")
+      .select("userId userEmail amount createdAt completedAt")
       .lean()
       .catch((err) => {
         console.warn("Could not query transactions for revenue:", err);
@@ -108,8 +125,9 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
       }),
   ]);
 
-  // Filter users based on registration date window
+  // Filter users based on registration date window and dashboard user status filter
   const filteredUsers = allUsers.filter((u) => {
+    if (!matchesUserStatusFilter(u, normalizedStatus)) return false;
     if (!start || !end) return true;
     if (!u.joined || u.joined === "N/A") return true;
     const jDate = new Date(u.joined);
@@ -122,6 +140,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   let totalUsersGrowth = "+0.0%";
   if (prevStart && prevEnd) {
     const prevUsers = allUsers.filter((u) => {
+      if (!matchesUserStatusFilter(u, normalizedStatus)) return false;
       if (!u.joined || u.joined === "N/A") return false;
       const jDate = new Date(u.joined);
       return jDate >= prevStart && jDate <= prevEnd;
@@ -151,6 +170,11 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     (u) => !u.plan || u.plan === "None" || u.status === "Expired"
   ).length;
 
+  // Suspended accounts
+  const suspendedUsers = filteredUsers.filter(
+    (u) => u.status === "Suspended"
+  ).length;
+
   // Real Mock Interviews completed count
   const mocksCompleted = filteredUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
 
@@ -158,6 +182,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   let mocksGrowth = "+0.0%";
   if (prevStart && prevEnd) {
     const prevUsers = allUsers.filter((u) => {
+      if (!matchesUserStatusFilter(u, normalizedStatus)) return false;
       if (!u.joined || u.joined === "N/A") return false;
       const jDate = new Date(u.joined);
       return jDate >= prevStart && jDate <= prevEnd;
@@ -173,8 +198,28 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     }
   }
 
+  // Scope transactions by selected user status when Active/Suspended filter is active
+  let statusFilteredTxns = allTxns;
+  if (normalizedStatus !== "all") {
+    const matchingUserIds = new Set<string>();
+    const matchingEmails = new Set<string>();
+    for (const u of allUsers) {
+      if (matchesUserStatusFilter(u, normalizedStatus)) {
+        matchingUserIds.add(u.id);
+        if (u.email) {
+          matchingEmails.add(u.email.toLowerCase().trim());
+        }
+      }
+    }
+    statusFilteredTxns = allTxns.filter((t: any) => {
+      const uid = t.userId ? String(t.userId) : "";
+      const email = t.userEmail ? String(t.userEmail).toLowerCase().trim() : "";
+      return (uid && matchingUserIds.has(uid)) || (email && matchingEmails.has(email));
+    });
+  }
+
   // Total Revenue from successful transactions in the selected date window
-  const windowTxns = allTxns.filter((t: any) => {
+  const windowTxns = statusFilteredTxns.filter((t: any) => {
     if (!start || !end) return true;
     const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
     if (!tDate) return true;
@@ -246,7 +291,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   }
 
   // Populate buckets with real transaction amounts
-  for (const t of allTxns) {
+  for (const t of statusFilteredTxns) {
     const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
     if (!tDate) continue;
     for (const b of buckets) {
@@ -282,7 +327,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   const currentWindowRev = windowTxns.reduce((acc, t: any) => acc + (t.amount || 0), 0);
   let prevRev = 0;
   if (prevStart && prevEnd) {
-    for (const t of allTxns) {
+    for (const t of statusFilteredTxns) {
       const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
       if (tDate && tDate >= prevStart && tDate <= prevEnd) {
         prevRev += (t.amount || 0);
@@ -345,6 +390,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     activeSubscribers,
     conversionRate,
     freeOrExpiredUsers,
+    suspendedUsers,
     mocksCompleted,
     mocksGrowth,
     totalRevenue,
@@ -367,18 +413,12 @@ export async function getDashboardCandidatesService(query: DashboardFilterQuery)
   const { page = 1, limit = 8 } = query;
   const { start, end } = getDateRange(query);
 
-  const [allUsers, allTxns] = await Promise.all([
+  const [allUsers] = await Promise.all([
     getAdminUsersService(),
-    TransactionModel.find({ status: "Success" })
-      .select("amount createdAt completedAt")
-      .lean()
-      .catch((err) => {
-        console.warn("Could not query transactions for revenue:", err);
-        return [] as any[];
-      }),
   ]);
 
   const filtered = allUsers.filter((u) => {
+    if (!matchesUserStatusFilter(u, query.status)) return false;
     if (!start || !end) return true;
     if (!u.joined || u.joined === "N/A") return true;
     const jDate = new Date(u.joined);
@@ -403,22 +443,16 @@ export async function getDashboardCandidatesService(query: DashboardFilterQuery)
  * Fetch candidates matching a specific KPI modal drill-down
  */
 export async function getDashboardDrilldownService(
-  type: "total" | "active" | "unsubscribed" | "interviews",
+  type: "total" | "active" | "unsubscribed" | "suspended" | "interviews",
   query: DashboardFilterQuery
 ): Promise<AdminUserResponse[]> {
   const { start, end } = getDateRange(query);
-  const [allUsers, allTxns] = await Promise.all([
+  const [allUsers] = await Promise.all([
     getAdminUsersService(),
-    TransactionModel.find({ status: "Success" })
-      .select("amount createdAt completedAt")
-      .lean()
-      .catch((err) => {
-        console.warn("Could not query transactions for revenue:", err);
-        return [] as any[];
-      }),
   ]);
 
   const filtered = allUsers.filter((u) => {
+    if (!matchesUserStatusFilter(u, query.status)) return false;
     if (!start || !end) return true;
     if (!u.joined || u.joined === "N/A") return true;
     const jDate = new Date(u.joined);
@@ -432,6 +466,8 @@ export async function getDashboardDrilldownService(
       return filtered.filter((u) => u.plan && u.plan !== "None" && u.status === "Active");
     case "unsubscribed":
       return filtered.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
+    case "suspended":
+      return filtered.filter((u) => u.status === "Suspended");
     case "interviews":
       return filtered.filter((u) => (u.mockCount || 0) > 0);
     default:

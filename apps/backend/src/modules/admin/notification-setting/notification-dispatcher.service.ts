@@ -4,7 +4,10 @@ import { ensureDefaultNotificationSettings } from "./notification-setting.servic
 import { MailService } from "../../../services/mail.service";
 import { UserModel } from "../../user/users/user.model";
 import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
-import { NotificationDeliveryLogModel } from "../../user/notifications/user-notification.model";
+import {
+  NotificationDeliveryLogModel,
+  UserNotificationModel,
+} from "../../user/notifications/user-notification.model";
 import {
   createWebsiteNotificationService,
   parseCouponExpiryEnd,
@@ -65,23 +68,25 @@ export async function dispatchAdminTicketResponseAlert(params: {
     }
   }
 
-  if (rule.channel === "email") {
-    if (!resolvedEmail || !resolvedEmail.includes("@")) {
-      return;
+  if (rule.channel === "email" && resolvedEmail && resolvedEmail.includes("@")) {
+    try {
+      await MailService.sendTicketResponseEmail({
+        to: resolvedEmail,
+        candidateName: resolvedName,
+        ticketId: params.ticketId,
+        subject: params.subject,
+        status: params.status,
+        adminResponse: params.responseMessage,
+      });
+    } catch (err) {
+      console.error(
+        `[NotificationDispatcher] Failed ticket response email to ${resolvedEmail}:`,
+        err
+      );
     }
-
-    await MailService.sendTicketResponseEmail({
-      to: resolvedEmail,
-      candidateName: resolvedName,
-      ticketId: params.ticketId,
-      subject: params.subject,
-      status: params.status,
-      adminResponse: params.responseMessage,
-    });
-    return;
   }
 
-  if (rule.channel === "website" && resolvedUserId) {
+  if (resolvedUserId) {
     await createWebsiteNotificationService({
       ruleId: rule.notificationId,
       type: "support",
@@ -277,6 +282,170 @@ export async function dispatchBroadcastRuleAlert(
   };
 }
 
+interface RenewalCandidate {
+  userId: string;
+  email: string;
+  fullName: string;
+  planName: string;
+  expiryDate: Date;
+}
+
+async function deliverRenewalAlertForCandidate(
+  candidate: RenewalCandidate,
+  rule: { notificationId: string; channel: string },
+  now: Date
+): Promise<boolean> {
+  const referenceKey = candidate.expiryDate.toISOString().slice(0, 10);
+  const websiteNotifId = `notif-renewal-${candidate.userId}-${referenceKey}`;
+
+  const [alreadySent, existingWebsiteNotif] = await Promise.all([
+    NotificationDeliveryLogModel.findOne({
+      ruleId: rule.notificationId,
+      userId: candidate.userId,
+      referenceKey,
+    }).lean(),
+    UserNotificationModel.exists({ notificationId: websiteNotifId }),
+  ]);
+
+  if (alreadySent && existingWebsiteNotif) return false;
+
+  const daysRemaining = Math.max(
+    1,
+    Math.ceil((candidate.expiryDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))
+  );
+
+  let delivered = false;
+
+  try {
+    if (rule.channel === "email" && !alreadySent && candidate.email.includes("@")) {
+      try {
+        await MailService.sendSubscriptionRenewalEmail({
+          to: candidate.email,
+          candidateName: candidate.fullName,
+          planName: candidate.planName,
+          expiryDate: candidate.expiryDate,
+          daysRemaining,
+        });
+        delivered = true;
+      } catch (emailErr) {
+        console.error(
+          `[NotificationDispatcher] Failed renewal email to ${candidate.email}:`,
+          emailErr
+        );
+      }
+    }
+
+    if (!existingWebsiteNotif) {
+      const formattedDate = candidate.expiryDate.toLocaleDateString("en-IN", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+      await createWebsiteNotificationService({
+        notificationId: websiteNotifId,
+        ruleId: rule.notificationId,
+        type: "renewal",
+        title: `Subscription Renewal Alert: ${candidate.planName}`,
+        message: `Your ${candidate.planName} plan expires on ${formattedDate} (in ${daysRemaining} day${
+          daysRemaining === 1 ? "" : "s"
+        }). Renew now to avoid interruption.`,
+        audience: "user",
+        targetUserId: candidate.userId,
+        expiresAt: candidate.expiryDate,
+        metadata: {
+          planName: candidate.planName,
+          expiryDate: candidate.expiryDate.toISOString(),
+          daysRemaining,
+        },
+      });
+      delivered = true;
+    }
+
+    if (!alreadySent && delivered) {
+      await NotificationDeliveryLogModel.create({
+        ruleId: rule.notificationId,
+        userId: candidate.userId,
+        referenceKey,
+        channel: rule.channel,
+      }).catch(() => {});
+    }
+
+    return delivered;
+  } catch (err) {
+    console.error(
+      `[NotificationDispatcher] Failed subscription renewal alert for ${candidate.email}:`,
+      err
+    );
+    return false;
+  }
+}
+
+export async function syncSubscriptionRenewalAlertForUser(userId: string): Promise<void> {
+  if (!Types.ObjectId.isValid(userId)) return;
+
+  const rule = await getNotificationRule("notif-mon-1");
+  if (!rule || !rule.enabled) return;
+
+  const now = new Date();
+  const windowEnd = new Date(now.getTime() + THREE_DAYS_MS);
+
+  const userDoc = await UserModel.findById(userId)
+    .select("_id email fullName status isDeleted plan planExpiry")
+    .lean();
+
+  if (
+    !userDoc ||
+    ["Suspended", "Deactivated", "Deleted"].includes(userDoc.status) ||
+    userDoc.isDeleted ||
+    !userDoc.email
+  ) {
+    return;
+  }
+
+  let candidate: RenewalCandidate | null = null;
+
+  const expiringSub = await SubscriptionModel.findOne({
+    userId: userDoc._id,
+    expiryDate: { $gt: now, $lte: windowEnd },
+  })
+    .populate("membershipPlanId", "name")
+    .sort({ expiryDate: -1 })
+    .lean();
+
+  if (expiringSub) {
+    const planDoc = expiringSub.membershipPlanId as any;
+    const planName = planDoc?.name || userDoc.plan || "Membership";
+    if (planName.toLowerCase() !== "none" && planName.toLowerCase() !== "free") {
+      candidate = {
+        userId: String(userDoc._id),
+        email: String(userDoc.email).trim(),
+        fullName: userDoc.fullName || "Candidate",
+        planName,
+        expiryDate: new Date(expiringSub.expiryDate),
+      };
+    }
+  } else if (
+    userDoc.plan &&
+    !["none", "free", ""].includes(userDoc.plan.trim().toLowerCase()) &&
+    userDoc.planExpiry
+  ) {
+    const expiry = new Date(userDoc.planExpiry);
+    if (expiry > now && expiry <= windowEnd) {
+      candidate = {
+        userId: String(userDoc._id),
+        email: String(userDoc.email).trim(),
+        fullName: userDoc.fullName || "Candidate",
+        planName: userDoc.plan,
+        expiryDate: expiry,
+      };
+    }
+  }
+
+  if (candidate) {
+    await deliverRenewalAlertForCandidate(candidate, rule, now);
+  }
+}
+
 export async function processSubscriptionRenewalAlerts(): Promise<{
   checked: number;
   sent: number;
@@ -289,16 +458,13 @@ export async function processSubscriptionRenewalAlerts(): Promise<{
   const now = new Date();
   const windowEnd = new Date(now.getTime() + THREE_DAYS_MS);
 
-  const candidates = new Map<
-    string,
-    { userId: string; email: string; fullName: string; planName: string; expiryDate: Date }
-  >();
+  const candidates = new Map<string, RenewalCandidate>();
 
   // 1. Check active Subscription documents expiring within 3 days
   const expiringSubs = await SubscriptionModel.find({
     expiryDate: { $gt: now, $lte: windowEnd },
   })
-    .populate("userId", "email fullName status plan")
+    .populate("userId", "email fullName status isDeleted plan")
     .populate("membershipPlanId", "name")
     .lean();
 
@@ -356,67 +522,9 @@ export async function processSubscriptionRenewalAlerts(): Promise<{
   let sent = 0;
 
   for (const candidate of candidates.values()) {
-    if (!candidate.email.includes("@")) continue;
-
-    const referenceKey = candidate.expiryDate.toISOString().slice(0, 10);
-    const alreadySent = await NotificationDeliveryLogModel.findOne({
-      ruleId: rule.notificationId,
-      userId: candidate.userId,
-      referenceKey,
-    }).lean();
-
-    if (alreadySent) continue;
-
-    const daysRemaining = Math.max(
-      1,
-      Math.ceil((candidate.expiryDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))
-    );
-
-    try {
-      if (rule.channel === "email") {
-        await MailService.sendSubscriptionRenewalEmail({
-          to: candidate.email,
-          candidateName: candidate.fullName,
-          planName: candidate.planName,
-          expiryDate: candidate.expiryDate,
-          daysRemaining,
-        });
-      } else {
-        const formattedDate = candidate.expiryDate.toLocaleDateString("en-IN", {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-        });
-        await createWebsiteNotificationService({
-          ruleId: rule.notificationId,
-          type: "renewal",
-          title: `Subscription Renewal Alert: ${candidate.planName}`,
-          message: `Your ${candidate.planName} plan expires on ${formattedDate} (in ${daysRemaining} day${
-            daysRemaining === 1 ? "" : "s"
-          }). Renew now to avoid interruption.`,
-          audience: "user",
-          targetUserId: candidate.userId,
-          expiresAt: candidate.expiryDate,
-          metadata: {
-            planName: candidate.planName,
-            expiryDate: candidate.expiryDate.toISOString(),
-            daysRemaining,
-          },
-        });
-      }
-
-      await NotificationDeliveryLogModel.create({
-        ruleId: rule.notificationId,
-        userId: candidate.userId,
-        referenceKey,
-        channel: rule.channel,
-      });
+    const delivered = await deliverRenewalAlertForCandidate(candidate, rule, now);
+    if (delivered) {
       sent += 1;
-    } catch (err) {
-      console.error(
-        `[NotificationDispatcher] Failed subscription renewal alert for ${candidate.email}:`,
-        err
-      );
     }
   }
 

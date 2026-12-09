@@ -172,6 +172,8 @@ function buildUserAudienceFilter(userId: string) {
   return audienceConditions;
 }
 
+const DUAL_CHANNEL_RULE_IDS = new Set(["notif-mon-1", "notif-sup-1"]);
+
 export async function getUserNotificationsService(userId: string) {
   await ensureDefaultNotificationSettings();
   await syncActiveCouponWebsiteNotifications();
@@ -204,7 +206,9 @@ export async function getUserNotificationsService(userId: string) {
     .filter((doc) => {
       const rule = settingsMap.get(doc.ruleId);
       if (!rule) return true;
-      return Boolean(rule.enabled && rule.channel === "website");
+      if (!rule.enabled) return false;
+      if (DUAL_CHANNEL_RULE_IDS.has(doc.ruleId)) return true;
+      return rule.channel === "website";
     })
     .map((doc) => ({
       id: doc.notificationId || String(doc._id),
