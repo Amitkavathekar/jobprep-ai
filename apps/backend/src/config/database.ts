@@ -5,7 +5,12 @@ async function connectDb() {
     const mongoUri = process.env.MONGODB_URI || '';
       
     const dbName =  'jobprep-ai';
-    await mongoose.connect(mongoUri, { dbName });
+    await mongoose.connect(mongoUri, {
+      dbName,
+      maxPoolSize: 20,
+      minPoolSize: 5,
+      serverSelectionTimeoutMS: 10000,
+    });
     console.log('Connected to MongoDB database');
 
     try {

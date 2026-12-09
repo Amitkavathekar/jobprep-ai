@@ -29,7 +29,8 @@ export async function listResumesController(
     }
 
     const search = typeof req.query.search === "string" ? req.query.search : undefined;
-    const resumes = await getUserResumes(userId, { search });
+    const summary = req.query.summary === "1" || req.query.summary === "true";
+    const resumes = await getUserResumes(userId, { search, summary });
 
     res.status(HTTP_STATUS.OK).json({
       success: true,

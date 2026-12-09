@@ -39,7 +39,14 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
       });
     }
 
-    const user = await UserModel.findById(userId).lean();
+    const [user, subscriptionDetails] = await Promise.all([
+      UserModel.findById(userId).lean(),
+      getUserSubscriptionAndUsage(userId).catch((subErr) => {
+        console.warn("Could not retrieve subscription details for user:", subErr);
+        return null;
+      }),
+    ]);
+
     if (!user) {
       return res.status(HTTP_STATUS.NOT_FOUND).json({
         success: false,
@@ -48,13 +55,6 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
     }
 
     const { passwordHash, ...safeUser } = user;
-
-    let subscriptionDetails: any = null;
-    try {
-      subscriptionDetails = await getUserSubscriptionAndUsage(userId);
-    } catch (subErr) {
-      console.warn("Could not retrieve subscription details for user:", subErr);
-    }
 
     const userData: any = {
       ...safeUser,
