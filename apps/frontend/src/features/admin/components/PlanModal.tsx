@@ -401,10 +401,17 @@ interface PlanModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (plan: PlanData) => void;
+  onDelete?: (plan: PlanData) => void;
   initialData?: PlanData | null;
 }
 
-export default function PlanModal({ isOpen, onClose, onSave, initialData }: PlanModalProps) {
+export default function PlanModal({
+  isOpen,
+  onClose,
+  onSave,
+  onDelete,
+  initialData,
+}: PlanModalProps) {
   const [activeTab, setActiveTab] = useState<ModalTab>("general");
   const [name, setName] = useState(initialData?.name || "");
   const [description, setDescription] = useState(initialData?.description || "");
@@ -621,23 +628,45 @@ export default function PlanModal({ isOpen, onClose, onSave, initialData }: Plan
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            aria-label="Close plan modal"
-            onClick={onClose}
-            style={{
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              color: "#94a3b8",
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              cursor: "pointer",
-              fontSize: 16,
-            }}
-          >
-            ✕
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {initialData && onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(initialData)}
+                style={{
+                  background: "rgba(239, 68, 68, 0.12)",
+                  border: "1px solid rgba(239, 68, 68, 0.35)",
+                  color: "#f87171",
+                  height: 32,
+                  padding: "0 12px",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Delete Plan
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Close plan modal"
+              onClick={onClose}
+              style={{
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                color: "#94a3b8",
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                cursor: "pointer",
+                fontSize: 16,
+              }}
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Modal Body: Left Tabbed Configuration + Right Live Customer Preview */}

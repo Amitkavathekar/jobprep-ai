@@ -627,7 +627,6 @@ export default function SupportTicketsScreen() {
                     { label: "Open (Pending Review)", value: "Open" },
                     { label: "In Progress (Under Investigation)", value: "In Progress" },
                     { label: "✓ Resolved (Issue Fixed)", value: "Resolved" },
-                    { label: "Closed (Archived)", value: "Closed" },
                   ]}
                   triggerStyle={{
                     padding: "10px 14px",

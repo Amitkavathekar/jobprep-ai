@@ -1,507 +1,911 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Coupon } from "@/types";
-import { DEFAULT_COUPONS } from "@/services/couponService";
+import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
+import EmptyState from "./EmptyState";
+import UserDetailView from "./UserDetailView";
+import { FilterDropdown } from "@/components/common";
+import type { KpiModalType } from "./KpiDrilldownModal";
+
+const KpiDrilldownModal = dynamic(
+  () => import("./KpiDrilldownModal"),
+  { ssr: false }
+);
+
+type KpiUserFilter = "All" | "Active" | "Suspended";
 
 interface AdminMembershipScreenProps {
   plans: PlanData[];
-  coupons: Coupon[];
+  coupons?: Coupon[];
+  users?: AdminUser[];
   onAddPlan: () => void;
   onEditPlan: (plan: PlanData) => void;
-  onToggleStatus: (plan: PlanData) => void;
-  onDeletePlan: (plan: PlanData) => void;
+  onToggleStatus?: (plan: PlanData) => void;
+  onDeletePlan?: (plan: PlanData) => void;
+  onSuspendUser?: (user: AdminUser) => void;
+  onIssueRefund?: (user: AdminUser, amount: string) => void;
+  onResetPassword?: (user: AdminUser) => void;
 }
 
-const ACCENT_COLORS = [
-  "#38bdf8", // cyan
+const DASHBOARD_PLAN_COLORS = [
+  "#00c2ff", // Dashboard Card 2 cyan
+  "#ff2a7a", // Dashboard Card 3 pink
+  "#f87171", // Dashboard Card 4 coral/red
   "#a855f7", // purple
-  "#ec4899", // pink
-  "#34d399", // emerald
   "#f59e0b", // amber
-  "#06b6d4", // sky
-  "#8b5cf6", // violet
-  "#f43f5e", // rose
+  "#38bdf8", // sky
 ];
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return `rgba(255, 255, 255, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getPlanKey(plan: PlanData, fallbackIdx?: number): string {
+  return plan.id || plan.name || String(fallbackIdx ?? 0);
+}
+
+function doesUserMatchPlan(user: AdminUser, plan: PlanData): boolean {
+  const userPlanNorm = (user.plan || "None").trim().toLowerCase();
+  if (!userPlanNorm || userPlanNorm === "none") return false;
+  const planNameNorm = plan.name.trim().toLowerCase();
+  const durationNorm = (plan.duration || "").trim().toLowerCase();
+  return (
+    userPlanNorm === planNameNorm ||
+    (durationNorm !== "" && userPlanNorm === durationNorm)
+  );
+}
+
+function filterUsersByKpiStatus(
+  list: AdminUser[],
+  filter: KpiUserFilter
+): AdminUser[] {
+  if (filter === "Active") {
+    return list.filter((u) => u.status === "Active");
+  }
+  if (filter === "Suspended") {
+    return list.filter((u) => u.status === "Suspended");
+  }
+  return list;
+}
 
 export default function AdminMembershipScreen({
   plans,
-  coupons,
+  users = [],
   onAddPlan,
   onEditPlan,
-  onToggleStatus,
-  onDeletePlan,
+  onSuspendUser = () => {},
+  onIssueRefund = () => {},
+  onResetPassword = () => {},
 }: AdminMembershipScreenProps) {
-  const router = useRouter();
-  const displayPlans = plans || [];
+  const sortedPlans = useMemo(() => {
+    return [...(plans || [])].sort((a, b) => (a.months || 0) - (b.months || 0));
+  }, [plans]);
+
+  // Global Top User Status Filter
+  const [userStatusFilter, setUserStatusFilter] = useState<KpiUserFilter>("All");
+
+  // Plans Table Filter & Pagination States
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 8;
+
+  // Drilldown & User Detail States
+  const [drilldownConfig, setDrilldownConfig] = useState<{
+    title: string;
+    icon: string;
+    filterLabel: string;
+    type: KpiModalType;
+    planKey: string | "TOTAL";
+    userFilter: KpiUserFilter;
+  } | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+
+  const selectedUserDetail = useMemo(() => {
+    if (!selectedUserId) return null;
+    return users.find((u) => u.id === selectedUserId) ?? null;
+  }, [selectedUserId, users]);
+
+  // All users who hold a membership plan (not "None")
+  const allPlanUsers = useMemo(() => {
+    return users.filter((u) => {
+      const p = (u.plan || "None").trim().toLowerCase();
+      return p !== "" && p !== "none";
+    });
+  }, [users]);
+
+  const totalPlanActiveUsers = useMemo(
+    () => allPlanUsers.filter((u) => u.status === "Active"),
+    [allPlanUsers]
+  );
+
+  const totalPlanSuspendedUsers = useMemo(
+    () => allPlanUsers.filter((u) => u.status === "Suspended"),
+    [allPlanUsers]
+  );
+
+  // Fallback total count when users array hasn't loaded or is empty
+  const fallbackTotalSubscribers = useMemo(
+    () => sortedPlans.reduce((sum, p) => sum + (p.subscribersCount || 0), 0),
+    [sortedPlans]
+  );
+
+  const totalCardDisplayCount = useMemo(() => {
+    if (users.length === 0 && userStatusFilter === "All") {
+      return fallbackTotalSubscribers;
+    }
+    return filterUsersByKpiStatus(allPlanUsers, userStatusFilter).length;
+  }, [users.length, fallbackTotalSubscribers, allPlanUsers, userStatusFilter]);
+
+  // Compute per-plan user counts
+  const planMetricsByKey = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        all: AdminUser[];
+        activeCount: number;
+        suspendedCount: number;
+        totalCount: number;
+      }
+    >();
+
+    sortedPlans.forEach((plan, idx) => {
+      const key = getPlanKey(plan, idx);
+      const matched = allPlanUsers.filter((u) => doesUserMatchPlan(u, plan));
+      const activeCount =
+        users.length > 0
+          ? matched.filter((u) => u.status === "Active").length
+          : plan.subscribersCount || 0;
+      const suspendedCount = matched.filter((u) => u.status === "Suspended").length;
+      const totalCount =
+        users.length > 0 ? matched.length : plan.subscribersCount || 0;
+
+      map.set(key, {
+        all: matched,
+        activeCount,
+        suspendedCount,
+        totalCount,
+      });
+    });
+
+    return map;
+  }, [sortedPlans, allPlanUsers, users.length]);
+
+  // Users for active KPI Drilldown Modal
+  const drilldownUsers = useMemo(() => {
+    if (!drilldownConfig) return [];
+    if (drilldownConfig.planKey === "TOTAL") {
+      return filterUsersByKpiStatus(allPlanUsers, drilldownConfig.userFilter);
+    }
+    const targetPlan = sortedPlans.find(
+      (p, idx) => getPlanKey(p, idx) === drilldownConfig.planKey
+    );
+    const matched = targetPlan
+      ? allPlanUsers.filter((u) => doesUserMatchPlan(u, targetPlan))
+      : [];
+    return filterUsersByKpiStatus(matched, drilldownConfig.userFilter);
+  }, [drilldownConfig, allPlanUsers, sortedPlans]);
+
+  // Filtered plans for the table below
+  const filteredPlans = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedPlans.filter((plan) => {
+      if (statusFilter !== "All" && plan.status !== statusFilter) {
+        return false;
+      }
+
+      if (q) {
+        const matchesName = plan.name.toLowerCase().includes(q);
+        const matchesDuration = (plan.duration || "").toLowerCase().includes(q);
+        const matchesStatus = plan.status.toLowerCase().includes(q);
+        if (!matchesName && !matchesDuration && !matchesStatus) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [sortedPlans, statusFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredPlans.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedPlans = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredPlans.slice(start, start + pageSize);
+  }, [filteredPlans, safePage]);
+
+  const resetTableFilters = () => {
+    setSearchQuery("");
+    setStatusFilter("All");
+    setCurrentPage(1);
+  };
+
+  const openTotalDrilldown = (filter: KpiUserFilter) => {
+    const type: KpiModalType =
+      filter === "Active"
+        ? "active"
+        : filter === "Suspended"
+        ? "suspended"
+        : "total";
+    setDrilldownConfig({
+      title:
+        filter === "All"
+          ? "Total Plan Users Directory"
+          : `${filter} Plan Users Directory`,
+      icon: filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "👥",
+      filterLabel: `All Plans • ${filter === "All" ? "All Statuses" : `${filter} Users`}`,
+      type,
+      planKey: "TOTAL",
+      userFilter: filter,
+    });
+  };
+
+  const openPlanDrilldown = (
+    plan: PlanData,
+    planKey: string,
+    filter: KpiUserFilter
+  ) => {
+    const type: KpiModalType =
+      filter === "Active"
+        ? "active"
+        : filter === "Suspended"
+        ? "suspended"
+        : "total";
+    setDrilldownConfig({
+      title: `${plan.duration || plan.name} (${plan.name}) Users`,
+      icon: filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "💳",
+      filterLabel: `${plan.name} (${plan.duration}) • ${
+        filter === "All" ? "All Users" : `${filter} Users`
+      }`,
+      type,
+      planKey,
+      userFilter: filter,
+    });
+  };
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" ||
+    statusFilter !== "All";
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h4
+    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+      {/* User Detail View Overlay when managing a user from KPI drilldown */}
+      {selectedUserDetail && (
+        <div
           style={{
-            margin: 0,
-            fontSize: 14,
-            fontWeight: 700,
-            color: "#ec4899",
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-            fontFamily: "JetBrains Mono",
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 5, 16, 0.92)",
+            backdropFilter: "blur(8px)",
+            zIndex: 9998,
+            overflowY: "auto",
+            padding: 24,
           }}
         >
-          Financial Analytics &amp; Plan Revenue Overview
-        </h4>
-        {/* <span style={{ fontSize: 11, color: "#64748b" }}>
-          💡 Click any plan card to view filtered candidates
-        </span> */}
+          <div style={{ maxWidth: 1000, margin: "0 auto" }}>
+            <UserDetailView
+              user={selectedUserDetail}
+              onBack={() => setSelectedUserId(null)}
+              onSuspend={onSuspendUser}
+              onIssueRefund={onIssueRefund}
+              onResetPassword={onResetPassword}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* KPI Drilldown Modal */}
+      {drilldownConfig && (
+        <KpiDrilldownModal
+          key={`${drilldownConfig.planKey}-${drilldownConfig.userFilter}`}
+          type={drilldownConfig.type}
+          title={drilldownConfig.title}
+          icon={drilldownConfig.icon}
+          filterLabel={drilldownConfig.filterLabel}
+          users={drilldownUsers}
+          onClose={() => setDrilldownConfig(null)}
+          onManageUser={(u) => {
+            setDrilldownConfig(null);
+            setSelectedUserId(u.id);
+          }}
+        />
+      )}
+
+      {/* TOP HEADER & USERS FILTER CAPSULE (Matches Admin Dashboard) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 22,
+              fontWeight: 800,
+              color: "#ffffff",
+              letterSpacing: "-0.01em",
+            }}
+          >
+            Membership Plans
+          </h1>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
+            Real-time plan subscribers &amp; membership tier configuration
+          </p>
+        </div>
+
+        {/* USERS Filter Capsule (All Users | Active Users | Suspended Users) */}
+        <div className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
+            <span>👤</span>
+            <span>USERS:</span>
+          </div>
+
+          {(
+            [
+              { value: "All", label: "All Users" },
+              { value: "Active", label: "Active Users" },
+              { value: "Suspended", label: "Suspended Users" },
+            ] as const
+          ).map((option) => {
+            const isActive = userStatusFilter === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  setUserStatusFilter(option.value);
+                  setCurrentPage(1);
+                }}
+                className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
+                style={{
+                  fontWeight: isActive ? 700 : 500,
+                  border: "none",
+                  background: isActive
+                    ? option.value === "Suspended"
+                      ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
+                      : option.value === "Active"
+                      ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                      : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                    : "transparent",
+                  color: isActive ? "#ffffff" : "#cbd5e1",
+                  boxShadow: isActive
+                    ? option.value === "Suspended"
+                      ? "0 2px 10px rgba(239, 68, 68, 0.4)"
+                      : option.value === "Active"
+                      ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                      : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                    : "none",
+                  cursor: "pointer",
+                }}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-        style={{
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
-        {displayPlans.map((plan, idx) => {
-          const color = ACCENT_COLORS[idx % ACCENT_COLORS.length];
-          const isPro = Boolean(plan.popular || plan.name.toLowerCase().includes("pro"));
-          const displayLabel = plan.duration
-            ? (plan.name.toLowerCase().includes(plan.duration.toLowerCase())
-                ? plan.name
-                : `${plan.duration} (${plan.name})`)
-            : plan.name;
-          const activeCount = plan.subscribersCount || 0;
-          const revenue = (plan.priceINR || 0) * activeCount;
-          const revenueText = `₹${revenue.toLocaleString("en-IN")}`;
-          const subscribersText = `${activeCount.toLocaleString("en-IN")} Active Subscriber${activeCount === 1 ? "" : "s"}${
-            plan.popular ? " (Popular)" : ""
-          }`;
+      {/* TOP KPI CARDS (Dashboard KPI card design & basic colors) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {/* Card 1: TOTAL PLAN USERS */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openTotalDrilldown(userStatusFilter)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openTotalDrilldown(userStatusFilter);
+            }
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "translateY(-2px)";
+            e.currentTarget.style.borderColor = "rgba(0, 229, 163, 0.35)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "none";
+            e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+          }}
+          style={{
+            position: "relative",
+            background: "rgba(16, 16, 38, 0.85)",
+            border: "1px solid rgba(255, 255, 255, 0.07)",
+            borderRadius: 12,
+            padding: "16px 20px",
+            overflow: "hidden",
+            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+            cursor: "pointer",
+            transition: "transform 0.15s ease, border-color 0.15s ease",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 4,
+              background: "#00e5a3",
+            }}
+          />
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span
+              style={{
+                fontFamily: "JetBrains Mono, monospace",
+                fontSize: 11,
+                fontWeight: 700,
+                color: "#00e5a3",
+                letterSpacing: "0.05em",
+              }}
+            >
+              TOTAL PLAN USERS
+            </span>
+          </div>
+
+          <div
+            style={{
+              fontSize: 34,
+              fontWeight: 800,
+              color: "#00e5a3",
+              marginTop: 10,
+              lineHeight: 1,
+            }}
+          >
+            {totalCardDisplayCount}
+          </div>
+
+          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
+            Active: {totalPlanActiveUsers.length} • Suspended: {totalPlanSuspendedUsers.length}
+          </div>
+        </div>
+
+        {/* Cards 2..N: Per-Plan KPI Cards (Basic • 1 Month, Plus • 3 Months, ...) */}
+        {sortedPlans.map((plan, idx) => {
+          const planKey = getPlanKey(plan, idx);
+          const color = DASHBOARD_PLAN_COLORS[idx % DASHBOARD_PLAN_COLORS.length];
+          const metrics = planMetricsByKey.get(planKey) || {
+            all: [],
+            activeCount: plan.subscribersCount || 0,
+            suspendedCount: 0,
+            totalCount: plan.subscribersCount || 0,
+          };
+
+          const displayCount =
+            userStatusFilter === "Active"
+              ? metrics.activeCount
+              : userStatusFilter === "Suspended"
+              ? metrics.suspendedCount
+              : metrics.totalCount;
+
+          const hasDurationInName =
+            Boolean(plan.duration) &&
+            plan.name.toLowerCase().includes(plan.duration.toLowerCase());
+          const headerLabel =
+            plan.duration && !hasDurationInName
+              ? `${plan.name.toUpperCase()} • ${plan.duration.toUpperCase()}`
+              : plan.name.toUpperCase();
 
           return (
             <div
-              key={plan.id || plan.name || idx}
-              className="glass-card"
-              onClick={() => {
-                router.push(`/users?plan=${encodeURIComponent(plan.name)}`);
-              }}
-              style={{
-                padding: 18,
-                borderLeft: `4px solid ${color}`,
-                background: isPro
-                  ? "rgba(236,72,153,0.08)"
-                  : "rgba(255,255,255,0.025)",
-                cursor: "pointer",
-                transition: "transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease",
+              key={planKey}
+              role="button"
+              tabIndex={0}
+              onClick={() => openPlanDrilldown(plan, planKey, userStatusFilter)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openPlanDrilldown(plan, planKey, userStatusFilter);
+                }
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.transform = "translateY(-3px)";
-                e.currentTarget.style.background = isPro
-                  ? "rgba(236,72,153,0.16)"
-                  : "rgba(255,255,255,0.06)";
-                e.currentTarget.style.boxShadow = `0 8px 24px ${color}25`;
+                e.currentTarget.style.transform = "translateY(-2px)";
+                e.currentTarget.style.borderColor = hexToRgba(color, 0.35);
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.transform = "none";
-                e.currentTarget.style.background = isPro
-                  ? "rgba(236,72,153,0.08)"
-                  : "rgba(255,255,255,0.025)";
-                e.currentTarget.style.boxShadow = "none";
+                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+              }}
+              style={{
+                position: "relative",
+                background: "rgba(16, 16, 38, 0.85)",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderRadius: 12,
+                padding: "16px 20px",
+                overflow: "hidden",
+                boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                cursor: "pointer",
+                transition: "transform 0.15s ease, border-color 0.15s ease",
               }}
             >
               <div
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  background: color,
                 }}
-              >
-                <div style={{ fontSize: 12, color: "#94a3b8", fontWeight: 600 }}>
-                  {displayLabel}
-                </div>
+              />
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span
                   style={{
-                    fontSize: 10,
-                    color: color,
-                    background: "rgba(255,255,255,0.06)",
-                    padding: "2px 6px",
-                    borderRadius: 4,
-                    fontWeight: 600,
+                    fontFamily: "JetBrains Mono, monospace",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color,
+                    letterSpacing: "0.05em",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
                   }}
+                  title={`${plan.name}${plan.duration ? ` (${plan.duration})` : ""}`}
                 >
-                  View &rarr;
+                  {headerLabel}
                 </span>
               </div>
+
               <div
                 style={{
-                  fontSize: 22,
+                  fontSize: 34,
                   fontWeight: 800,
-                  color: "white",
-                  marginTop: 4,
+                  color,
+                  marginTop: 10,
+                  lineHeight: 1,
                 }}
               >
-                {revenueText}
+                {displayCount}
               </div>
-              <div style={{ fontSize: 11, color, marginTop: 2 }}>
-                {subscribersText}
+
+              <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
+                Active: {metrics.activeCount} • Suspended: {metrics.suspendedCount}
               </div>
             </div>
           );
         })}
       </div>
 
+      {/* MEMBERSHIP PLANS DIRECTORY TABLE (Dashboard / User Directory Table Style) */}
       <div
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 18,
-          flexWrap: "wrap",
-          gap: 12,
+          background: "rgba(16, 16, 38, 0.85)",
+          border: "1px solid rgba(255, 255, 255, 0.07)",
+          borderRadius: 12,
+          padding: "20px 24px",
+          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
         }}
       >
-        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "white" }}>
-          Membership &amp; Subscription Tiers
-        </h3>
+        {/* Table Section Header */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span>💳</span>
+              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
+                Membership &amp; Subscription Plans
+              </h2>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
+              Manage plan pricing, duration, status, and click View to inspect or edit full configuration
+            </p>
+          </div>
 
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={onAddPlan}
-          style={{
-            fontSize: 12,
-            padding: "8px 16px",
-            borderRadius: 8,
-            background: "linear-gradient(135deg, #ec4899, #7c3aed)",
-          }}
-        >
-          + Add New Plan
-        </button>
-      </div>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={onAddPlan}
+            style={{
+              fontSize: 12,
+              padding: "8px 16px",
+              borderRadius: 8,
+              background: "linear-gradient(135deg, #ec4899, #7c3aed)",
+              cursor: "pointer",
+            }}
+          >
+            + Add New Plan
+          </button>
+        </div>
 
-      <div
-        className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-      >
-        {plans.map((plan) => (
-          <MembershipPlanCard
-            key={plan.id}
-            plan={plan}
-            coupons={coupons}
-            onEditPlan={onEditPlan}
-            onToggleStatus={onToggleStatus}
-            onDeletePlan={onDeletePlan}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-interface MembershipPlanCardProps {
-  plan: PlanData;
-  coupons: Coupon[];
-  onEditPlan: (plan: PlanData) => void;
-  onToggleStatus: (plan: PlanData) => void;
-  onDeletePlan: (plan: PlanData) => void;
-}
-
-function MembershipPlanCard({
-  plan,
-  coupons,
-  onEditPlan,
-  onToggleStatus,
-  onDeletePlan,
-}: MembershipPlanCardProps) {
-  const [couponCode, setCouponCode] = useState("");
-  const [testResult, setTestResult] = useState<{
-    valid: boolean;
-    text: string;
-    finalPrice: number;
-  } | null>(null);
-
-  const checkCoupon = () => {
-    const code = couponCode.trim().toUpperCase();
-
-    if (!code) {
-      setTestResult(null);
-      return;
-    }
-
-    const coupon =
-      coupons.find((item: Coupon) => item.code.toUpperCase() === code) ||
-      DEFAULT_COUPONS.find((item: Coupon) => item.code.toUpperCase() === code);
-
-    if (!coupon) {
-      setTestResult({
-        valid: false,
-        text: `✕ Invalid coupon code "${code}"`,
-        finalPrice: plan.priceINR,
-      });
-      return;
-    }
-
-    if (coupon.status === "Expired") {
-      setTestResult({
-        valid: false,
-        text: `⚠️ Coupon ${coupon.code} is Expired!`,
-        finalPrice: plan.priceINR,
-      });
-      return;
-    }
-
-    const applicable =
-      coupon.applicablePlans.includes("All Plans") ||
-      coupon.applicablePlans.includes("All") ||
-      coupon.applicablePlans.some(
-        (item: string) =>
-          item.toLowerCase().includes(plan.name.toLowerCase()) ||
-          plan.name.toLowerCase().includes(item.toLowerCase())
-      );
-
-    if (!applicable) {
-      setTestResult({
-        valid: false,
-        text: `⚠️ Coupon ${coupon.code} is NOT eligible for ${plan.name}`,
-        finalPrice: plan.priceINR,
-      });
-      return;
-    }
-
-    const finalPrice =
-      coupon.discountType === "Percentage"
-        ? Math.round(plan.priceINR * (1 - coupon.discountValue / 100))
-        : Math.max(0, plan.priceINR - coupon.discountValue);
-
-    setTestResult({
-      valid: true,
-      text: `✓ ${coupon.code} applied`,
-      finalPrice,
-    });
-  };
-
-  return (
-    <div
-      className="glass-card"
-      style={{
-        padding: 22,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        position: "relative",
-        border: "1px solid rgba(255,255,255,0.08)",
-        background: "rgba(255,255,255,0.02)",
-        minHeight: 430,
-      }}
-    >
-      <div>
+        {/* Search & Status Filter Controls Bar */}
         <div
           style={{
             display: "flex",
-            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+            marginBottom: 16,
+            background: "rgba(255, 255, 255, 0.03)",
+            padding: 12,
+            borderRadius: 10,
             alignItems: "center",
           }}
         >
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              fontFamily: "JetBrains Mono",
-              color: "#ec4899",
-              textTransform: "uppercase",
-            }}
-          >
-            {plan.duration} ({plan.months} MONTH{plan.months > 1 ? "S" : ""})
-          </span>
-          <span
-            style={{
-              fontSize: 11,
-              padding: "2px 8px",
-              borderRadius: 4,
-              background:
-                plan.status === "Active"
-                  ? "rgba(16, 185, 129, 0.15)"
-                  : "rgba(239, 68, 68, 0.15)",
-              color: plan.status === "Active" ? "#34d399" : "#f87171",
-              fontWeight: 600,
-            }}
-          >
-            ● {plan.status}
-          </span>
-        </div>
-
-        <h4
-          style={{
-            fontSize: 20,
-            fontWeight: 800,
-            color: "white",
-            margin: "8px 0 4px",
-          }}
-        >
-          {plan.name}
-        </h4>
-
-        {plan.description && (
-          <p
-            style={{
-              fontSize: 12,
-              color: "#94a3b8",
-              margin: "0 0 6px",
-              lineHeight: 1.4,
-            }}
-          >
-            {plan.description}
-          </p>
-        )}
-
-        <div style={{ display: "flex", alignItems: "baseline", margin: "8px 0" }}>
-          <span style={{ fontSize: 25, fontWeight: 800, color: "white" }}>
-            ₹
-            {testResult?.valid
-              ? testResult.finalPrice.toLocaleString("en-IN")
-              : plan.priceINR.toLocaleString("en-IN")}
-          </span>
-          {testResult?.valid && (
-            <span
-              style={{
-                marginLeft: 8,
-                fontSize: 12,
-                color: "#94a3b8",
-                textDecoration: "line-through",
-              }}
-            >
-              ₹{plan.priceINR.toLocaleString("en-IN")}
-            </span>
-          )}
-          <span style={{ fontSize: 11, color: "#94a3b8", marginLeft: 4 }}>
-            / total
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-            fontSize: 12,
-            color: "#cbd5e1",
-            margin: "10px 0",
-          }}
-        >
-          {plan.features.map((feature, index) => (
-            <div
-              key={`${feature}-${index}`}
-              style={{ display: "flex", alignItems: "flex-start", gap: 8 }}
-            >
-              <span style={{ color: "#10b981" }}>✓</span>
-              <span>{feature}</span>
-            </div>
-          ))}
-        </div>
-
-        {testResult && (
-          <div
-            style={{
-              marginBottom: 8,
-              fontSize: 11,
-              color: testResult.valid ? "#34d399" : "#f87171",
-            }}
-          >
-            {testResult.text}
-          </div>
-        )}
-      </div>
-
-      <div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           <input
-            value={couponCode}
-            onChange={(event) => setCouponCode(event.target.value)}
-            placeholder="Enter code (e.g. FEST)"
+            type="text"
+            placeholder="Search plans..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="glass-input"
             style={{
-              width: "100%",
-              minWidth: 0,
-              background: "rgba(0,0,0,0.35)",
-              border: "1px solid rgba(255,255,255,0.12)",
+              width: 210,
+              maxWidth: "100%",
+              flexShrink: 0,
+              padding: "7px 12px",
+              fontSize: 12,
+              background: "rgba(255, 255, 255, 0.05)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: 8,
               color: "white",
-              borderRadius: 6,
-              padding: "6px 8px",
-              fontSize: 11,
             }}
           />
-          <button
-            type="button"
-            onClick={checkCoupon}
-            style={{
-              background: "#0891b2",
-              color: "white",
-              border: "none",
-              borderRadius: 6,
-              padding: "6px 10px",
-              fontSize: 10,
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            Check Coupon
-          </button>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <label
+              style={{
+                fontSize: 11,
+                color: "#94a3b8",
+                textTransform: "uppercase",
+                fontWeight: 600,
+              }}
+            >
+              Status:
+            </label>
+            <FilterDropdown
+              aria-label="Filter plans by status"
+              value={statusFilter}
+              onChange={(nextVal) => {
+                setStatusFilter(nextVal);
+                setCurrentPage(1);
+              }}
+              options={[
+                { label: "All Statuses", value: "All" },
+                { label: "Active", value: "Active" },
+                { label: "Draft", value: "Draft" },
+                { label: "Archived", value: "Archived" },
+              ]}
+              triggerStyle={{
+                background: "rgba(255, 255, 255, 0.06)",
+                border: "1px solid rgba(255, 255, 255, 0.12)",
+                color: "white",
+                padding: "6px 10px",
+                borderRadius: 6,
+                fontSize: 12,
+              }}
+            />
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetTableFilters}
+              style={{
+                fontSize: 11,
+                background: "none",
+                border: "none",
+                color: "#ec4899",
+                cursor: "pointer",
+                textDecoration: "underline",
+                fontWeight: 600,
+              }}
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => onToggleStatus(plan)}
+        {/* Plans Table */}
+        <div style={{ overflowX: "auto" }}>
+          <table
             style={{
-              background: "rgba(255,255,255,0.05)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              color: "white",
-              borderRadius: 8,
-              padding: "8px 6px",
-              cursor: "pointer",
-              fontSize: 12,
-              whiteSpace: "nowrap",
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 13,
+              textAlign: "left",
             }}
           >
-            {plan.status === "Active" ? "Deactivate" : "Activate"}
-          </button>
-          <button
-            type="button"
-            onClick={() => onEditPlan(plan)}
-            style={{
-              background: "linear-gradient(135deg, #ec4899, #7c3aed)",
-              border: "none",
-              color: "white",
-              borderRadius: 8,
-              padding: "8px 6px",
-              cursor: "pointer",
-              fontSize: 12,
-              fontWeight: 700,
-              whiteSpace: "nowrap",
-            }}
-          >
-            Edit Plan
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeletePlan(plan)}
-            style={{
-              background: "rgba(239, 68, 68, 0.1)",
-              border: "1px solid rgba(239, 68, 68, 0.25)",
-              color: "#f87171",
-              borderRadius: 8,
-              padding: "8px 6px",
-              cursor: "pointer",
-              fontSize: 12,
-              fontWeight: 600,
-              whiteSpace: "nowrap",
-            }}
-          >
-            Delete Plan
-          </button>
+            <thead>
+              <tr
+                style={{
+                  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+                  color: "#64748b",
+                  fontFamily: "JetBrains Mono, monospace",
+                  fontSize: 11,
+                  letterSpacing: "0.05em",
+                }}
+              >
+                <th style={{ padding: "12px 14px", fontWeight: 700 }}>PLAN NAME</th>
+                <th style={{ padding: "12px 14px", fontWeight: 700 }}>DURATION</th>
+                <th style={{ padding: "12px 14px", fontWeight: 700 }}>STATUS</th>
+                <th style={{ padding: "12px 14px", fontWeight: 700 }}>AMOUNT</th>
+                <th style={{ padding: "12px 14px", fontWeight: 700, textAlign: "right" }}>
+                  VIEW
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {paginatedPlans.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "36px 14px", textAlign: "center" }}>
+                    <EmptyState
+                      icon="💳"
+                      title="No Plans Found"
+                      description="No membership plans match your current search or filter criteria."
+                      actionLabel={hasActiveFilters ? "Reset Filters" : undefined}
+                      onAction={hasActiveFilters ? resetTableFilters : undefined}
+                    />
+                  </td>
+                </tr>
+              ) : (
+                paginatedPlans.map((plan, idx) => {
+                  const key = getPlanKey(plan, idx);
+                  const isActiveStatus = plan.status === "Active";
+                  const isArchivedStatus = plan.status === "Archived";
+
+                  return (
+                    <tr
+                      key={key}
+                      style={{
+                        borderBottom: "1px solid rgba(255, 255, 255, 0.04)",
+                        transition: "background 0.15s ease",
+                      }}
+                    >
+                      {/* Plan Name */}
+                      <td style={{ padding: "14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontWeight: 700, color: "white", fontSize: 13 }}>
+                            {plan.name}
+                          </span>
+                          {plan.popular && (
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 700,
+                                padding: "1px 7px",
+                                borderRadius: 9999,
+                                background: "rgba(236, 72, 153, 0.16)",
+                                border: "1px solid rgba(236, 72, 153, 0.35)",
+                                color: "#f472b6",
+                              }}
+                            >
+                              Popular
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Duration */}
+                      <td style={{ padding: "14px", color: "#fbbf24", fontSize: 12, fontWeight: 600 }}>
+                        {plan.duration || `${plan.months} Month${plan.months > 1 ? "s" : ""}`}
+                      </td>
+
+                      {/* Status */}
+                      <td style={{ padding: "14px" }}>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "3px 10px",
+                            borderRadius: 9999,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: isActiveStatus
+                              ? "rgba(16, 185, 129, 0.12)"
+                              : isArchivedStatus
+                              ? "rgba(239, 68, 68, 0.12)"
+                              : "rgba(234, 179, 8, 0.12)",
+                            color: isActiveStatus
+                              ? "#10b981"
+                              : isArchivedStatus
+                              ? "#f87171"
+                              : "#fbbf24",
+                            border: `1px solid ${
+                              isActiveStatus
+                                ? "rgba(16, 185, 129, 0.3)"
+                                : isArchivedStatus
+                                ? "rgba(239, 68, 68, 0.3)"
+                                : "rgba(234, 179, 8, 0.3)"
+                            }`,
+                          }}
+                        >
+                          <span>●</span>
+                          <span>{plan.status}</span>
+                        </span>
+                      </td>
+
+                      {/* Amount */}
+                      <td
+                        style={{
+                          padding: "14px",
+                          color: "white",
+                          fontWeight: 700,
+                          fontSize: 13,
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        ₹{(plan.priceINR || 0).toLocaleString("en-IN")}
+                      </td>
+
+                      {/* View Button -> opens uploaded PlanModal */}
+                      <td style={{ padding: "14px", textAlign: "right" }}>
+                        <button
+                          type="button"
+                          onClick={() => onEditPlan(plan)}
+                          style={{
+                            background: "rgba(255, 255, 255, 0.03)",
+                            border: "1px solid rgba(236, 72, 153, 0.35)",
+                            color: "#f472b6",
+                            padding: "5px 16px",
+                            borderRadius: 6,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            transition: "all 0.2s ease",
+                          }}
+                        >
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Table Pagination Footer */}
+        <div className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+          <span style={{ fontSize: 12, color: "#64748b" }}>
+            Showing Page {filteredPlans.length === 0 ? 0 : safePage} of{" "}
+            {filteredPlans.length === 0 ? 1 : totalPages} ({filteredPlans.length} plan
+            {filteredPlans.length === 1 ? "" : "s"})
+          </span>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              style={{
+                padding: "6px 16px",
+                fontSize: 12,
+                background: "rgba(255, 255, 255, 0.03)",
+                border: "1px solid rgba(255, 255, 255, 0.06)",
+                borderRadius: 6,
+                color: safePage <= 1 ? "#475569" : "white",
+                cursor: safePage <= 1 ? "not-allowed" : "pointer",
+                opacity: safePage <= 1 ? 0.5 : 1,
+              }}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              style={{
+                padding: "6px 16px",
+                fontSize: 12,
+                fontWeight: 600,
+                background: "rgba(255, 255, 255, 0.08)",
+                border: "1px solid rgba(255, 255, 255, 0.15)",
+                borderRadius: 6,
+                color: "white",
+                cursor: safePage >= totalPages ? "not-allowed" : "pointer",
+                opacity: safePage >= totalPages ? 0.5 : 1,
+              }}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
     </div>

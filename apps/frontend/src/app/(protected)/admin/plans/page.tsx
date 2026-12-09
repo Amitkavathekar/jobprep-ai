@@ -12,9 +12,15 @@ const PlanModal = dynamic(
 );
 import { ConfirmModal } from "@/components/common";
 import { SquareSpin } from "@/components/ui/loader";
-import { Coupon } from "@/types";
+import { AdminUser, Coupon } from "@/types";
 import { fetchCouponsApi } from "@/services/couponService";
-import { fetchAdminUsersApi } from "@/services/adminUserService";
+import {
+  fetchAdminUsersApi,
+  suspendUserApi,
+  issueUserRefundApi,
+  resetUserPasswordApi,
+} from "@/services/adminUserService";
+import { logAdminActivity } from "@/services/activityLogService";
 import {
   fetchPlansApi,
   createPlanApi,
@@ -26,6 +32,7 @@ import {
 export default function AdminPlansPage() {
   const [plans, setPlans] = useState<PlanData[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanData | null>(null);
   const [planToDelete, setPlanToDelete] = useState<PlanData | null>(null);
@@ -60,6 +67,7 @@ export default function AdminPlansPage() {
 
         setPlans(plansWithRealSubscribers);
         setCoupons(dbCoupons);
+        setUsers(dbUsers);
       } catch (err) {
         console.error("Error loading plans from database:", err);
         toast.error("Failed to load membership plans from database.");
@@ -136,11 +144,60 @@ export default function AdminPlansPage() {
       setPlans((prev) => prev.filter((p) => p.id !== planToDelete.id));
       toast.success(`Plan "${planToDelete.name}" deleted from database.`);
       setPlanToDelete(null);
+      setIsModalOpen(false);
+      setEditingPlan(null);
     } catch (err) {
       console.error("Failed to delete plan from database:", err);
       toast.error("Error deleting plan from database. Please check backend connection.");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleSuspendUser = async (user: AdminUser) => {
+    const toastId = toast.loading(`Updating status for ${user.name}...`);
+    try {
+      const updated = await suspendUserApi(user.id);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+      toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
+      logAdminActivity({
+        action: `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
+        target: `User ID: ${user.id}`,
+        type: "User Action",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update user status in database";
+      toast.error(msg, { id: toastId });
+    }
+  };
+
+  const handleIssueRefund = async (user: AdminUser, amount: string) => {
+    try {
+      await issueUserRefundApi(user.id, amount);
+      toast.success(`Refund of ${amount} issued to ${user.name}`);
+      logAdminActivity({
+        action: `Issued refund of ${amount} to ${user.name}`,
+        target: `User ID: ${user.id}`,
+        type: "User Action",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : `Failed to issue refund to ${user.name}`;
+      toast.error(msg);
+    }
+  };
+
+  const handleResetPassword = async (user: AdminUser) => {
+    try {
+      await resetUserPasswordApi(user.id);
+      toast.success(`Password reset link emailed to ${user.email}`);
+      logAdminActivity({
+        action: `Reset password for ${user.name}`,
+        target: `User ID: ${user.id}`,
+        type: "User Action",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : `Failed to send reset link to ${user.email}`;
+      toast.error(msg);
     }
   };
 
@@ -156,10 +213,14 @@ export default function AdminPlansPage() {
       <AdminMembershipScreen
         plans={plans}
         coupons={coupons}
+        users={users}
         onAddPlan={handleOpenAdd}
         onEditPlan={handleOpenEdit}
         onToggleStatus={handleToggleStatus}
         onDeletePlan={(plan) => setPlanToDelete(plan)}
+        onSuspendUser={handleSuspendUser}
+        onIssueRefund={handleIssueRefund}
+        onResetPassword={handleResetPassword}
       />
 
       {isModalOpen && (
@@ -171,6 +232,7 @@ export default function AdminPlansPage() {
             setEditingPlan(null);
           }}
           onSave={handleSavePlan}
+          onDelete={(plan) => setPlanToDelete(plan)}
           initialData={editingPlan}
         />
       )}

@@ -370,7 +370,9 @@ export default function NotificationSettingsScreen() {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {item.channel === "email"
+                      {item.notificationId === "notif-mon-1" || item.notificationId === "notif-sup-1"
+                        ? "📧 Email + 🌐 Website Notification"
+                        : item.channel === "email"
                         ? "📧 Email"
                         : "🌐 Website User Module Notification"}
                     </span>

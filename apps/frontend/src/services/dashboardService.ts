@@ -31,6 +31,7 @@ export interface DashboardStats {
   activeSubscribers: number;
   conversionRate: string;
   freeOrExpiredUsers: number;
+  suspendedUsers?: number;
   mocksCompleted: number;
   mocksGrowth: string;
   totalRevenue: string;
@@ -43,6 +44,7 @@ export interface DashboardFilterParams {
   period?: "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom" | string;
   startDate?: string;
   endDate?: string;
+  status?: "All" | "Active" | "Suspended" | string;
   page?: number;
   limit?: number;
 }
@@ -87,7 +89,7 @@ export async function fetchDashboardCandidatesApi(params?: DashboardFilterParams
  * Fetch real candidate records for KPI modal drilldown
  */
 export async function fetchDashboardDrilldownApi(
-  type: "total" | "active" | "unsubscribed" | "interviews",
+  type: "total" | "active" | "unsubscribed" | "suspended" | "interviews",
   params?: DashboardFilterParams
 ): Promise<AdminUser[]> {
   try {

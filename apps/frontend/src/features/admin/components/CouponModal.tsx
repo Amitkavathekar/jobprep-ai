@@ -20,7 +20,9 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
   const [selectedPlans, setSelectedPlans] = useState<string[]>(initialData?.applicablePlans || ["All Plans"]);
   const [usageLimit, setUsageLimit] = useState(initialData?.usageLimit || 500);
   const [expiryDate, setExpiryDate] = useState(initialData?.expiryDate || "2026-12-31");
-  const [status, setStatus] = useState<"Active" | "Expired" | "Draft">(initialData?.status || "Active");
+  const [status, setStatus] = useState<"Active" | "Draft">(
+    initialData?.status === "Draft" || initialData?.status === "Expired" ? "Draft" : "Active"
+  );
 
   useEffect(() => {
     if (initialData) {
@@ -30,7 +32,7 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
       setSelectedPlans(initialData.applicablePlans && initialData.applicablePlans.length > 0 ? initialData.applicablePlans : ["All Plans"]);
       setUsageLimit(initialData.usageLimit ?? 500);
       setExpiryDate(initialData.expiryDate || initialData.expiresAt || "2026-12-31");
-      setStatus(initialData.status || "Active");
+      setStatus(initialData.status === "Draft" || initialData.status === "Expired" ? "Draft" : "Active");
     } else {
       setCode("");
       setDiscountType("Percentage");
@@ -267,7 +269,7 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
             </label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as any)}
+              onChange={(e) => setStatus(e.target.value as "Active" | "Draft")}
               style={{
                 width: "100%",
                 marginTop: 4,
@@ -281,7 +283,6 @@ export default function CouponModal({ isOpen, onClose, onSave, initialData }: Co
             >
               <option value="Active">Active</option>
               <option value="Draft">Draft</option>
-              <option value="Expired">Expired</option>
             </select>
           </div>
 

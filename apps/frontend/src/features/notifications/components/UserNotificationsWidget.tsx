@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bell, Check, CheckCheck, Copy, Sparkles, Tag, Wrench, X } from "lucide-react";
+import { Bell, Check, CheckCheck, Copy, MessageSquare, Sparkles, Tag, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
 import { SquareSpin } from "@/components/ui/loader";
 import {
@@ -57,6 +57,14 @@ function getTypeStyle(type: UserNotificationItem["type"]) {
         border: "rgba(124, 58, 237, 0.4)",
         bg: "rgba(124, 58, 237, 0.14)",
         color: "#c4b5fd",
+      };
+    case "support":
+      return {
+        label: "Support Reply",
+        icon: MessageSquare,
+        border: "rgba(6, 182, 212, 0.35)",
+        bg: "rgba(6, 182, 212, 0.14)",
+        color: "#67e8f9",
       };
     default:
       return {

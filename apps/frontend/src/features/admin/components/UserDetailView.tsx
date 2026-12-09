@@ -13,30 +13,8 @@ export default function UserDetailView({
   user,
   onBack,
   onSuspend,
-  onIssueRefund = () => {},
-  onResetPassword = () => {},
 }: UserDetailViewProps) {
-  const [refundAmount, setRefundAmount] = useState<string>('₹499');
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const handleRefund = () => {
-    if (!refundAmount.trim()) return;
-    setIsSubmitting(true);
-    try {
-      onIssueRefund(user, refundAmount);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleReset = () => {
-    setIsSubmitting(true);
-    try {
-      onResetPassword(user);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const handleToggleSuspend = () => {
     setIsSubmitting(true);
@@ -351,70 +329,6 @@ export default function UserDetailView({
                   : user.status === 'Suspended'
                   ? '✓ Reactivate Candidate Account'
                   : '⚠ Suspend Candidate Account'}
-              </button>
-            </div>
-
-            {/* 3. Issue Refund */}
-            <div style={{ background: 'rgba(255,255,255,0.02)', padding: 14, borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
-              <label style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 8 }}>
-                Issue Payment Refund:
-              </label>
-              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                <input
-                  type="text"
-                  placeholder="e.g. ₹499"
-                  value={refundAmount}
-                  onChange={(e) => setRefundAmount(e.target.value)}
-                  style={{
-                    flex: 1,
-                    background: 'rgba(255,255,255,0.06)',
-                    border: '1px solid rgba(255,255,255,0.15)',
-                    color: 'white',
-                    padding: '8px 12px',
-                    borderRadius: 6,
-                    fontSize: 13,
-                  }}
-                />
-                <button
-                  disabled={isSubmitting}
-                  onClick={handleRefund}
-                  style={{
-                    padding: '8px 16px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    borderRadius: 6,
-                    background: 'rgba(234, 179, 8, 0.2)',
-                    border: '1px solid rgba(234, 179, 8, 0.4)',
-                    color: '#facc15',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Issue Refund
-                </button>
-              </div>
-            </div>
-
-            {/* 4. Reset Password */}
-            <div style={{ background: 'rgba(255,255,255,0.02)', padding: 14, borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
-              <label style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 8 }}>
-                Candidate Authentication Reset:
-              </label>
-              <button
-                disabled={isSubmitting}
-                onClick={handleReset}
-                style={{
-                  width: '100%',
-                  padding: '10px 16px',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  borderRadius: 6,
-                  background: 'rgba(56, 189, 248, 0.15)',
-                  border: '1px solid rgba(56, 189, 248, 0.3)',
-                  color: '#38bdf8',
-                  cursor: 'pointer',
-                }}
-              >
-                ✉ Send Password Reset Verification Link / OTP
               </button>
             </div>
           </div>
