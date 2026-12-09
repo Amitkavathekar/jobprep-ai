@@ -36,6 +36,14 @@ import { dateAlignOf, entryMetaOf, entryOrderOf, linkStyleOf, LOCATION_DATE_SEPA
 import { useLabel, type Label, type LabelText } from '@/features/resume-templates/engine/i18n/labels'
 import { useT } from '@/features/resume-templates/engine/i18n'
 import { keywordChunks } from '@/features/resume-templates/engine/lib/keywordChunks'
+import { validateJobRoleField, validateSkillField, validateTextContent } from '@/utils/resumeValidation'
+
+function validateCategoryName(v: string): string | null {
+  const trimmed = (v || '').trim()
+  if (!trimmed) return null
+  if (/^[\d\W_]+$/.test(trimmed)) return 'Category name cannot contain only numbers or symbols.'
+  return validateTextContent(trimmed, 'Skill Category')
+}
 
 /**
  * A keyword list where each term is its own element.
@@ -1209,6 +1217,7 @@ function EditableChips({
   onMove,
   listId,
   onAdopt,
+  validate,
 }: {
   items: string[]
   edit?: EditFn
@@ -1241,6 +1250,7 @@ function EditableChips({
   /** Take the keyword `text`, which came from the list `fromId`, and put it at
    *  `toIndex` in this one. The source list removes it itself. */
   onAdopt?: (fromId: string, fromIndex: number, text: string, toIndex: number) => void
+  validate?: (value: string) => string | null
 }) {
   const L = useLabel()
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -1409,6 +1419,7 @@ function EditableChips({
               edit={edit}
               value={k}
               apply={(c, v) => setItem?.(c, ki, v)}
+              validate={validate}
               placeholder={placeholder}
               spellCheck={false}
               onEnter={
@@ -1480,6 +1491,7 @@ function EditableChips({
             edit={edit}
             value={k}
             apply={(c, v) => setItem?.(c, ki, v)}
+            validate={validate}
             placeholder={placeholder}
             spellCheck={false}
             onEnter={
@@ -1589,6 +1601,7 @@ function Work({ doc, edit, opts }: { doc: ResumeDocument; edit?: EditFn; opts?: 
             apply={(c, v) => {
               c.work[i].position = v
             }}
+            validate={(v) => validateJobRoleField(v, true)}
             className={className}
             placeholder="Job title — e.g. Product Manager"
           />
@@ -2290,6 +2303,7 @@ function SkillsCompact({ doc, edit }: { doc: ResumeDocument; edit?: EditFn }) {
                 apply={(c, v) => {
                   c.skills[i].name = v
                 }}
+                validate={validateCategoryName}
                 className="rm-footer-label"
                 placeholder="Category"
                 chunk
@@ -2302,6 +2316,7 @@ function SkillsCompact({ doc, edit }: { doc: ResumeDocument; edit?: EditFn }) {
                   variant="inline"
                   items={s.keywords ?? []}
                   edit={edit}
+                  validate={validateSkillField}
                   setItem={(c, ki, v) => {
                     ;(c.skills[i].keywords ??= [])[ki] = v
                   }}
@@ -2460,6 +2475,7 @@ function Skills({
               apply={(c, v) => {
                 c.skills[i].name = v
               }}
+              validate={validateCategoryName}
               className="rm-skill-group-name"
               placeholder="Category"
               chunk
@@ -2503,6 +2519,7 @@ function Skills({
                 lead={!chipStyle && s.name && !stacked && !showMeter ? ': ' : ''}
                 items={s.keywords ?? []}
                 edit={edit}
+                validate={validateSkillField}
                 setItem={(c, ki, v) => {
                   ;(c.skills[i].keywords ??= [])[ki] = v
                 }}

@@ -496,12 +496,13 @@ export function AppSidebar() {
                 <div className="min-w-0 flex flex-col group-data-[collapsible=icon]:hidden">
                   <span className="truncate text-base leading-[1.1] font-extrabold tracking-tight text-white">
                     JobPrep <span className="text-cyan-400">AI</span>
+                    <span className="2t-3 ml-5 inline-flex w-fit items-center rounded-full border border-cyan-400/25 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-cyan-300">
+                    1.1.2
                   </span>
-                  <span className="mt-1 font-mono text-[11px] font-medium leading-none text-sidebar-foreground/75">
-                    v1
                   </span>
+                  
                 </div>
-                <span className="hidden font-mono text-[10px] font-medium leading-none text-sidebar-foreground/75 group-data-[collapsible=icon]:block">
+                <span className="hidden items-center rounded-full border border-cyan-400/25 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-cyan-300 group-data-[collapsible=icon]:inline-flex">
                   v1
                 </span>
               </Link>

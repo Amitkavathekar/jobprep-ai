@@ -1,5 +1,9 @@
 import type { ParsedResumeRecord } from "@/components/ParsedResumePreviewModal";
-import { getVisibleSectionKeys } from "@/components/ParsedResumePreviewModal";
+import {
+  filterNonDuplicateExtras,
+  getVisibleSectionKeys,
+  type ParsedResumeRecord,
+} from "@/components/ParsedResumePreviewModal";
 import {
   applyTemplateToMetadata,
 } from "@/features/resume-templates/engine/lib/templateApply";
@@ -48,7 +52,10 @@ function splitDurationRange(raw?: string): { startDate: string; endDate: string 
   return { startDate: clean, endDate: clean };
 }
 
-function splitRichDescription(raw?: string): { summaryHtml: string; highlights: string[] } {
+function splitRichDescription(
+  raw?: string,
+  hasTechKeywords = false
+): { summaryHtml: string; highlights: string[] } {
   const lines = String(raw || "")
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -59,17 +66,30 @@ function splitRichDescription(raw?: string): { summaryHtml: string; highlights: 
   const hasBullets = lines.some((l) => bulletRegex.test(l));
 
   if (!hasBullets && lines.length === 1) {
-    return { summaryHtml: `<p>${htmlEscape(lines[0])}</p>`, highlights: [] };
+    const single = lines[0].replace(/^Description\s*:\s*/i, "").trim();
+    return { summaryHtml: single ? `<p>${htmlEscape(single)}</p>` : "", highlights: [] };
   }
 
   const summaryLines: string[] = [];
   const highlights: string[] = [];
   for (const line of lines) {
+    const withoutBullet = line.replace(bulletRegex, "").trim();
+    if (!withoutBullet) continue;
+    if (/^(?:Key\s+Contributions|Key\s+Responsibilities|Responsibilities)\s*:?$/i.test(withoutBullet)) {
+      continue;
+    }
+    if (hasTechKeywords && /^(?:Tech\s*Stack|Technologies)\s*:/i.test(withoutBullet)) {
+      continue;
+    }
+    const descMatch = withoutBullet.match(/^Description\s*:\s*(.+)$/i);
+    if (descMatch?.[1]?.trim()) {
+      summaryLines.push(`<p>${htmlEscape(descMatch[1].trim())}</p>`);
+      continue;
+    }
     if (bulletRegex.test(line) || hasBullets || lines.length > 1) {
-      const cleaned = line.replace(bulletRegex, "").trim();
-      if (cleaned) highlights.push(htmlEscape(cleaned));
+      highlights.push(htmlEscape(withoutBullet));
     } else {
-      summaryLines.push(`<p>${htmlEscape(line)}</p>`);
+      summaryLines.push(`<p>${htmlEscape(withoutBullet)}</p>`);
     }
   }
   return {
@@ -214,17 +234,17 @@ export function mapParsedResumeToCVAurumDocument(
       : pd?.projects || []
   ).map((p, idx) => {
     const { startDate, endDate } = splitDurationRange(p.duration);
-    const { summaryHtml, highlights } = splitRichDescription(p.description);
     const keywords = p.technologies
       ? String(p.technologies)
           .split(/[,;]+/)
           .map((t) => t.trim())
           .filter(Boolean)
       : [];
+    const { summaryHtml, highlights } = splitRichDescription(p.description, keywords.length > 0);
     return {
       id: `proj-${idx}`,
       name: cleanPlainField(p.name),
-      description: summaryHtml || (highlights.length ? "" : ""),
+      description: summaryHtml,
       url: p.url ? normalizeUrl(p.url) : "",
       startDate,
       endDate,
@@ -305,17 +325,20 @@ export function mapParsedResumeToCVAurumDocument(
       summary: "",
     }));
 
-  // Handle additional / fallback sections -> languages or custom sections
-  const additionalSections = pd?.additional_sections || [];
-  const fallbackSections = (record.resume_sections || []).filter((sec) => {
-    if (sec.isHeader || !sec.content?.trim()) return false;
-    const t = (sec.title || "").trim().toLowerCase();
-    if (KNOWN_TITLES.has(t)) return false;
-    if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
-      return false;
-    }
-    return true;
-  });
+  // Handle additional / fallback sections -> languages or custom sections (deduplicated against structured sections)
+  const additionalSections = filterNonDuplicateExtras(record, pd?.additional_sections || []);
+  const fallbackSections = filterNonDuplicateExtras(
+    record,
+    (record.resume_sections || []).filter((sec) => {
+      if (sec.isHeader || !sec.content?.trim()) return false;
+      const t = (sec.title || "").trim().toLowerCase();
+      if (KNOWN_TITLES.has(t)) return false;
+      if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
+        return false;
+      }
+      return true;
+    })
+  );
   const extraList = [...additionalSections, ...fallbackSections];
 
   const languagesList: ResumeContent["languages"] = [];

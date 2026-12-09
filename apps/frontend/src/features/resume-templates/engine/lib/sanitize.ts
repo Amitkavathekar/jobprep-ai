@@ -8,8 +8,47 @@ import DOMPurify from 'dompurify'
 // format bar's strikethrough - it is the same mark as `s`, and leaving it off
 // the list meant the strike appeared on screen, painted correctly in the PDF,
 // and vanished the moment the field committed.
-const ALLOWED_TAGS = ['p', 'br', 'div', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'ul', 'ol', 'li', 'a', 'span']
-const ALLOWED_ATTR = ['href', 'target', 'rel', 'class', 'style']
+const ALLOWED_TAGS = [
+  'p',
+  'br',
+  'div',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'strike',
+  'ul',
+  'ol',
+  'li',
+  'a',
+  'span',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'code',
+  'pre',
+  'kbd',
+  'sub',
+  'sup',
+  'hr',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'img',
+  'details',
+  'summary',
+  'font',
+]
+const ALLOWED_ATTR = ['href', 'target', 'rel', 'class', 'style', 'src', 'alt', 'color', 'open']
 
 const SAFE_STYLE_PROPS = new Set([
   'font-size',
@@ -18,6 +57,15 @@ const SAFE_STYLE_PROPS = new Set([
   'font-style',
   'text-decoration',
   'text-decoration-line',
+  'color',
+  'background-color',
+  'text-align',
+  'list-style-type',
+  'margin-left',
+  'padding-left',
+  'border',
+  'border-collapse',
+  'width',
 ])
 
 export function sanitizeHtml(html: string): string {

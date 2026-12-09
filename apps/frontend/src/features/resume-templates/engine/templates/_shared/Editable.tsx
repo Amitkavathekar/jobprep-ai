@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useRef } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, KeyboardEvent } from 'react'
 import type { ResumeContent } from '@/features/resume-templates/engine/types/document'
 import type { Metadata } from '@/features/resume-templates/engine/types/metadata'
@@ -8,6 +8,41 @@ import { RichText } from './atoms'
 import { keywordChunks } from '@/features/resume-templates/engine/lib/keywordChunks'
 import { sanitizeHtml } from '@/features/resume-templates/engine/lib/sanitize'
 import type { Label } from '@/features/resume-templates/engine/i18n/labels'
+import { validateTextContent } from '@/utils/resumeValidation'
+
+function toPlainValidationText(raw: string, rich?: boolean): string {
+  if (!rich) return (raw || '').trim()
+  return (raw || '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(?:p|div|li)>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .trim()
+}
+
+function getCurrentLineBeforeCaret(root: HTMLElement): string | null {
+  if (typeof window === 'undefined') return null
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return null
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.startContainer)) return null
+  const preRange = document.createRange()
+  preRange.selectNodeContents(root)
+  preRange.setEnd(range.startContainer, range.startOffset)
+  const frag = preRange.cloneContents()
+  const div = document.createElement('div')
+  div.appendChild(frag)
+  div.querySelectorAll('br').forEach((br) => br.replaceWith('\n'))
+  div.querySelectorAll('p, div, li').forEach((blk) => {
+    blk.prepend('\n')
+  })
+  const text = (div.textContent || '').replace(/\u00a0/g, ' ')
+  const lines = text.split('\n')
+  return lines[lines.length - 1] ?? ''
+}
 
 export type EditFn = (recipe: (c: ResumeContent) => void) => void
 export type MetaEditFn = (recipe: (m: Metadata) => void) => void
@@ -82,6 +117,8 @@ export function Ed({
   optional,
   label,
   dir,
+  validate,
+  skipValidation,
 }: {
   edit?: EditFn
   value: string
@@ -98,8 +135,31 @@ export function Ed({
   optional?: boolean
   label?: string
   dir?: 'auto'
+  validate?: (value: string) => string | null
+  skipValidation?: boolean
 }) {
   const elRef = useRef<HTMLElement>(null)
+  const runValidate = useCallback(
+    (plain: string): string | null => {
+      if (skipValidation) return null
+      if (validate) return validate(plain)
+      return plain ? validateTextContent(plain, label || placeholder || 'Field') : null
+    },
+    [label, placeholder, skipValidation, validate]
+  )
+  const [liveError, setLiveError] = useState<string | null>(() =>
+    edit ? runValidate(toPlainValidationText(value, rich)) : null
+  )
+
+  useEffect(() => {
+    if (!edit) {
+      setLiveError(null)
+      return
+    }
+    const el = elRef.current
+    if (el && document.activeElement === el) return
+    setLiveError(runValidate(toPlainValidationText(value, rich)))
+  }, [edit, rich, runValidate, value])
 
   const syncDom = useCallback(() => {
     const el = elRef.current
@@ -154,6 +214,7 @@ export function Ed({
   const mergedClass = [
     'rm-editable',
     rich ? 'rm-rich' : '',
+    liveError ? 'rm-invalid-underline' : '',
     className ?? '',
   ]
     .filter(Boolean)
@@ -165,15 +226,45 @@ export function Ed({
       const el = elRef.current
       if (el) {
         setElementValue(el, value, rich)
+        setLiveError(runValidate(toPlainValidationText(value, rich)))
         el.blur()
       }
       return
     }
-    if (e.key === 'Enter' && !multiline && !rich) {
-      e.preventDefault()
-      elRef.current?.blur()
-      onEnter?.()
-      return
+    if (e.key === 'Enter' && !e.shiftKey) {
+      if (onEnter) {
+        e.preventDefault()
+        if (rich) {
+          const el = elRef.current
+          const hasText = Boolean(el && readPlainText(el).trim().length > 0)
+          commit()
+          if (hasText) {
+            onEnter()
+          } else {
+            el?.blur()
+          }
+        } else {
+          elRef.current?.blur()
+          onEnter()
+        }
+        return
+      }
+      if (multiline || rich) {
+        const el = elRef.current
+        const currentLine = el ? getCurrentLineBeforeCaret(el) : null
+        const bulletMatch = currentLine?.match(/^([ \t]*(?:[•‣▪▫●◦]|[-*]))([ \t]+)(.*)$/)
+        if (bulletMatch && bulletMatch[3].trim().length > 0) {
+          e.preventDefault()
+          const prefix = `${bulletMatch[1]} `
+          if (rich && typeof document.execCommand === 'function') {
+            document.execCommand('insertLineBreak', false)
+            document.execCommand('insertText', false, prefix)
+          } else if (typeof document.execCommand === 'function') {
+            document.execCommand('insertText', false, `\n${prefix}`)
+          }
+          return
+        }
+      }
     }
     if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
       window.setTimeout(() => commit(), 0)
@@ -217,10 +308,20 @@ export function Ed({
       suppressContentEditableWarning
       spellCheck={spellCheck ?? true}
       aria-label={label || placeholder || undefined}
+      aria-invalid={liveError ? true : undefined}
+      title={liveError || undefined}
       data-placeholder={placeholder || undefined}
       data-optional={optional ? '' : undefined}
       onFocus={() => engageParent(elRef.current)}
+      onInput={() => {
+        if (elRef.current) {
+          setLiveError(runValidate(readPlainText(elRef.current)))
+        }
+      }}
       onBlur={() => {
+        if (elRef.current) {
+          setLiveError(runValidate(readPlainText(elRef.current)))
+        }
         commit()
         disengageParent(elRef.current)
       }}
@@ -246,13 +347,21 @@ export function EdMeta({
   placeholder?: Label
 }) {
   const elRef = useRef<HTMLElement>(null)
+  const [liveError, setLiveError] = useState<string | null>(() =>
+    editMeta && value ? validateTextContent(value, 'Section Heading') : null
+  )
 
   useEffect(() => {
     const el = elRef.current
-    if (!editMeta || !el || document.activeElement === el) return
+    if (!editMeta) {
+      setLiveError(null)
+      return
+    }
+    if (!el || document.activeElement === el) return
     if (el.textContent !== (value || '')) {
       el.textContent = value || ''
     }
+    setLiveError(value ? validateTextContent(value, 'Section Heading') : null)
   }, [editMeta, value])
 
   const T = (as ?? 'span') as 'span'
@@ -260,7 +369,13 @@ export function EdMeta({
     return <T className={className}>{value}</T>
   }
 
-  const mergedClass = ['rm-editable', className ?? ''].filter(Boolean).join(' ')
+  const mergedClass = [
+    'rm-editable',
+    liveError ? 'rm-invalid-underline' : '',
+    className ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <T
@@ -273,11 +388,20 @@ export function EdMeta({
       className={mergedClass}
       contentEditable
       suppressContentEditableWarning
+      aria-invalid={liveError ? true : undefined}
+      title={liveError || undefined}
       data-placeholder={placeholder || undefined}
+      onInput={() => {
+        if (elRef.current) {
+          const txt = readPlainText(elRef.current)
+          setLiveError(txt ? validateTextContent(txt, 'Section Heading') : null)
+        }
+      }}
       onBlur={() => {
         const el = elRef.current
         if (!el) return
         const next = readPlainText(el)
+        setLiveError(next ? validateTextContent(next, 'Section Heading') : null)
         if (next !== (value || '')) {
           editMeta((m) => apply(m, next))
         }
@@ -288,6 +412,7 @@ export function EdMeta({
           const el = elRef.current
           if (el) {
             el.textContent = value || ''
+            setLiveError(value ? validateTextContent(value, 'Section Heading') : null)
             el.blur()
           }
           return

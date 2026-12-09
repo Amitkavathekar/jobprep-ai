@@ -281,32 +281,83 @@ function buildSectionsFromParsedRecord(
   return sections.length > 0 ? sections : existingSections;
 }
 
+function extractKeywordsFromSuggestion(
+  s: AnalysisData["suggestions"][0],
+  candidateKeywords: string[]
+): { directSkillOnly: boolean; keywords: string[] } {
+  const cleanText = s.text.trim();
+  const isKeywordCategory = s.category.toLowerCase().includes("keyword");
+  const isShortStandaloneSkill =
+    isKeywordCategory &&
+    cleanText.length > 0 &&
+    cleanText.length <= 60 &&
+    cleanText.split(/\s+/).length <= 4 &&
+    !/[.!?]$/.test(cleanText);
+
+  if (isShortStandaloneSkill) {
+    return { directSkillOnly: true, keywords: [cleanText] };
+  }
+
+  if (!isKeywordCategory || candidateKeywords.length === 0) {
+    return { directSkillOnly: false, keywords: [] };
+  }
+
+  const lowerText = cleanText.toLowerCase();
+  const matched: string[] = [];
+  for (const rawKw of candidateKeywords) {
+    const kw = String(rawKw || "").trim();
+    if (!kw || kw.length > 60) continue;
+    const lowerKw = kw.toLowerCase();
+    const isAlphaNum = /^[a-z0-9\s]+$/.test(lowerKw);
+    const found = isAlphaNum
+      ? new RegExp(`\\b${lowerKw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}\\b`, "i").test(lowerText)
+      : lowerText.includes(lowerKw);
+    if (found && !matched.some((m) => m.toLowerCase() === lowerKw)) {
+      matched.push(kw);
+    }
+  }
+
+  return { directSkillOnly: false, keywords: matched };
+}
+
 function applySuggestionToParsedRecord(
   record: ParsedResumeRecord,
-  s: AnalysisData["suggestions"][0]
+  s: AnalysisData["suggestions"][0],
+  candidateKeywords: string[] = []
 ): ParsedResumeRecord {
   const pd = record.parsed_data ? { ...record.parsed_data } : {};
-  const isKeyword = s.category.toLowerCase().includes("keyword");
+  const { directSkillOnly, keywords: extractedKeywords } = extractKeywordsFromSuggestion(
+    s,
+    candidateKeywords
+  );
 
-  if (isKeyword) {
-    const currentSkills = Array.isArray(record.skills) ? [...record.skills] : [];
-    if (!currentSkills.includes(s.text)) currentSkills.push(s.text);
+  let nextSkills = Array.isArray(record.skills) ? [...record.skills] : [];
+  let nextCats = Array.isArray(pd.skill_categories)
+    ? pd.skill_categories.map((c) => ({ ...c, items: [...(c.items || [])] }))
+    : [];
 
-    const currentCats = Array.isArray(pd.skill_categories)
-      ? pd.skill_categories.map((c) => ({ ...c, items: [...(c.items || [])] }))
-      : [];
-    if (currentCats.length > 0) {
-      const last = currentCats[currentCats.length - 1];
-      if (!last.items.includes(s.text)) last.items.push(s.text);
+  if (extractedKeywords.length > 0) {
+    for (const kw of extractedKeywords) {
+      if (!nextSkills.some((existing) => existing.toLowerCase() === kw.toLowerCase())) {
+        nextSkills.push(kw);
+      }
+      if (nextCats.length > 0) {
+        const last = nextCats[nextCats.length - 1];
+        if (!last.items.some((existing) => existing.toLowerCase() === kw.toLowerCase())) {
+          last.items.push(kw);
+        }
+      }
     }
+  }
 
+  if (directSkillOnly) {
     return {
       ...record,
-      skills: currentSkills,
+      skills: nextSkills,
       parsed_data: {
         ...pd,
-        skills: currentSkills,
-        skill_categories: currentCats,
+        skills: nextSkills,
+        skill_categories: nextCats,
       },
     };
   }
@@ -325,8 +376,14 @@ function applySuggestionToParsedRecord(
     }
     return {
       ...record,
+      skills: nextSkills,
       work_experience: workExp,
-      parsed_data: { ...pd, work_experience: workExp },
+      parsed_data: {
+        ...pd,
+        skills: nextSkills,
+        skill_categories: nextCats,
+        work_experience: workExp,
+      },
     };
   }
 
@@ -338,20 +395,40 @@ function applySuggestionToParsedRecord(
       : `• ${s.text}`;
   return {
     ...record,
+    skills: nextSkills,
     resume_summary: updatedSummary,
-    parsed_data: { ...pd, summary: updatedSummary },
+    parsed_data: {
+      ...pd,
+      skills: nextSkills,
+      skill_categories: nextCats,
+      summary: updatedSummary,
+    },
   };
 }
 
 function undoSuggestionFromParsedRecord(
   record: ParsedResumeRecord,
-  s: AnalysisData["suggestions"][0]
+  s: AnalysisData["suggestions"][0],
+  candidateKeywords: string[] = [],
+  baseSkills: string[] = []
 ): ParsedResumeRecord {
   const pd = record.parsed_data ? { ...record.parsed_data } : {};
-  const nextSkills = (record.skills || []).filter((item) => item !== s.text);
+  const { keywords: extractedKeywords } = extractKeywordsFromSuggestion(s, candidateKeywords);
+  const baseSkillsLower = new Set(baseSkills.map((sk) => sk.trim().toLowerCase()));
+  const removableLower = new Set(
+    [s.text.trim(), ...extractedKeywords]
+      .map((k) => k.toLowerCase())
+      .filter((k) => !baseSkillsLower.has(k))
+  );
+
+  const nextSkills = (record.skills || []).filter(
+    (item) => !removableLower.has(item.trim().toLowerCase())
+  );
   const nextCats = (pd.skill_categories || []).map((c) => ({
     ...c,
-    items: (c.items || []).filter((item) => item !== s.text),
+    items: (c.items || []).filter(
+      (item) => !removableLower.has(item.trim().toLowerCase())
+    ),
   }));
 
   const stripText = (txt?: string) =>
@@ -563,15 +640,49 @@ export default function AIAnalysis({
             localStorage.removeItem("jobprep_analysis_preview_parsed_resume");
           }
 
+          const initialIds =
+            savedIds.length > 0
+              ? savedIds
+              : Array.isArray(activeAnalysis.appliedSuggestionIds)
+                ? activeAnalysis.appliedSuggestionIds
+                : [];
+
           const initialSections =
             savedSections ||
             (backendSections.length > 0 ? backendSections : (activeAnalysis.resumeSections || []));
 
-          setAppliedSuggestionIds(new Set(savedIds));
+          // Clean any legacy oversized sentence accidentally stored inside skills
+          const rawRecord = savedParsedResume || normalizeParsedResume(activeAnalysis, initialSections, userId);
+          const cleanSkills = (rawRecord.skills || []).filter((sk) => String(sk || "").trim().length <= 60);
+          const cleanSkillCats = (rawRecord.parsed_data?.skill_categories || []).map((c) => ({
+            ...c,
+            items: (c.items || []).filter((sk) => String(sk || "").trim().length <= 60),
+          }));
+          const cleanedRecord: ParsedResumeRecord = {
+            ...rawRecord,
+            skills: cleanSkills,
+            parsed_data: rawRecord.parsed_data
+              ? {
+                  ...rawRecord.parsed_data,
+                  skills: cleanSkills,
+                  skill_categories: cleanSkillCats,
+                }
+              : rawRecord.parsed_data,
+          };
+
+          setAppliedSuggestionIds(new Set(initialIds));
           setPreviewSections(initialSections);
-          setParsedResumeRecord(
-            savedParsedResume || normalizeParsedResume(activeAnalysis, initialSections, userId)
-          );
+          setParsedResumeRecord(cleanedRecord);
+
+          // Store original baseline skills for this analysis so Undo never removes pre-existing skills
+          try {
+            const origKey = userId ? `jobprep_step2_base_skills_${userId}` : "jobprep_step2_base_skills";
+            const origAnalysisKey = userId ? `jobprep_step2_base_skills_id_${userId}` : "jobprep_step2_base_skills_id";
+            if (localStorage.getItem(origAnalysisKey) !== analysisId || initialIds.length === 0) {
+              localStorage.setItem(origAnalysisKey, analysisId);
+              localStorage.setItem(origKey, JSON.stringify(cleanSkills));
+            }
+          } catch { }
 
           if (activeAnalysis.jobDescription) {
             try {
@@ -630,10 +741,12 @@ export default function AIAnalysis({
       } catch { }
 
       const idArr = Array.from(nextSet);
+      const now = String(Date.now());
       if (userId) {
         localStorage.setItem(`jobprep_applied_suggestion_ids_${userId}`, JSON.stringify(idArr));
         localStorage.setItem(`jobprep_analysis_preview_sections_${userId}`, JSON.stringify(nextSections));
         localStorage.setItem(`jobprep_final_resume_sections_${userId}`, JSON.stringify(nextSections));
+        localStorage.setItem(`jobprep_step2_updated_at_${userId}`, now);
         if (nextParsedResume) {
           localStorage.setItem(`jobprep_analysis_preview_parsed_resume_${userId}`, JSON.stringify(nextParsedResume));
         }
@@ -641,6 +754,7 @@ export default function AIAnalysis({
       localStorage.setItem("jobprep_applied_suggestion_ids", JSON.stringify(idArr));
       localStorage.setItem("jobprep_analysis_preview_sections", JSON.stringify(nextSections));
       localStorage.setItem("jobprep_final_resume_sections", JSON.stringify(nextSections));
+      localStorage.setItem("jobprep_step2_updated_at", now);
       if (nextParsedResume) {
         localStorage.setItem("jobprep_analysis_preview_parsed_resume", JSON.stringify(nextParsedResume));
       }
@@ -649,76 +763,75 @@ export default function AIAnalysis({
     }
   };
 
+  const syncStep2ChangesToBackend = async (
+    nextSet: Set<number>,
+    nextSections: ResumeSection[],
+    nextParsedResume?: ParsedResumeRecord | null
+  ) => {
+    try {
+      const res = await api.patch("/ai-analysis/latest/sync", {
+        analysisId: analysisData?.id,
+        parsedResume: nextParsedResume,
+        sections: nextSections,
+        appliedSuggestionIds: Array.from(nextSet),
+      });
+      const updated = res?.data?.data as AnalysisData | undefined;
+      if (updated && typeof updated.score === "number") {
+        setAnalysisData((prev) =>
+          prev
+            ? {
+                ...prev,
+                score: updated.score,
+                matchLevel: updated.matchLevel,
+                keywords: updated.keywords || prev.keywords,
+                appliedSuggestionIds: updated.appliedSuggestionIds,
+              }
+            : prev
+        );
+
+        try {
+          let userId = "";
+          const userRaw = typeof window !== "undefined" ? localStorage.getItem("user") : null;
+          if (userRaw) {
+            const u = JSON.parse(userRaw);
+            userId = u?.id || u?._id || "";
+          }
+          if (userId) {
+            localStorage.setItem(`jobprep_latest_analysis_${userId}`, JSON.stringify(updated));
+          }
+          localStorage.setItem("jobprep_latest_analysis", JSON.stringify(updated));
+        } catch { }
+      }
+    } catch (err) {
+      console.warn("Could not sync Step 2 resume updates to backend:", err);
+    }
+  };
+
+  const getCandidateKeywordsList = (): string[] => [
+    ...(analysisData?.keywords?.missing || []),
+    ...(analysisData?.keywords?.partial || []),
+  ];
+
   const handleApplySuggestion = (s: AnalysisData["suggestions"][0]) => {
     const nextSet = new Set(appliedSuggestionIds);
     nextSet.add(s.id);
     setAppliedSuggestionIds(nextSet);
 
+    const candidateKeywords = getCandidateKeywordsList();
     const nextParsed = parsedResumeRecord
-      ? applySuggestionToParsedRecord(parsedResumeRecord, s)
+      ? applySuggestionToParsedRecord(parsedResumeRecord, s, candidateKeywords)
       : null;
     if (nextParsed) {
       setParsedResumeRecord(nextParsed);
     }
 
-    setPreviewSections((prev) => {
-      let modified = false;
-      let nextSections = prev;
-
-      // 1. Try to add to Skills if category is Keywords
-      if (s.category.toLowerCase().includes("keyword")) {
-        const skillsIndex = prev.findIndex((sec) => sec.title.toLowerCase().includes("skill"));
-        if (skillsIndex !== -1) {
-          modified = true;
-          nextSections = prev.map((sec, idx) => {
-            if (idx === skillsIndex) {
-              return {
-                ...sec,
-                content: `${sec.content}, ${s.text}`,
-                highlights: [...(sec.highlights || []), s.text],
-              };
-            }
-            return sec;
-          });
-        }
-      }
-
-      // 2. Try to add to Experience section
-      if (!modified) {
-        const expIndex = prev.findIndex((sec) => sec.title.toLowerCase().includes("experience"));
-        if (expIndex !== -1) {
-          modified = true;
-          nextSections = prev.map((sec, idx) => {
-            if (idx === expIndex) {
-              return {
-                ...sec,
-                content: `${sec.content}\n• ${s.text}`,
-                highlights: [...(sec.highlights || []), s.text],
-              };
-            }
-            return sec;
-          });
-        }
-      }
-
-      // 3. Fallback: add to first non-header section
-      if (!modified && prev.length > 1) {
-        nextSections = prev.map((sec, idx) => {
-          if (idx === 1) {
-            return {
-              ...sec,
-              content: `${sec.content}\n• ${s.text}`,
-              highlights: [...(sec.highlights || []), s.text],
-            };
-          }
-          return sec;
-        });
-      }
-
-      persistAppliedSuggestions(nextSet, nextSections, nextParsed);
-      return nextSections;
-    });
-    toast.success("Suggestion applied to resume preview!");
+    const nextSections = nextParsed
+      ? buildSectionsFromParsedRecord(nextParsed, previewSections)
+      : previewSections;
+    setPreviewSections(nextSections);
+    persistAppliedSuggestions(nextSet, nextSections, nextParsed);
+    void syncStep2ChangesToBackend(nextSet, nextSections, nextParsed);
+    toast.success("Suggestion applied and saved! Match score updated.");
   };
 
   const handleUndoSuggestion = (s: AnalysisData["suggestions"][0]) => {
@@ -726,39 +839,54 @@ export default function AIAnalysis({
     nextSet.delete(s.id);
     setAppliedSuggestionIds(nextSet);
 
+    const candidateKeywords = [
+      ...(analysisData?.keywords?.matched || []),
+      ...(analysisData?.keywords?.missing || []),
+      ...(analysisData?.keywords?.partial || []),
+    ];
+    let originalBaseSkills: string[] = Array.isArray(analysisData?.parsedResume?.skills)
+      ? analysisData.parsedResume.skills
+      : [];
+    try {
+      let userId = "";
+      const userRaw = typeof window !== "undefined" ? localStorage.getItem("user") : null;
+      if (userRaw) {
+        const u = JSON.parse(userRaw);
+        userId = u?.id || u?._id || "";
+      }
+      const savedBase =
+        (userId ? localStorage.getItem(`jobprep_step2_base_skills_${userId}`) : null) ||
+        localStorage.getItem("jobprep_step2_base_skills");
+      if (savedBase) {
+        const parsedBase = JSON.parse(savedBase);
+        if (Array.isArray(parsedBase)) {
+          originalBaseSkills = parsedBase;
+        }
+      }
+    } catch { }
+
     const nextParsed = parsedResumeRecord
-      ? undoSuggestionFromParsedRecord(parsedResumeRecord, s)
+      ? undoSuggestionFromParsedRecord(parsedResumeRecord, s, candidateKeywords, originalBaseSkills)
       : null;
     if (nextParsed) {
       setParsedResumeRecord(nextParsed);
     }
 
-    setPreviewSections((prev) => {
-      const nextSections = prev.map((sec) => {
-        const withoutText = sec.content
-          .replace(`\n• ${s.text}`, "")
-          .replace(`, ${s.text}`, "");
-        const withoutHighlight = (sec.highlights || []).filter((h) => h !== s.text);
-        return {
-          ...sec,
-          content: withoutText,
-          highlights: withoutHighlight,
-        };
-      });
-
-      persistAppliedSuggestions(nextSet, nextSections, nextParsed);
-      return nextSections;
-    });
-    toast.info("Suggestion reverted.");
+    const nextSections = nextParsed
+      ? buildSectionsFromParsedRecord(nextParsed, previewSections)
+      : previewSections;
+    setPreviewSections(nextSections);
+    persistAppliedSuggestions(nextSet, nextSections, nextParsed);
+    void syncStep2ChangesToBackend(nextSet, nextSections, nextParsed);
+    toast.info("Suggestion reverted and score recalculated.");
   };
 
   const handleParsedResumeEdit = (updated: ParsedResumeRecord) => {
     setParsedResumeRecord(updated);
-    setPreviewSections((prev) => {
-      const nextSections = buildSectionsFromParsedRecord(updated, prev);
-      persistAppliedSuggestions(appliedSuggestionIds, nextSections, updated);
-      return nextSections;
-    });
+    const nextSections = buildSectionsFromParsedRecord(updated, previewSections);
+    setPreviewSections(nextSections);
+    persistAppliedSuggestions(appliedSuggestionIds, nextSections, updated);
+    void syncStep2ChangesToBackend(appliedSuggestionIds, nextSections, updated);
   };
 
   const ScoreArc = ({ value }: { value: number }) => {
@@ -1176,7 +1304,7 @@ export default function AIAnalysis({
 
         {/* RIGHT — Real Resume preview */}
         <div
-          className="glass flex max-h-[80vh] flex-col overflow-hidden lg:h-[calc(100vh-210px)] lg:max-h-[calc(100vh-210px)]"
+          className="glass flex min-w-0 max-h-[80vh] flex-col overflow-hidden lg:h-[calc(100vh-210px)] lg:max-h-[calc(100vh-210px)]"
         >
           <div className="flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3 sm:flex-row sm:px-5">
             <div className="min-w-0 text-center sm:text-left">

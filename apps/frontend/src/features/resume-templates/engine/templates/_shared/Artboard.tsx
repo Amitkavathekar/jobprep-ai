@@ -48,6 +48,17 @@ import { FolioIcon, type FolioIconKind } from './folioIcons'
 import { sectionIconKind } from './sectionIconChoice'
 import { furnitureYear, kickerWords, pageFootText } from '@/features/resume-templates/engine/lib/pageWords'
 import { useLabel, verbatim } from '@/features/resume-templates/engine/i18n/labels'
+import {
+  isValidResumeEmail,
+  isValidResumePhone,
+  isValidResumeUrl,
+  validateCandidateNameField,
+  validateEmailField,
+  validateJobRoleField,
+  validateLocationField,
+  validatePhoneField,
+  validateUrlField,
+} from '@/utils/resumeValidation'
 
 /** Traditional templates render headings without icon chips. */
 const NO_SECTION_ICONS = new Set(['classic', 'ivy', 'academic', 'elegant', 'minimal', 'executive', 'sienna'])
@@ -847,11 +858,13 @@ function EditableContacts({
     after?: ReactNode,
     linked?: boolean | 'auto',
     label?: string,
-    link?: boolean
+    link?: boolean,
+    invalidTitle?: string
   ) => (
     <span
-      className={`rm-contact${link ? ' rm-contact-link' : ''}${linked ? ' rm-contact-linked' : ''}${linked === 'auto' ? ' rm-contact-auto' : ''}`}
+      className={`rm-contact${link ? ' rm-contact-link' : ''}${linked ? ' rm-contact-linked' : ''}${linked === 'auto' ? ' rm-contact-auto' : ''}${invalidTitle ? ' rm-contact-invalid' : ''}`}
       key={key}
+      title={invalidTitle}
     >
       {/* The item follows the page; the value alone picks its own direction,
           so a phone keeps its digits in order and a city reads the way it is
@@ -864,16 +877,21 @@ function EditableContacts({
       {after}
     </span>
   )
+  const emailVal = cleanEmail(b.email)
+  const emailInvalid = Boolean(emailVal && !isValidResumeEmail(emailVal))
+  const phoneInvalid = Boolean(b.phone?.trim() && !isValidResumePhone(b.phone))
+  const urlInvalid = Boolean(b.url?.trim() && !isValidResumeUrl(b.url))
   return (
     <div className={cls} data-contacts={4 + (b.profiles?.length ?? 0)}>
       {field(
         <Mail aria-hidden="true" />,
         <Ed
           edit={edit}
-          value={cleanEmail(b.email)}
+          value={emailVal}
           apply={(c, v) => {
             c.basics.email = v.trim()
           }}
+          validate={validateEmailField}
           placeholder={verbatim('email@example.com')}
           label="Email"
         />,
@@ -881,8 +899,10 @@ function EditableContacts({
         undefined,
         // These flags mirror buildContacts exactly: the rows that print as
         // anchors are the rows the underline switch must reach on the canvas.
-        cleanEmail(b.email) ? 'auto' : undefined,
-        'Email'
+        emailVal && !emailInvalid ? 'auto' : undefined,
+        'Email',
+        false,
+        emailInvalid ? 'Please enter a valid email address (e.g. name@example.com)' : undefined
       )}
       {field(
         <Phone aria-hidden="true" />,
@@ -892,13 +912,16 @@ function EditableContacts({
           apply={(c, v) => {
             c.basics.phone = v.trim()
           }}
+          validate={validatePhoneField}
           placeholder={verbatim('+1 555 000 0000')}
           label="Phone"
         />,
         'ph',
         undefined,
-        b.phone ? 'auto' : undefined,
-        'Phone'
+        b.phone && !phoneInvalid ? 'auto' : undefined,
+        'Phone',
+        false,
+        phoneInvalid ? 'Please enter a valid phone number (10 to 15 digits)' : undefined
       )}
       {field(
         <MapPin aria-hidden="true" />,
@@ -909,6 +932,7 @@ function EditableContacts({
             const [city, ...rest] = v.split(',')
             c.basics.location = { ...c.basics.location, city: (city || '').trim(), region: rest.join(',').trim() }
           }}
+          validate={validateLocationField}
           placeholder="City, Region"
           label="Location"
         />,
@@ -939,6 +963,7 @@ function EditableContacts({
             if (!c.basics.url || next === prettyUrl(c.basics.url)) c.basics.url = next
             else c.basics.urlLabel = next
           }}
+          validate={!b.urlLabel?.trim() ? validateUrlField : undefined}
           placeholder={verbatim('yoursite.com')}
           label="Website"
         />,
@@ -977,7 +1002,8 @@ function EditableContacts({
         />,
         !!b.url,
         'Website',
-        true
+        true,
+        urlInvalid ? 'Please enter a valid URL (e.g. yoursite.com)' : undefined
       )}
       {(b.profiles ?? []).map((p, i) => {
         const Icon = contactIcon(p.network, p.icon)
@@ -1331,6 +1357,7 @@ function Header({
       apply={(c, v) => {
         c.basics.name = v
       }}
+      validate={validateCandidateNameField}
       placeholder="Your Name"
     />
   ) : (
@@ -1345,6 +1372,7 @@ function Header({
       apply={(c, v) => {
         c.basics.label = v
       }}
+      validate={(v) => validateJobRoleField(v, false)}
       placeholder="Headline — e.g. Senior Software Engineer"
     />
   ) : b.label ? (
@@ -1538,6 +1566,7 @@ function Header({
                 apply={(c, v) => {
                   c.basics.name = v
                 }}
+                validate={validateCandidateNameField}
                 placeholder="Your Name"
               />
             ) : (
@@ -1687,6 +1716,82 @@ function Section({
   )
   return (
     <section className={cls} style={secStyle} data-section={sectionKey}>
+      {edit && !compact && (onMoveSection || onRemoveSection) ? (
+        <span
+          className="rm-section-controls rm-section-move-inline no-print"
+          contentEditable={false}
+          style={{
+            gap: '2px',
+            fontSize: '10px',
+            lineHeight: 1,
+          }}
+        >
+          {onMoveSection && (
+            <>
+              <button
+                type="button"
+                disabled={isFirst}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onMoveSection(sectionKey, -1, inAside)
+                }}
+                title="Move section up"
+                aria-label={`Move ${sectionLabel(sectionKey, doc)} up`}
+                className="rm-section-hide rm-section-move"
+                style={{
+                  opacity: isFirst ? 0.4 : 1,
+                  width: '17px',
+                  height: '17px',
+                  cursor: isFirst ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <ArrowUp style={{ width: '10px', height: '10px' }} />
+              </button>
+              <button
+                type="button"
+                disabled={isLast}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onMoveSection(sectionKey, 1, inAside)
+                }}
+                title="Move section down"
+                aria-label={`Move ${sectionLabel(sectionKey, doc)} down`}
+                className="rm-section-hide rm-section-move"
+                style={{
+                  opacity: isLast ? 0.4 : 1,
+                  width: '17px',
+                  height: '17px',
+                  cursor: isLast ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <ArrowDown style={{ width: '10px', height: '10px' }} />
+              </button>
+            </>
+          )}
+          {onRemoveSection && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onRemoveSection(sectionKey, sectionLabel(sectionKey, doc))
+              }}
+              title="Remove section"
+              aria-label={`Remove ${sectionLabel(sectionKey, doc)}`}
+              className="rm-section-hide"
+              style={{
+                opacity: 1,
+                width: '17px',
+                height: '17px',
+              }}
+            >
+              <X style={{ width: '10px', height: '10px' }} />
+            </button>
+          )}
+        </span>
+      ) : null}
       <h2
         className="rm-section-title"
         // A running numeral is decoration - an aria-hidden outline, not
@@ -1706,86 +1811,6 @@ function Section({
             : undefined
         }
       >
-        {edit && !compact && (onMoveSection || onRemoveSection) ? (
-          <span
-            className="rm-section-move-inline no-print"
-            contentEditable={false}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '2px',
-              marginRight: '6px',
-              verticalAlign: 'middle',
-              fontSize: '10px',
-              lineHeight: 1,
-            }}
-          >
-            {onMoveSection && (
-              <>
-                <button
-                  type="button"
-                  disabled={isFirst}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onMoveSection(sectionKey, -1, inAside)
-                  }}
-                  title="Move section up"
-                  aria-label={`Move ${sectionLabel(sectionKey, doc)} up`}
-                  className="rm-section-hide rm-section-move"
-                  style={{
-                    opacity: isFirst ? 0.25 : 0.92,
-                    width: '17px',
-                    height: '17px',
-                    cursor: isFirst ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  <ArrowUp style={{ width: '10px', height: '10px' }} />
-                </button>
-                <button
-                  type="button"
-                  disabled={isLast}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onMoveSection(sectionKey, 1, inAside)
-                  }}
-                  title="Move section down"
-                  aria-label={`Move ${sectionLabel(sectionKey, doc)} down`}
-                  className="rm-section-hide rm-section-move"
-                  style={{
-                    opacity: isLast ? 0.25 : 0.92,
-                    width: '17px',
-                    height: '17px',
-                    cursor: isLast ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  <ArrowDown style={{ width: '10px', height: '10px' }} />
-                </button>
-              </>
-            )}
-            {onRemoveSection && (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onRemoveSection(sectionKey, sectionLabel(sectionKey, doc))
-                }}
-                title="Remove section"
-                aria-label={`Remove ${sectionLabel(sectionKey, doc)}`}
-                className="rm-section-hide"
-                style={{
-                  opacity: 0.92,
-                  width: '17px',
-                  height: '17px',
-                }}
-              >
-                <X style={{ width: '10px', height: '10px' }} />
-              </button>
-            )}
-          </span>
-        ) : null}
         {iconKind !== 'none' ? <SectionIcon kind={iconKind} style={iconStyle} /> : null}
         {number ? <Deco className="rm-section-number">{number}</Deco> : null}
         {/* A linked heading points where the author says, and the exporter

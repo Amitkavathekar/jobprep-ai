@@ -12,7 +12,8 @@ export interface ResumeValidationResult {
   fieldErrors: Record<string, string>;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_RE =
+  /^[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/;
 const NAME_RE = /^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.'-]{1,79}$/;
 
 const MONTH_NAME_MAP: Record<string, number> = {
@@ -69,11 +70,87 @@ export function isValidResumePhone(raw: string): boolean {
 export function isValidResumeEmail(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true;
-  return EMAIL_RE.test(trimmed);
+  return trimmed.length <= 254 && !trimmed.includes("..") && EMAIL_RE.test(trimmed);
 }
 
-const KEYBOARD_MASH_RE =
-  /(?:qwerty|qwert|werty|asdfg|sdfgh|dfghj|fghjk|ghjkl|zxcvb|xcvbn|cvbnm|qazwsx|edcrfv)/i;
+const KEYBOARD_MASH_SUBSTR_RE =
+  /(?:qwer|qwert|werty|rtyu|tyui|yuio|uiop|asdf|sdfg|dfgh|fghj|ghjk|hjkl|zxcv|xcvb|cvbn|vbnm|qazw|wsxe|edcr|poiu|lkjh|kjhg|jhgf|hgfd|gfds|fdsa|mnbv|nbvc|bvcx|vcxz)/i;
+
+const KEYBOARD_MASH_WHOLE_RE =
+  /^(?:qwe|wer|ert|rty|tyu|yui|uio|iop|asd|sdf|dfg|fgh|ghj|hjk|jkl|zxc|xcv|cvb|vbn|bnm)$/i;
+
+const ALLOWED_VOWELLESS_TECH_TERMS = new Set([
+  "html",
+  "html5",
+  "http",
+  "https",
+  "scss",
+  "rxjs",
+  "trpc",
+  "grpc",
+  "pnpm",
+  "mvvm",
+  "btrfs",
+  "pgsql",
+  "mssql",
+  "tsql",
+  "plsql",
+  "docx",
+  "xlsx",
+  "pptx",
+  "csrf",
+  "xsrf",
+  "ssrf",
+  "rbac",
+  "abac",
+  "hrms",
+  "sftp",
+  "ftps",
+  "ldaps",
+  "mtls",
+  "nvme",
+  "hdmi",
+  "rtos",
+  "vhdl",
+  "fpga",
+  "mips",
+  "riscv",
+  "simd",
+  "glsl",
+  "hlsl",
+  "wgsl",
+  "spdx",
+  "pkcs",
+  "cidr",
+  "dhcp",
+  "snmp",
+  "mpls",
+  "vxlan",
+  "ebpf",
+  "sysctl",
+  "chroot",
+  "llvm",
+  "clang",
+  "nvcc",
+  "nasm",
+  "masm",
+  "wasm",
+  "wgpu",
+  "glfw",
+  "strace",
+  "ltrace",
+  "dtrace",
+  "sync",
+  "crypt",
+  "bcrypt",
+  "scrypt",
+  "myth",
+  "rhythm",
+  "rhythms",
+]);
+
+const ALLOWED_TECH_MIXED_TOKEN_RE =
+  /^(?:win32|base64|sha256|sha512|md5|x86_64|x86|x64|utf8|i18n|l10n|a11y|b2b|b2c|c2c|d2c|saas|paas|iaas|es6|es5|es2015|es2020|es2022|es2023|es2024|html5|css3|http2|http3|oauth2|web3|k8s|ec2|s3|s3s|v1|v2|v3|v4|vue2|vue3|react18|react19|angular17|node18|node20|node22|java8|java11|java17|java21|python3|log4j|mp3|mp4|h264|2d|3d|d3)$/i;
 
 export function findCorruptedTextSnippet(raw: string): string | null {
   const cleaned = String(raw || "").trim();
@@ -90,45 +167,54 @@ export function findCorruptedTextSnippet(raw: string): string | null {
     const token = rawToken.replace(/^[\s.,;:!?()"'•\-–—*]+|[\s.,;:!?()"'•\-–—*]+$/g, "");
     if (!token) continue;
 
-    // 1. Accidental bracket/backslash/backtick typed inside a word (e.g. "p[roject")
-    if (/[A-Za-z][[\]\\`~^][A-Za-z]/.test(token)) {
+    // 1. Accidental bracket/backslash/backtick or stray symbol inside a word (e.g. "p[roject", "re@ct")
+    if (/[A-Za-z][[\]\\`~^@$!%*?][A-Za-z]/.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 2. Repeated same letter 4+ times in a row (e.g. "coussssss")
-    if (/([A-Za-z])\1{3,}/.test(token)) {
+    // 2. Repeated same lowercase letter 3+ times in a row (e.g. "aaa", "coussssss", "xxx")
+    if (/([a-z])\1{2,}/.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 3. Repeated 2-letter key-mash 3+ times (e.g. "isdsdsd...")
+    // 3. Repeated 2-letter key-mash 3+ times (e.g. "isdsdsd", "ababab")
     if (/([A-Za-z]{2})\1{2,}/i.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 4. Random digits jammed inside letters (e.g. "cou56556545rse"), excluding rare dev tokens
+    // 4. Random digits jammed inside letters (e.g. "cou56556545rse"), excluding known tech tokens
     if (
       /[A-Za-z]{2,}\d{2,}[A-Za-z]{2,}/.test(token) &&
-      !/^(?:win32|base64|sha256|x86_64)[a-z]*$/i.test(token)
+      !ALLOWED_TECH_MIXED_TOKEN_RE.test(token)
     ) {
       return token.slice(0, 32);
     }
 
     // 5. Alternating digit-letter scramble (e.g. "a1b2c3d")
-    if (/[A-Za-z]\d+[A-Za-z]\d+[A-Za-z]/.test(token)) {
+    if (/[A-Za-z]\d+[A-Za-z]\d+[A-Za-z]/.test(token) && !ALLOWED_TECH_MIXED_TOKEN_RE.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 6. Long lowercase consonant run (7+ consonants in a row without vowel/y)
-    if (/[bcdfghjklmnpqrstvwxz]{7,}/.test(token)) {
+    // 6. Long lowercase consonant run (6+ consonants in a row without vowel/y)
+    if (/[bcdfghjklmnpqrstvwxz]{6,}/.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 7. Keyboard row mash sequences
-    if (KEYBOARD_MASH_RE.test(token)) {
+    // 7. Keyboard row mash sequences (whole 3-letter or 4+ letter substring)
+    if (KEYBOARD_MASH_WHOLE_RE.test(token) || KEYBOARD_MASH_SUBSTR_RE.test(token)) {
       return token.slice(0, 32);
     }
 
-    // 8. Abnormally long unbroken alphabetic token (28+ letters)
+    // 8. Purely lowercase 4+ letter word with zero vowels (e.g. "dkfg", "plmk", "trwq")
+    if (
+      /^[a-z]{4,}$/.test(token) &&
+      !/[aeiouy]/.test(token) &&
+      !ALLOWED_VOWELLESS_TECH_TERMS.has(token)
+    ) {
+      return token.slice(0, 32);
+    }
+
+    // 9. Abnormally long unbroken alphabetic token (28+ letters)
     if (/[A-Za-z]{28,}/.test(token)) {
       return token.slice(0, 32);
     }
@@ -140,7 +226,81 @@ export function findCorruptedTextSnippet(raw: string): string | null {
 export function validateTextContent(raw: string, fieldLabel: string): string | null {
   const snippet = findCorruptedTextSnippet(raw);
   if (!snippet) return null;
-  return `${fieldLabel} contains invalid/accidental characters near "${snippet}". Please fix typos or key presses.`;
+  return `${fieldLabel} contains meaningless or invalid text near "${snippet}". Please use meaningful words.`;
+}
+
+export function validateCandidateNameField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "Candidate full name is required.";
+  if (!NAME_RE.test(trimmed)) {
+    return "Full name must be 2–80 characters and contain only letters, spaces, periods, hyphens, or apostrophes.";
+  }
+  return validateTextContent(trimmed, "Full Name");
+}
+
+export function validateJobRoleField(raw: string, required = false): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    return required ? "Job role / position is required." : null;
+  }
+  if (trimmed.length < 2 || trimmed.length > 120) {
+    return "Job role must be between 2 and 120 characters.";
+  }
+  if (/^[\d\W_]+$/.test(trimmed)) {
+    return "Job role cannot contain only numbers or symbols.";
+  }
+  return validateTextContent(trimmed, "Job Role");
+}
+
+export function validateEmailField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (!isValidResumeEmail(trimmed)) {
+    return "Please enter a valid email address (e.g. name@example.com).";
+  }
+  return null;
+}
+
+export function validatePhoneField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (!isValidResumePhone(trimmed)) {
+    return "Please enter a valid phone number (10 to 15 digits).";
+  }
+  return null;
+}
+
+export function validateUrlField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (!isValidResumeUrl(trimmed)) {
+    return "Please enter a valid URL (e.g. yoursite.com).";
+  }
+  return null;
+}
+
+export function validateLocationField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (trimmed.length < 2 || trimmed.length > 120 || /^\d+$/.test(trimmed)) {
+    return "Please enter a valid city/region (e.g. Pune, Maharashtra).";
+  }
+  return validateTextContent(trimmed, "Location");
+}
+
+export function validateSkillField(raw: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 60) {
+    return `Skill "${trimmed.slice(0, 24)}..." must be 60 characters or fewer.`;
+  }
+  if (!/[A-Za-z]/.test(trimmed) || /^[^A-Za-z0-9+#.]+$/.test(trimmed)) {
+    return `Skill "${trimmed}" must be a meaningful technology or skill name.`;
+  }
+  if (/[^A-Za-z0-9+#.\s/&()'-]/.test(trimmed)) {
+    return `Skill "${trimmed}" contains invalid characters.`;
+  }
+  return validateTextContent(trimmed, "Skill");
 }
 
 function parseSingleDateToken(
@@ -376,20 +536,44 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
     if (sumErr) add("resume_summary", "Professional Summary", sumErr);
   }
 
-  // 5. Skills
+  // 5. Skills (flat skills + categorized skills: Languages, Frameworks & Libraries, Tools & Platforms)
   const skills =
     (Array.isArray(record.skills) && record.skills.length > 0 ? record.skills : pd.skills) || [];
   for (let i = 0; i < skills.length; i++) {
     const sk = String(skills[i] || "").trim();
     if (!sk) continue;
-    if (sk.length > 60 || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
-      add(`skills.${i}`, "Skills", `Skill "${sk}" is invalid (max 60 characters, valid skill name).`);
-      break;
-    }
-    const skErr = validateTextContent(sk, "Skills");
+    const skErr = validateSkillField(sk);
     if (skErr) {
       add(`skills.${i}`, "Skills", skErr);
       break;
+    }
+  }
+
+  const skillCategories = Array.isArray(pd.skill_categories) ? pd.skill_categories : [];
+  for (let ci = 0; ci < skillCategories.length; ci++) {
+    const cat = skillCategories[ci];
+    const catName = String(cat?.category || "").trim();
+    if (catName) {
+      if (/^[\d\W_]+$/.test(catName)) {
+        add(
+          `skill_categories.${ci}.category`,
+          "Skill Category",
+          `Skill category "${catName}" cannot contain only numbers or symbols.`
+        );
+      } else {
+        const catErr = validateTextContent(catName, "Skill Category");
+        if (catErr) add(`skill_categories.${ci}.category`, "Skill Category", catErr);
+      }
+    }
+    const items = Array.isArray(cat?.items) ? cat.items : [];
+    for (let si = 0; si < items.length; si++) {
+      const sk = String(items[si] || "").trim();
+      if (!sk) continue;
+      const skErr = validateSkillField(sk);
+      if (skErr) {
+        add(`skill_categories.${ci}.items.${si}`, catName || "Skills", skErr);
+        break;
+      }
     }
   }
 

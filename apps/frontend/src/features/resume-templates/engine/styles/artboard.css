@@ -3942,6 +3942,16 @@
   outline: 1px solid var(--rm-edit-hint);
   outline-offset: 1px;
 }
+.mode-preview .rm-editable.rm-rich:has(li:hover, p:hover, > div:hover):hover {
+  outline: none;
+}
+.mode-preview .rm-editable.rm-rich li:hover,
+.mode-preview .rm-editable.rm-rich p:hover,
+.mode-preview .rm-editable.rm-rich > div:hover {
+  outline: 1px solid var(--rm-edit-hint);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
 .mode-preview .rm-editable:focus {
   outline: 1.5px solid var(--rm-edit-focus);
   outline-offset: 1px;
@@ -3955,33 +3965,17 @@
   display: inline;
 }
 
-/* Reveal editable regions on the canvas (edit mode only) — hovering an entry or
- * section rings it, so it's obvious what can be clicked & edited, the way
- * dedicated resume builders do. Box-shadow + radius only → no layout shift, so
- * pagination and the printed/exported output are unaffected. */
 .mode-preview .rm-item {
   border-radius: 4px;
   transition:
     box-shadow 0.12s ease,
     background 0.12s ease;
 }
-/* An outline only: a fill under the entry dimmed the very words being read. */
-.mode-preview .rm-item:hover {
-  box-shadow: 0 0 0 1px var(--rm-edit-hint);
-}
-/* A lighter ring for the whole section, shown until you hover a specific entry
- * inside it (then the entry ring above takes over). */
 .mode-preview .rm-section {
   border-radius: 6px;
   transition:
     box-shadow 0.12s ease,
     background 0.12s ease;
-}
-.mode-preview .rm-section:hover {
-  box-shadow: 0 0 0 1px var(--rm-edit-hint-soft);
-}
-.mode-preview .rm-section:hover:has(.rm-item:hover) {
-  box-shadow: none;
 }
 
 /* header gear (edit canvas only) — same affordance as section gears.
@@ -4041,21 +4035,7 @@
   position: relative;
 }
 .rm-logo-btn-empty {
-  position: absolute;
-  right: 100%;
-  top: 0;
-  margin-right: 0.3em;
-}
-/* Beside a year rail the margin to the left of the title IS the rail, and
-   the pill landed on the numerals: "2022 + Logo", and the rail's own click
-   answered where the pill should have (2026-09-08). There it hangs at the
-   right end of the line under the title instead - the organisation line's
-   right half, which is empty - still out of flow, still print-free. */
-.rm-root.meta-gutter .rm-col-main .rm-logo-btn-empty {
-  right: 0;
-  left: auto;
-  top: 100%;
-  margin: 0.15em 0 0;
+  display: none;
 }
 .rm-logo-add {
   opacity: 0;
@@ -4076,7 +4056,7 @@
 .rm-item:hover .rm-logo-add,
 .rm-mini:hover .rm-logo-add,
 .rm-logo-btn:focus-visible .rm-logo-add {
-  opacity: 1;
+  opacity: 0;
 }
 
 .rm-item-badge {
@@ -5643,4 +5623,128 @@
   outline: 2px solid color-mix(in srgb, var(--rm-primary) 40%, transparent);
   outline-offset: 5px;
   border-radius: 3px;
+}
+
+/* Highlighted backgrounds for "+ skill" / add buttons and section/item
+   reorder arrows in editable preview mode so controls stand out clearly. */
+.mode-preview .rm-add-btn {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+.mode-preview .rm-add-btn:hover,
+.mode-preview .rm-add-btn:focus-visible {
+  background: #c7d2fe;
+  color: #312e81;
+  border-color: #6366f1;
+}
+.mode-preview .rm-section :is(.rm-chips-edit, .rm-inline-edit) .rm-add-btn {
+  opacity: 1;
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+  border-radius: 0.35em;
+  padding: 0.14em 0.6em;
+  text-decoration: none;
+}
+.mode-preview .rm-section :is(.rm-chips-edit, .rm-inline-edit) .rm-add-btn:hover,
+.mode-preview .rm-section :is(.rm-chips-edit, .rm-inline-edit) .rm-add-btn:focus-visible {
+  background: #c7d2fe;
+  color: #312e81;
+  border-color: #6366f1;
+}
+
+.mode-preview .rm-section-move-inline .rm-section-move {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+}
+.mode-preview .rm-section-move-inline .rm-section-move:not(:disabled):hover,
+.mode-preview .rm-section-move-inline .rm-section-move:not(:disabled):focus-visible {
+  background: #c7d2fe;
+  color: #312e81;
+  border-color: #6366f1;
+}
+.mode-preview .rm-section-move-inline .rm-section-move:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  border-color: #cbd5e1;
+}
+.mode-preview .rm-section-move-inline .rm-section-hide:not(.rm-section-move) {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+.mode-preview .rm-section-move-inline .rm-section-hide:not(.rm-section-move):hover,
+.mode-preview .rm-section-move-inline .rm-section-hide:not(.rm-section-move):focus-visible {
+  background: #fecaca;
+  color: #991b1b;
+  border-color: #ef4444;
+}
+
+.mode-preview .rm-item-move button {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+}
+.mode-preview .rm-item-move button:hover,
+.mode-preview .rm-item-move button:focus-visible {
+  background: #c7d2fe;
+  color: #312e81;
+  border-color: #6366f1;
+}
+.mode-preview .rm-bullet-tool:not(.rm-bullet-del) {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.mode-preview .rm-bullet-tool:not(.rm-bullet-del):hover,
+.mode-preview .rm-bullet-tool:not(.rm-bullet-del):focus-visible {
+  background: #c7d2fe;
+  color: #312e81;
+}
+
+.mode-preview .rm-contact.rm-contact-invalid {
+  outline: 1.5px solid #ef4444;
+  background: rgb(239 68 68 / 0.12);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: #b91c1c;
+}
+
+.mode-preview .rm-invalid-underline,
+.mode-preview .rm-contact.rm-contact-invalid .rm-editable {
+  text-decoration-line: underline !important;
+  text-decoration-style: wavy !important;
+  text-decoration-color: #ef4444 !important;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.mode-preview .rm-chip-edit:has(.rm-invalid-underline) {
+  border-color: #ef4444 !important;
+  background: rgb(239 68 68 / 0.12) !important;
+}
+
+::highlight(rm-applied-suggestion) {
+  background-color: rgba(124, 58, 237, 0.24);
+  color: inherit;
+}
+
+.mode-preview [data-rm-applied="true"] {
+  background-color: rgba(124, 58, 237, 0.12);
+  border-radius: 4px;
+  box-shadow: inset 3px 0 0 rgba(16, 185, 129, 0.85);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+@media print {
+  .mode-preview [data-rm-applied="true"] {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
 }

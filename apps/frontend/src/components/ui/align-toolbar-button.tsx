@@ -1,0 +1,104 @@
+'use client';
+
+import * as React from 'react';
+
+import type { Alignment } from '@platejs/basic-styles';
+import type { DropdownMenuProps } from '@radix-ui/react-dropdown-menu';
+
+import { TextAlignPlugin } from '@platejs/basic-styles/react';
+import {
+  AlignCenterIcon,
+  AlignJustifyIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+} from 'lucide-react';
+import { useEditorPlugin, useSelectionFragmentProp } from 'platejs/react';
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useResumeToolbarBridge } from '@/components/editor/resume-toolbar-bridge';
+
+import { ToolbarButton } from './toolbar';
+
+const items = [
+  {
+    icon: AlignLeftIcon,
+    value: 'left',
+  },
+  {
+    icon: AlignCenterIcon,
+    value: 'center',
+  },
+  {
+    icon: AlignRightIcon,
+    value: 'right',
+  },
+  {
+    icon: AlignJustifyIcon,
+    value: 'justify',
+  },
+];
+
+export function AlignToolbarButton(props: DropdownMenuProps) {
+  const bridge = useResumeToolbarBridge();
+  const { editor, tf } = useEditorPlugin(TextAlignPlugin);
+  const editorValue =
+    useSelectionFragmentProp({
+      defaultValue: 'start',
+      getProp: (node) => node.align,
+    }) ?? 'left';
+  const value = bridge ? bridge.state.textAlign : editorValue;
+
+  const [open, setOpen] = React.useState(false);
+  const IconValue =
+    items.find((item) => item.value === value)?.icon ?? AlignLeftIcon;
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen} modal={false} {...props}>
+      <DropdownMenuTrigger
+        render={
+          <ToolbarButton
+            pressed={open}
+            tooltip="Align"
+            isDropdown
+            onMouseDown={(e) => e.preventDefault()}
+          />
+        }
+      >
+        <IconValue />
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent className="min-w-0" align="start">
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(nextValue) => {
+            if (bridge) {
+              bridge.actions.setAlign(
+                nextValue as 'left' | 'center' | 'right' | 'justify'
+              );
+              setOpen(false);
+              return;
+            }
+            tf.textAlign.setNodes(nextValue as Alignment);
+            editor.tf.focus();
+          }}
+        >
+          {items.map(({ icon: Icon, value: itemValue }) => (
+            <DropdownMenuRadioItem
+              key={itemValue}
+              className="pl-2 data-[state=checked]:bg-accent *:first:[span]:hidden"
+              value={itemValue}
+            >
+              <Icon />
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
