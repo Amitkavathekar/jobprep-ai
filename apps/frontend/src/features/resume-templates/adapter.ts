@@ -1,4 +1,3 @@
-import type { ParsedResumeRecord } from "@/components/ParsedResumePreviewModal";
 import {
   filterNonDuplicateExtras,
   getVisibleSectionKeys,
