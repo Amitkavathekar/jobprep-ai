@@ -205,11 +205,17 @@ const HEADING_RULES: Array<{
   },
 ];
 
+const NON_SECTION_ALL_CAPS_RE =
+  /\b(?:CERTIFICATE|BACHELOR|MASTER|DIPLOMA|DEGREE|SSC|HSC|CBSE|ICSE|UNIVERSITY|COLLEGE|INSTITUTE|SCHOOL|BOARD|TECH\s+STACK|KEY\s+CONTRIBUTIONS|KEY\s+RESPONSIBILITIES|DESCRIPTION|SAAS|SYSTEM|WEBSITE|PORTAL|PLATFORM|APPLICATION|PVT|LTD|INC|LLC)\b/i;
+
 function detectHeading(
   line: string,
   allowCustomAllCaps = true
 ): { title: string; kind: CanonicalSectionKind } | null {
-  const clean = line.replace(/[:\-–—\s]+$/, "").trim();
+  const clean = line
+    .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+    .replace(/[:\-–—\s]+$/, "")
+    .trim();
   if (!clean || clean.length > 60) return null;
   if (clean.includes("@") || clean.includes("http") || clean.includes(".com")) {
     return null;
@@ -231,6 +237,7 @@ function detectHeading(
     clean === clean.toUpperCase() &&
     /^[A-Z0-9\s&/\-]+$/.test(clean) &&
     clean.split(/\s+/).length <= 4 &&
+    !NON_SECTION_ALL_CAPS_RE.test(clean) &&
     !clean.match(/\b(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|\d{4})\b/)
   ) {
     return { title: clean, kind: "other" };
@@ -401,6 +408,16 @@ function splitRawTextDeterministically(
 
 function cleanString(val: unknown): string {
   return typeof val === "string" ? val.trim() : "";
+}
+
+function normalizeDescriptionBullets(raw: unknown): string {
+  const clean = cleanString(raw);
+  if (!clean) return "";
+  // Split inline bullet chains (common in multi-page PDF extraction) onto separate lines
+  return clean
+    .replace(/([^\n])\s+([•▪▫‣●◦]\s+)/g, "$1\n$2")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function cleanStringArray(val: unknown): string[] {
@@ -731,13 +748,13 @@ Extract ALL available information from the candidate resume text below into stru
 STRICT RULES:
 1. Extract ONLY information explicitly present in the resume text. NEVER invent, guess, modify, embellish, or generate fake data.
 2. If a field is NOT present in the resume, use "" for strings, [] for arrays, and 0 for numbers.
-3. Preserve EVERY work experience entry, EVERY bullet point, EVERY project, EVERY skill, EVERY education entry, EVERY certification, and EVERY achievement completely without summarizing away or omitting details.
+3. Preserve EVERY work experience entry, EVERY bullet point, EVERY project, EVERY skill, EVERY education entry, EVERY certification, and EVERY achievement across ALL pages (including 2+ page resumes) completely without summarizing away or omitting details from later pages.
 4. For "work_experience[].description" and "projects[].description", keep every bullet point on its own line separated by "\n" (prefixing bullet items with "• "). Do NOT merge separate bullet points onto one line with semicolons.
 5. Put any remaining resume sections (such as Languages, Publications, Volunteer Work, Extracurriculars, Interests, Declaration, etc.) into "additional_sections" so no information is lost. Never put the candidate name or contact header into "additional_sections".
 
 CANDIDATE RESUME TEXT:
 """
-${rawText.slice(0, 25000)}
+${rawText}
 """
 
 Return ONLY valid JSON matching this exact schema:
@@ -811,7 +828,7 @@ Return ONLY valid JSON matching this exact schema:
   const completion = await groq.chat.completions.create({
     model: GROQ_MODEL,
     temperature: 0,
-    max_tokens: 4096,
+    max_tokens: 8192,
     response_format: { type: "json_object" },
     messages: [
       {
@@ -839,6 +856,78 @@ Return ONLY valid JSON matching this exact schema:
   } catch {
     return JSON.parse(repairTruncatedJSON(cleaned));
   }
+}
+
+function filterDuplicateAdditionalSections(
+  extras: AdditionalSectionEntry[],
+  structured: {
+    summary: string;
+    work_experience: WorkExperienceEntry[];
+    projects: ProjectEntry[];
+    education: EducationEntry[];
+    certifications: CertificationEntry[];
+    achievements: string[];
+  }
+): AdditionalSectionEntry[] {
+  if (!extras.length) return [];
+
+  const norm = (v: string) =>
+    v
+      .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+
+  const structuredCorpus = norm(
+    [
+      structured.summary,
+      ...structured.work_experience.flatMap((w) => [w.position, w.company, w.duration, w.location, w.description]),
+      ...structured.projects.flatMap((p) => [p.name, p.technologies, p.duration, p.description]),
+      ...structured.education.flatMap((e) => [e.degree, e.institution, e.year, e.gpa, e.details]),
+      ...structured.certifications.flatMap((c) => [c.name, c.issuer, c.date]),
+      ...structured.achievements,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  );
+
+  const structuredTitles = new Set(
+    [
+      ...structured.education.flatMap((e) => [e.degree, e.institution]),
+      ...structured.projects.map((p) => p.name),
+      ...structured.work_experience.flatMap((w) => [w.position, w.company]),
+      ...structured.certifications.map((c) => c.name),
+    ]
+      .map((s) => norm(s || ""))
+      .filter((s) => s.length >= 4)
+  );
+
+  return extras.filter((sec) => {
+    const titleNorm = norm(sec.title || "");
+    if (!titleNorm || !sec.content?.trim()) return false;
+    if (structuredTitles.has(titleNorm) || NON_SECTION_ALL_CAPS_RE.test(sec.title)) {
+      // Check if content overlaps structured entries
+      const lines = sec.content
+        .split(/\r?\n/)
+        .map(norm)
+        .filter((l) => l.length >= 10);
+      if (lines.length === 0) return false;
+      const matches = lines.filter((l) => structuredCorpus.includes(l)).length;
+      if (matches >= 1) return false;
+    }
+
+    const contentLines = sec.content
+      .split(/\r?\n/)
+      .map(norm)
+      .filter((l) => l.length >= 12);
+    if (contentLines.length > 0 && structuredCorpus) {
+      const overlapCount = contentLines.filter((l) => structuredCorpus.includes(l)).length;
+      if (overlapCount >= 2 && overlapCount / contentLines.length >= 0.3) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 export async function parseResumeText(
@@ -905,7 +994,7 @@ export async function parseResumeText(
           company: cleanString(w?.company || w?.employer),
           duration: cleanString(w?.duration || w?.dates),
           location: cleanString(w?.location),
-          description: cleanString(w?.description || w?.responsibilities),
+          description: normalizeDescriptionBullets(w?.description || w?.responsibilities),
         }))
         .filter(
           (w: WorkExperienceEntry) =>
@@ -934,7 +1023,7 @@ export async function parseResumeText(
             : cleanString(p?.technologies || p?.techStack),
           url: cleanString(p?.url || p?.link),
           duration: cleanString(p?.duration || p?.dates),
-          description: cleanString(p?.description),
+          description: normalizeDescriptionBullets(p?.description),
         }))
         .filter((p: ProjectEntry) => p.name || p.description)
     : [];
@@ -986,6 +1075,15 @@ export async function parseResumeText(
     }
   }
 
+  const dedupedAdditionalSections = filterDuplicateAdditionalSections(additional_sections, {
+    summary: cleanString(aiData.summary) || fallback.summary,
+    work_experience: finalWorkExp,
+    projects: finalProjects,
+    education: finalEducation,
+    certifications: finalCerts,
+    achievements: finalAchievements,
+  });
+
   const rawExp = Number(aiData.total_experience);
   const total_experience =
     Number.isFinite(rawExp) && rawExp > 0 ? Math.round(rawExp * 10) / 10 : 0;
@@ -1012,7 +1110,7 @@ export async function parseResumeText(
     projects: finalProjects,
     certifications: finalCerts,
     achievements: finalAchievements,
-    additional_sections,
+    additional_sections: dedupedAdditionalSections,
     sections: [],
   };
 

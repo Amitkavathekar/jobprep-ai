@@ -4,6 +4,7 @@ import {
   clearLatestAnalysis,
   generateEditorSuggestions,
   getLatestAnalysis,
+  syncAnalysisResumeChanges,
 } from "./ai-analysis.service";
 import {
   generateInterviewPrep,
@@ -261,6 +262,47 @@ export async function getEditorSuggestionsController(
     res.status(200).json({
       success: true,
       data: suggestions,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function syncAnalysisResumeController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to sync analysis changes.",
+      });
+      return;
+    }
+
+    const { analysisId, parsedResume, sections, appliedSuggestionIds } = req.body || {};
+
+    const updated = await syncAnalysisResumeChanges(userId, {
+      analysisId,
+      parsedResume,
+      sections,
+      appliedSuggestionIds,
+    });
+
+    if (!updated) {
+      res.status(404).json({
+        success: false,
+        message: "No active AI analysis found to update.",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: updated,
     });
   } catch (error) {
     next(error);

@@ -103,7 +103,7 @@ export async function analyzeResume(
 
   // 4. Prepare job description
   const jdContext = jobDescription?.trim()
-    ? `JOB DESCRIPTION:\n${jobDescription.trim().slice(0, 6000)}`
+    ? `JOB DESCRIPTION:\n${jobDescription.trim()}`
     : "No job description provided.";
 
   // 5. Create AI prompt
@@ -118,7 +118,7 @@ ${targetJobRole}
 ${jdContext}
 
 RESUME:
-${resumeText.slice(0, 12000)}
+${resumeText}
 
 Calculate "score" (0 to 100) objectively using this weighted rubric:
 - Job Description & Role Keyword Alignment (45 points): exact technical skills, tools, frameworks, and domain requirements from the JD present in the resume.

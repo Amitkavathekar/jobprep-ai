@@ -4,8 +4,74 @@ export interface ResumeValidationErrorItem {
   message: string;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_RE =
+  /^[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/;
 const NAME_RE = /^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.'-]{1,79}$/;
+
+function isValidEmailAddress(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed.length <= 254 && !trimmed.includes("..") && EMAIL_RE.test(trimmed);
+}
+
+const KEYBOARD_MASH_SUBSTR_RE =
+  /(?:qwer|qwert|werty|rtyu|tyui|yuio|uiop|asdf|sdfg|dfgh|fghj|ghjk|hjkl|zxcv|xcvb|cvbn|vbnm|qazw|wsxe|edcr|poiu|lkjh|kjhg|jhgf|hgfd|gfds|fdsa|mnbv|nbvc|bvcx|vcxz)/i;
+
+const KEYBOARD_MASH_WHOLE_RE =
+  /^(?:qwe|wer|ert|rty|tyu|yui|uio|iop|asd|sdf|dfg|fgh|ghj|hjk|jkl|zxc|xcv|cvb|vbn|bnm)$/i;
+
+const ALLOWED_VOWELLESS_TECH_TERMS = new Set([
+  "html", "html5", "http", "https", "scss", "rxjs", "trpc", "grpc", "pnpm",
+  "mvvm", "btrfs", "pgsql", "mssql", "tsql", "plsql", "docx", "xlsx", "pptx",
+  "csrf", "xsrf", "ssrf", "rbac", "abac", "hrms", "sftp", "ftps", "ldaps",
+  "mtls", "nvme", "hdmi", "rtos", "vhdl", "fpga", "mips", "riscv", "simd",
+  "glsl", "hlsl", "wgsl", "spdx", "pkcs", "cidr", "dhcp", "snmp", "mpls",
+  "vxlan", "ebpf", "sysctl", "chroot", "llvm", "clang", "nvcc", "nasm",
+  "masm", "wasm", "wgpu", "glfw", "strace", "ltrace", "dtrace", "sync",
+  "crypt", "bcrypt", "scrypt", "myth", "rhythm", "rhythms",
+]);
+
+const ALLOWED_TECH_MIXED_TOKEN_RE =
+  /^(?:win32|base64|sha256|sha512|md5|x86_64|x86|x64|utf8|i18n|l10n|a11y|b2b|b2c|c2c|d2c|saas|paas|iaas|es6|es5|es2015|es2020|es2022|es2023|es2024|html5|css3|http2|http3|oauth2|web3|k8s|ec2|s3|s3s|v1|v2|v3|v4|vue2|vue3|react18|react19|angular17|node18|node20|node22|java8|java11|java17|java21|python3|log4j|mp3|mp4|h264|2d|3d|d3)$/i;
+
+function findCorruptedTextSnippet(raw: string): string | null {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return null;
+
+  const withoutLinks = cleaned
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/www\.\S+/gi, " ")
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]{2,}/g, " ");
+
+  const tokens = withoutLinks.split(/\s+/).filter(Boolean);
+  for (const rawToken of tokens) {
+    const token = rawToken.replace(/^[\s.,;:!?()"'•\-–—*]+|[\s.,;:!?()"'•\-–—*]+$/g, "");
+    if (!token) continue;
+    if (/[A-Za-z][[\]\\`~^@$!%*?][A-Za-z]/.test(token)) return token.slice(0, 32);
+    if (/([a-z])\1{2,}/.test(token)) return token.slice(0, 32);
+    if (/([A-Za-z]{2})\1{2,}/i.test(token)) return token.slice(0, 32);
+    if (/[A-Za-z]{2,}\d{2,}[A-Za-z]{2,}/.test(token) && !ALLOWED_TECH_MIXED_TOKEN_RE.test(token)) {
+      return token.slice(0, 32);
+    }
+    if (/[A-Za-z]\d+[A-Za-z]\d+[A-Za-z]/.test(token) && !ALLOWED_TECH_MIXED_TOKEN_RE.test(token)) {
+      return token.slice(0, 32);
+    }
+    if (/[bcdfghjklmnpqrstvwxz]{6,}/.test(token)) return token.slice(0, 32);
+    if (KEYBOARD_MASH_WHOLE_RE.test(token) || KEYBOARD_MASH_SUBSTR_RE.test(token)) {
+      return token.slice(0, 32);
+    }
+    if (/^[a-z]{4,}$/.test(token) && !/[aeiouy]/.test(token) && !ALLOWED_VOWELLESS_TECH_TERMS.has(token)) {
+      return token.slice(0, 32);
+    }
+    if (/[A-Za-z]{28,}/.test(token)) return token.slice(0, 32);
+  }
+  return null;
+}
+
+function validateMeaningfulText(raw: string, label: string): string | null {
+  const snippet = findCorruptedTextSnippet(raw);
+  if (!snippet) return null;
+  return `${label} contains meaningless or invalid text near "${snippet}". Please use meaningful words.`;
+}
 const MONTH_NAME_MAP: Record<string, number> = {
   jan: 1,
   january: 1,
@@ -203,6 +269,9 @@ export function validateResumePayload(
         addError("job_title", "Job Title", "Professional title must be between 2 and 120 characters.");
       } else if (/^[\d\W_]+$/.test(jobTitle)) {
         addError("job_title", "Job Title", "Professional title cannot contain only numbers or symbols.");
+      } else {
+        const jtErr = validateMeaningfulText(jobTitle, "Job Role");
+        if (jtErr) addError("job_title", "Job Title", jtErr);
       }
     }
   }
@@ -221,7 +290,7 @@ export function validateResumePayload(
     }
     if (pd.email !== undefined && String(pd.email).trim()) {
       const email = String(pd.email).trim();
-      if (!EMAIL_RE.test(email)) {
+      if (!isValidEmailAddress(email)) {
         addError("personal_details.email", "Email", "Please enter a valid email address.");
       }
     }
@@ -264,13 +333,25 @@ export function validateResumePayload(
     }
   }
 
+  if (
+    payload.parsed_data &&
+    typeof payload.parsed_data === "object" &&
+    payload.parsed_data.personal_details &&
+    typeof payload.parsed_data.personal_details === "object"
+  ) {
+    const nestedEmail = String(payload.parsed_data.personal_details.email || "").trim();
+    if (nestedEmail && !isValidEmailAddress(nestedEmail)) {
+      addError("parsed_data.personal_details.email", "Email", "Please enter a valid email address.");
+    }
+  }
+
   if (payload.contact_info !== undefined && String(payload.contact_info).trim()) {
     const parts = String(payload.contact_info)
       .split(/\s*[·|]\s*/)
       .map((p) => p.trim())
       .filter(Boolean);
     for (const part of parts) {
-      if (part.includes("@") && !EMAIL_RE.test(part)) {
+      if (part.includes("@") && !isValidEmailAddress(part)) {
         addError("contact_info", "Contact Email", `Invalid email in contact info: "${part}".`);
       } else if (
         !part.includes("@") &&
@@ -298,6 +379,9 @@ export function validateResumePayload(
     const sum = String(payload.resume_summary || "").trim();
     if (sum.length > 4000) {
       addError("resume_summary", "Professional Summary", "Summary must be 4000 characters or fewer.");
+    } else if (sum) {
+      const sumErr = validateMeaningfulText(sum, "Professional Summary");
+      if (sumErr) addError("resume_summary", "Professional Summary", sumErr);
     }
   }
 
@@ -311,15 +395,57 @@ export function validateResumePayload(
           .filter(Boolean)
       : [];
     for (let i = 0; i < skillsArr.length; i++) {
-      if (skillsArr[i].length > 60 || /^[^A-Za-z0-9+#.]+$/.test(skillsArr[i])) {
+      const sk = skillsArr[i];
+      if (sk.length > 60 || !/[A-Za-z]/.test(sk) || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
         addError(
           `skills.${i}`,
           "Skills",
-          `Skill "${skillsArr[i]}" is invalid (max 60 characters, alphanumeric/tech symbols).`
+          `Skill "${sk}" must be a meaningful technology or skill name (max 60 characters).`
         );
         break;
       }
+      const skErr = validateMeaningfulText(sk, "Skill");
+      if (skErr) {
+        addError(`skills.${i}`, "Skills", skErr);
+        break;
+      }
     }
+  }
+
+  if (payload.parsed_data && Array.isArray(payload.parsed_data.skill_categories)) {
+    payload.parsed_data.skill_categories.forEach((cat: any, ci: number) => {
+      const catName = String(cat?.category || "").trim();
+      if (catName) {
+        if (/^[\d\W_]+$/.test(catName)) {
+          addError(
+            `parsed_data.skill_categories.${ci}.category`,
+            "Skill Category",
+            `Skill category "${catName}" cannot contain only numbers or symbols.`
+          );
+        } else {
+          const catErr = validateMeaningfulText(catName, "Skill Category");
+          if (catErr) addError(`parsed_data.skill_categories.${ci}.category`, "Skill Category", catErr);
+        }
+      }
+      const items = Array.isArray(cat?.items) ? cat.items : [];
+      for (let si = 0; si < items.length; si++) {
+        const sk = String(items[si] || "").trim();
+        if (!sk) continue;
+        if (sk.length > 60 || !/[A-Za-z]/.test(sk) || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
+          addError(
+            `parsed_data.skill_categories.${ci}.items.${si}`,
+            catName || "Skills",
+            `Skill "${sk}" must be a meaningful technology or skill name.`
+          );
+          break;
+        }
+        const skErr = validateMeaningfulText(sk, "Skill");
+        if (skErr) {
+          addError(`parsed_data.skill_categories.${ci}.items.${si}`, catName || "Skills", skErr);
+          break;
+        }
+      }
+    });
   }
 
   if (Array.isArray(payload.work_experience)) {
@@ -336,6 +462,9 @@ export function validateResumePayload(
           `Experience #${idx + 1} Role`,
           `Work Experience #${idx + 1}: Job role/position is required (2–120 characters).`
         );
+      } else {
+        const posErr = validateMeaningfulText(pos, `Work Experience #${idx + 1} Role`);
+        if (posErr) addError(`work_experience.${idx}.position`, `Experience #${idx + 1} Role`, posErr);
       }
       if (!comp || comp.length < 2 || comp.length > 120) {
         addError(
@@ -343,6 +472,9 @@ export function validateResumePayload(
           `Experience #${idx + 1} Company`,
           `Work Experience #${idx + 1}: Company name is required (2–120 characters).`
         );
+      } else {
+        const compErr = validateMeaningfulText(comp, `Work Experience #${idx + 1} Company`);
+        if (compErr) addError(`work_experience.${idx}.company`, `Experience #${idx + 1} Company`, compErr);
       }
       if (dur) {
         const dateErr = validateDateRangeString(dur, { allowPresent: true, maxFutureYears: 2 });
@@ -360,6 +492,9 @@ export function validateResumePayload(
           `Experience #${idx + 1} Description`,
           `Work Experience #${idx + 1}: Description must be 4000 characters or fewer.`
         );
+      } else if (desc) {
+        const descErr = validateMeaningfulText(desc, `Work Experience #${idx + 1} Description`);
+        if (descErr) addError(`work_experience.${idx}.description`, `Experience #${idx + 1} Description`, descErr);
       }
     });
   }

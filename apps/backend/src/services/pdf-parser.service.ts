@@ -103,7 +103,10 @@ export async function extractResumeText(
 
   const cleanedText = extractedText
     .replace(/\u0000/g, "")
+    .replace(/\u000c/g, "\n")
+    .replace(/^[ \t]*(?:page\s+\d+(?:\s*(?:of|\/)\s*\d+)?|--\s*\d+\s+of\s+\d+\s*--)[ \t]*$/gim, "")
     .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 
   if (cleanedText.length < 50) {

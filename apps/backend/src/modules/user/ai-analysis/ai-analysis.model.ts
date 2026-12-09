@@ -24,6 +24,12 @@ const AiAnalysisSchema = new Schema(
       min: 0,
       max: 100,
     },
+    base_match_score: {
+      type: Number,
+      required: false,
+      min: 0,
+      max: 100,
+    },
     working_points: {
       type: [String],
       default: [],
@@ -38,6 +44,22 @@ const AiAnalysisSchema = new Schema(
     },
     partial_keywords: {
       type: [String],
+      default: [],
+    },
+    base_matched_keywords: {
+      type: [String],
+      default: undefined,
+    },
+    base_missing_keywords: {
+      type: [String],
+      default: undefined,
+    },
+    base_partial_keywords: {
+      type: [String],
+      default: undefined,
+    },
+    applied_suggestion_ids: {
+      type: [Number],
       default: [],
     },
     parsed_resume: {

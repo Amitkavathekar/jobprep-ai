@@ -10,7 +10,7 @@ import {
 import { AiAnalysis } from "./ai-analysis.model";
 import "./match-level.model";
 import { JobResume } from "../resume/resume.model";
-import { uploadAndCreateResume } from "../resume/resume.service";
+import { updateResume, uploadAndCreateResume } from "../resume/resume.service";
 
 export interface AIAnalysisOutput {
   id: string;
@@ -18,6 +18,7 @@ export interface AIAnalysisOutput {
   selectedTemplateId?: string;
   score: number;
   matchLevel: string;
+  appliedSuggestionIds?: number[];
   workingPoints: string[];
   keywords: {
     matched: string[];
@@ -148,7 +149,10 @@ export function parseResumeSectionsFromRawText(
   ];
 
   function detectHeading(line: string): string | null {
-    const clean = line.replace(/[:\-–—\s]+$/, "").trim();
+    const clean = line
+      .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+      .replace(/[:\-–—\s]+$/, "")
+      .trim();
     if (!clean || clean.length > 55) return null;
     if (clean.includes("@") || clean.includes("http") || clean.includes(".com")) return null;
 
@@ -165,13 +169,14 @@ export function parseResumeSectionsFromRawText(
     if (/^(?=.*(?:certificat|license|courses?)).*$/i.test(clean)) return "Certifications";
     if (/^(?=.*(?:awards?|achievements?|honors?)).*$/i.test(clean)) return "Achievements & Awards";
 
-    // 3. Short standalone ALL CAPS line that looks like a custom heading (e.g., "RESPONSIBILITIES", "STRENGTHS", "EXTRA-CURRICULAR")
+    // 3. Short standalone ALL CAPS line that looks like a custom heading (excluding degree/school/sub-labels)
     if (
       clean.length >= 3 &&
       clean.length <= 40 &&
       clean === clean.toUpperCase() &&
       /^[A-Z0-9\s&/\-]+$/.test(clean) &&
       clean.split(/\s+/).length <= 4 &&
+      !/\b(?:CERTIFICATE|BACHELOR|MASTER|DIPLOMA|DEGREE|SSC|HSC|CBSE|ICSE|UNIVERSITY|COLLEGE|INSTITUTE|SCHOOL|BOARD|TECH\s+STACK|KEY\s+CONTRIBUTIONS|DESCRIPTION|SAAS)\b/i.test(clean) &&
       !clean.match(/\b(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|\d{4})\b/)
     ) {
       return clean;
@@ -312,7 +317,38 @@ function buildParsedResumeViewFromDoc(
     Array.isArray(jr?.achievements) && jr.achievements.length > 0
       ? jr.achievements
       : pd?.achievements || [];
-  const additionalSections = pd?.additional_sections || [];
+  const rawAdditionalSections = pd?.additional_sections || [];
+  const normExtraStr = (v: unknown) =>
+    String(v || "")
+      .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const structuredTextCorpus = normExtraStr(
+    [
+      summary,
+      ...workExperience.flatMap((w: any) => [w?.position, w?.company, w?.duration, w?.description]),
+      ...projects.flatMap((p: any) => [p?.name, p?.technologies, p?.duration, p?.description]),
+      ...education.flatMap((e: any) => [e?.degree, e?.institution, e?.year, e?.gpa, e?.details]),
+      ...certifications.flatMap((c: any) => [c?.name, c?.issuer, c?.date]),
+      ...achievements,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  );
+  const additionalSections = rawAdditionalSections.filter((sec: any) => {
+    const content = String(sec?.content || "").trim();
+    if (!sec?.title || !content) return false;
+    const lines = content
+      .split(/\r?\n/)
+      .map(normExtraStr)
+      .filter((l) => l.length >= 12);
+    if (lines.length > 0 && structuredTextCorpus) {
+      const overlap = lines.filter((l) => structuredTextCorpus.includes(l)).length;
+      if (overlap >= 2 && overlap / lines.length >= 0.3) return false;
+    }
+    return true;
+  });
 
   return {
     // Exact ParsedResumeRecord fields used by ParsedResumePreviewModal
@@ -470,12 +506,12 @@ Base every point strictly on actual skills, projects, tools, metrics, and experi
 
 TARGET JOB DESCRIPTION:
 """
-${jobDescription.slice(0, 15000)}
+${jobDescription}
 """
 
 CANDIDATE RESUME TEXT:
 """
-${resumeText.slice(0, 20000)}
+${resumeText}
 """
 
 STRICT COUNT REQUIREMENTS:
@@ -545,7 +581,7 @@ Return ONLY the JSON object without markdown fences.
       ],
       temperature: 0.2,
       response_format: { type: "json_object" },
-      max_tokens: 4096,
+      max_tokens: 6144,
     });
 
     const rawContent = completion.choices[0]?.message?.content || "{}";
@@ -619,12 +655,12 @@ Base every item strictly on the real resume and job description below.
 
 TARGET JOB DESCRIPTION:
 """
-${jobDescription.slice(0, 8000)}
+${jobDescription}
 """
 
 CANDIDATE RESUME TEXT:
 """
-${resumeText.slice(0, 12000)}
+${resumeText}
 """
 
 EXISTING ITEMS (DO NOT DUPLICATE):
@@ -775,11 +811,16 @@ Return ONLY valid JSON:
       user_id: userObjectId,
       job_resume_id: jobResumeDoc._id,
       match_score: score,
+      base_match_score: score,
       match_level: matchLevelStr,
       working_points: workingPoints,
       matched_keywords: keywords.matched,
       missing_keywords: keywords.missing,
       partial_keywords: keywords.partial,
+      base_matched_keywords: keywords.matched,
+      base_missing_keywords: keywords.missing,
+      base_partial_keywords: keywords.partial,
+      applied_suggestion_ids: [],
       gaps,
       suggestions,
       parsed_resume: parsedResumeSnapshot,
@@ -794,6 +835,7 @@ Return ONLY valid JSON:
       jobResumeId,
       score,
       matchLevel: matchLevelStr,
+      appliedSuggestionIds: [],
       workingPoints,
       keywords,
       gaps,
@@ -848,7 +890,53 @@ export async function getLatestAnalysis(userId?: string): Promise<AIAnalysisOutp
 
   let sections: any[] = [];
   if (jr?.parsed_data) {
-    sections = buildSectionsFromParsedResume(jr.parsed_data, matchedKeywords);
+    const cleanedPd = {
+      ...jr.parsed_data,
+      additional_sections: (() => {
+        const rawExtras = Array.isArray(jr.parsed_data.additional_sections)
+          ? jr.parsed_data.additional_sections
+          : [];
+        if (rawExtras.length === 0) return [];
+        const normStr = (v: unknown) =>
+          String(v || "")
+            .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+        const corpus = normStr(
+          [
+            jr.resume_summary || jr.parsed_data.summary,
+            ...(jr.work_experience || jr.parsed_data.work_experience || []).flatMap((w: any) => [
+              w?.position,
+              w?.company,
+              w?.description,
+            ]),
+            ...(jr.projects || jr.parsed_data.projects || []).flatMap((p: any) => [
+              p?.name,
+              p?.technologies,
+              p?.description,
+            ]),
+            ...(jr.education || jr.parsed_data.education || []).flatMap((e: any) => [
+              e?.degree,
+              e?.institution,
+              e?.details,
+            ]),
+          ]
+            .filter(Boolean)
+            .join("\n")
+        );
+        return rawExtras.filter((sec: any) => {
+          const lines = String(sec?.content || "")
+            .split(/\r?\n/)
+            .map(normStr)
+            .filter((l) => l.length >= 12);
+          if (lines.length === 0 || !corpus) return Boolean(sec?.title && sec?.content);
+          const overlap = lines.filter((l) => corpus.includes(l)).length;
+          return !(overlap >= 2 && overlap / lines.length >= 0.3);
+        });
+      })(),
+    };
+    sections = buildSectionsFromParsedResume(cleanedPd, matchedKeywords);
   } else if (
     Array.isArray(doc.parsed_resume?.sections) &&
     doc.parsed_resume.sections.length > 0
@@ -881,6 +969,9 @@ export async function getLatestAnalysis(userId?: string): Promise<AIAnalysisOutp
       doc.match_level ||
       doc.match_level_id?.name ||
       (doc.match_score >= 80 ? "High Match" : doc.match_score >= 60 ? "Good Match" : "Moderate Match"),
+    appliedSuggestionIds: Array.isArray(doc.applied_suggestion_ids)
+      ? doc.applied_suggestion_ids.filter((id: any) => typeof id === "number")
+      : [],
     workingPoints: Array.isArray(doc.working_points) ? doc.working_points : [],
     keywords: {
       matched: Array.isArray(doc.matched_keywords) ? doc.matched_keywords : [],
@@ -1076,7 +1167,7 @@ Identify 5 concrete, high-impact ATS improvements specifically for what is curre
 
 TARGET JOB DESCRIPTION:
 """
-${(jobDescription || "General software engineering / target role ATS optimization").slice(0, 10000)}
+${jobDescription || "General software engineering / target role ATS optimization"}
 """
 
 MISSING / TARGET ATS KEYWORDS: ${JSON.stringify(missingKeywords.slice(0, 20))}
@@ -1198,4 +1289,229 @@ Return ONLY valid JSON:
     console.error("Groq editor suggestions error:", err);
     return [];
   }
+}
+
+function buildPlainTextFromParsedAndSections(
+  parsedResume: any,
+  sections: Array<{ title?: string; isHeader?: boolean; content?: string }>
+): string {
+  const parts: string[] = [];
+
+  if (Array.isArray(sections) && sections.length > 0) {
+    for (const sec of sections) {
+      if (sec?.content) {
+        parts.push(`${sec.title || ""}\n${sec.content}`);
+      }
+    }
+  }
+
+  if (parsedResume && typeof parsedResume === "object") {
+    const pd = parsedResume.parsed_data || {};
+    const collect = (v: unknown) => {
+      if (typeof v === "string" && v.trim()) parts.push(v.trim());
+    };
+    collect(parsedResume.candidate_name || parsedResume.candidateName);
+    collect(parsedResume.job_title || parsedResume.jobTitle || pd.job_title);
+    collect(parsedResume.resume_summary || parsedResume.summary || pd.summary);
+
+    const skills = Array.isArray(parsedResume.skills)
+      ? parsedResume.skills
+      : Array.isArray(pd.skills)
+      ? pd.skills
+      : [];
+    if (skills.length > 0) parts.push(skills.join(", "));
+
+    const workExp = parsedResume.work_experience || parsedResume.workExperience || pd.work_experience || [];
+    for (const w of workExp) {
+      collect([w?.position, w?.company, w?.duration, w?.description].filter(Boolean).join(" "));
+    }
+    const projects = parsedResume.projects || pd.projects || [];
+    for (const p of projects) {
+      collect([p?.name, p?.technologies, p?.description].filter(Boolean).join(" "));
+    }
+    const achievements = parsedResume.achievements || pd.achievements || [];
+    for (const a of achievements) {
+      collect(String(a || ""));
+    }
+  }
+
+  return parts.join("\n\n");
+}
+
+function resumeContainsKeyword(resumeTextLower: string, keyword: string): boolean {
+  const clean = keyword.trim().toLowerCase();
+  if (!clean) return false;
+  if (/^[a-z0-9\s]+$/.test(clean)) {
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    return new RegExp(`\\b${escaped}\\b`, "i").test(resumeTextLower);
+  }
+  return resumeTextLower.includes(clean);
+}
+
+export async function syncAnalysisResumeChanges(
+  userId: string,
+  input: {
+    analysisId?: string;
+    parsedResume?: any;
+    sections?: Array<{ title: string; isHeader?: boolean; content: string; highlights?: string[] }>;
+    appliedSuggestionIds?: number[];
+  }
+): Promise<AIAnalysisOutput | null> {
+  if (!userId || !Types.ObjectId.isValid(userId)) {
+    return null;
+  }
+
+  const userObjectId = new Types.ObjectId(userId);
+  const query: Record<string, any> = {
+    user_id: userObjectId,
+    is_cleared: { $ne: true },
+  };
+  if (input.analysisId && Types.ObjectId.isValid(input.analysisId)) {
+    query._id = new Types.ObjectId(input.analysisId);
+  }
+
+  const doc: any = await AiAnalysis.findOne(query).sort({ created_at: -1 });
+  if (!doc) return null;
+
+  // Preserve original baseline score and keyword lists on first sync so Undo restores accurately
+  if (typeof doc.base_match_score !== "number") {
+    doc.base_match_score = typeof doc.match_score === "number" ? doc.match_score : 75;
+  }
+  if (!Array.isArray(doc.base_matched_keywords)) {
+    doc.base_matched_keywords = Array.isArray(doc.matched_keywords) ? [...doc.matched_keywords] : [];
+  }
+  if (!Array.isArray(doc.base_partial_keywords)) {
+    doc.base_partial_keywords = Array.isArray(doc.partial_keywords) ? [...doc.partial_keywords] : [];
+  }
+  if (!Array.isArray(doc.base_missing_keywords)) {
+    doc.base_missing_keywords = Array.isArray(doc.missing_keywords) ? [...doc.missing_keywords] : [];
+  }
+
+  const appliedIds = Array.isArray(input.appliedSuggestionIds)
+    ? Array.from(
+        new Set(
+          input.appliedSuggestionIds.filter((id): id is number => typeof id === "number" && Number.isFinite(id))
+        )
+      )
+    : Array.isArray(doc.applied_suggestion_ids)
+    ? doc.applied_suggestion_ids
+    : [];
+
+  const nextSections = Array.isArray(input.sections) ? input.sections : doc.parsed_resume?.sections || [];
+  const pr = input.parsedResume && typeof input.parsedResume === "object" ? input.parsedResume : null;
+  const fullResumeText = buildPlainTextFromParsedAndSections(pr, nextSections);
+  const resumeTextLower = fullResumeText.toLowerCase();
+
+  // Re-evaluate baseline partial & missing keywords against updated resume text
+  const baseMatched: string[] = doc.base_matched_keywords || [];
+  const basePartial: string[] = doc.base_partial_keywords || [];
+  const baseMissing: string[] = doc.base_missing_keywords || [];
+
+  const matchedSet = new Set<string>(baseMatched);
+  const nextPartial: string[] = [];
+  const nextMissing: string[] = [];
+
+  let newlyMatchedPartial = 0;
+  for (const kw of basePartial) {
+    if (resumeContainsKeyword(resumeTextLower, kw)) {
+      matchedSet.add(kw);
+      newlyMatchedPartial++;
+    } else {
+      nextPartial.push(kw);
+    }
+  }
+
+  let newlyMatchedMissing = 0;
+  for (const kw of baseMissing) {
+    if (resumeContainsKeyword(resumeTextLower, kw)) {
+      matchedSet.add(kw);
+      newlyMatchedMissing++;
+    } else {
+      nextMissing.push(kw);
+    }
+  }
+
+  const nextMatched = Array.from(matchedSet);
+
+  // Recalculate Step 2 JD Match Score deterministically based on applied suggestions + newly matched keywords
+  const baseScore = doc.base_match_score;
+  const totalKeywordGap = baseMissing.length + basePartial.length * 0.5;
+  const keywordGainRatio =
+    totalKeywordGap > 0
+      ? Math.min(1, (newlyMatchedMissing + newlyMatchedPartial * 0.5) / totalKeywordGap)
+      : 0;
+
+  const allSuggestions: Array<{ id: number; impact?: string }> = Array.isArray(doc.suggestions)
+    ? doc.suggestions
+    : [];
+  const impactWeight = (impact?: string) =>
+    impact === "high" ? 3 : impact === "low" ? 1 : 2;
+  const totalSuggestionWeight = allSuggestions.reduce(
+    (sum, s) => sum + impactWeight(s.impact),
+    0
+  );
+  const appliedSuggestionWeight = allSuggestions
+    .filter((s) => appliedIds.includes(s.id))
+    .reduce((sum, s) => sum + impactWeight(s.impact), 0);
+  const suggestionGainRatio =
+    totalSuggestionWeight > 0
+      ? Math.min(1, appliedSuggestionWeight / totalSuggestionWeight)
+      : 0;
+
+  const combinedProgress =
+    totalKeywordGap > 0
+      ? 0.55 * keywordGainRatio + 0.45 * suggestionGainRatio
+      : suggestionGainRatio;
+
+  const headroom = Math.max(0, 100 - baseScore);
+  const nextScore = Math.min(
+    100,
+    Math.max(baseScore, Math.round(baseScore + headroom * 0.75 * combinedProgress))
+  );
+  const nextMatchLevel =
+    nextScore >= 75 ? "High Match" : nextScore >= 50 ? "Moderate Match" : "Low Match";
+
+  // Persist updated resume fields to JobResume in MongoDB
+  if (doc.job_resume_id && pr) {
+    const pd = pr.parsed_data || {};
+    const rebuiltRawText = nextSections
+      .filter((s: any) => s?.content)
+      .map((s: any) => `${String(s.title || "").toUpperCase()}\n${s.content}`)
+      .join("\n\n");
+
+    await updateResume(userId, doc.job_resume_id.toString(), {
+      candidate_name: pr.candidate_name ?? pd.personal_details?.full_name,
+      job_title: pr.job_title ?? pd.job_title,
+      contact_info: pr.contact_info ?? pd.contact_info,
+      personal_details: pr.personal_details ?? pd.personal_details,
+      resume_summary: pr.resume_summary ?? pd.summary,
+      skills: pr.skills ?? pd.skills,
+      work_experience: pr.work_experience ?? pd.work_experience,
+      projects: pr.projects ?? pd.projects,
+      education: pr.education ?? pd.education,
+      certifications: pr.certifications ?? pd.certifications,
+      achievements: pr.achievements ?? pd.achievements,
+      resume_sections: nextSections.length > 0 ? nextSections : undefined,
+      parsed_data: pd,
+      resume_raw_text: rebuiltRawText || undefined,
+      ats_score: nextScore,
+    });
+  }
+
+  doc.match_score = nextScore;
+  doc.match_level = nextMatchLevel;
+  doc.matched_keywords = nextMatched;
+  doc.partial_keywords = nextPartial;
+  doc.missing_keywords = nextMissing;
+  doc.applied_suggestion_ids = appliedIds;
+  if (pr) {
+    doc.parsed_resume = {
+      ...(doc.parsed_resume || {}),
+      ...pr,
+      sections: nextSections,
+    };
+  }
+  await doc.save();
+
+  return getLatestAnalysis(userId);
 }
