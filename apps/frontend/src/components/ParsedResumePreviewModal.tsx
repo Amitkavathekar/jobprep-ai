@@ -11,6 +11,7 @@ import {
 
 export interface ParsedResumeRecord {
   _id?: string
+  selected_template_id?: string
   resume_title?: string
   file_name?: string
   candidate_name?: string
@@ -75,6 +76,7 @@ export interface ParsedResumeRecord {
     achievements?: string[]
     additional_sections?: Array<{ title?: string; content?: string }>
     section_titles?: Record<string, string>
+    section_order?: string[]
   } | null
 }
 
@@ -101,6 +103,7 @@ function renderHighlightedText(text: string, highlightTerms?: string[]) {
   const valid = highlightTerms
     .filter((h) => typeof h === "string" && h.trim().length > 1)
     .map((h) => h.trim())
+    .sort((a, b) => b.length - a.length)
   if (valid.length === 0) return text
 
   const escaped = valid.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
@@ -208,19 +211,113 @@ function renderContactChip(
   )
 }
 
-const KNOWN_STRUCTURED_TITLES = new Set([
-  "professional summary",
-  "summary",
-  "work experience",
-  "skills",
-  "key skills",
-  "technical skills",
-  "projects",
-  "education",
-  "certifications",
-  "achievements & awards",
-  "achievements",
-])
+function formatPreviewDescription(text?: string): string {
+  if (!text) return ""
+  return text
+    .replace(/([^\n])\s+([•▪▫‣●◦]\s+)/g, "$1\n$2")
+    .trim()
+}
+
+function isRenderedInStructuredSection(
+  titleLower: string,
+  hasSummary: boolean,
+  hasWorkExp: boolean,
+  hasSkills: boolean,
+  hasProjects: boolean,
+  hasEducation: boolean,
+  hasCerts: boolean,
+  hasAchievements: boolean
+): boolean {
+  if (titleLower === "professional summary" || titleLower === "summary") return hasSummary
+  if (titleLower === "work experience") return hasWorkExp
+  if (titleLower === "skills" || titleLower === "key skills" || titleLower === "technical skills") {
+    return hasSkills
+  }
+  if (titleLower === "projects") return hasProjects
+  if (titleLower === "education") return hasEducation
+  if (titleLower === "certifications") return hasCerts
+  if (titleLower === "achievements & awards" || titleLower === "achievements") return hasAchievements
+  return false
+}
+
+export function filterNonDuplicateExtras<T extends { title?: string; content?: string }>(
+  resume: ParsedResumeRecord,
+  extras: T[]
+): T[] {
+  if (!extras || extras.length === 0) return []
+  const pd = resume.parsed_data
+  const norm = (v: unknown) =>
+    String(v || "")
+      .replace(/^[•\-*▪▫‣●◦>\s]+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+
+  const summary = resume.resume_summary || pd?.summary || ""
+  const workExp =
+    (resume.work_experience && resume.work_experience.length > 0
+      ? resume.work_experience
+      : pd?.work_experience) || []
+  const projects =
+    (resume.projects && resume.projects.length > 0 ? resume.projects : pd?.projects) || []
+  const education =
+    (resume.education && resume.education.length > 0 ? resume.education : pd?.education) || []
+  const certifications =
+    (resume.certifications && resume.certifications.length > 0
+      ? resume.certifications
+      : pd?.certifications) || []
+  const achievements =
+    (resume.achievements && resume.achievements.length > 0
+      ? resume.achievements
+      : pd?.achievements) || []
+
+  const corpus = norm(
+    [
+      summary,
+      ...workExp.flatMap((w) => [w.position, w.company, w.duration, w.location, w.description]),
+      ...projects.flatMap((p) => [p.name, p.technologies, p.duration, p.description]),
+      ...education.flatMap((e) => [e.degree, e.institution, e.year, e.gpa, e.details]),
+      ...certifications.flatMap((c) => [c.name, c.issuer, c.date]),
+      ...achievements,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  )
+
+  const structuredSubTitles = new Set(
+    [
+      ...education.flatMap((e) => [e.degree, e.institution]),
+      ...projects.map((p) => p.name),
+      ...workExp.flatMap((w) => [w.position, w.company]),
+      ...certifications.map((c) => c.name),
+    ]
+      .map((s) => norm(s))
+      .filter((s) => s.length >= 4)
+  )
+
+  return extras.filter((sec) => {
+    const titleNorm = norm(sec.title)
+    const content = (sec.content || "").trim()
+    if (!titleNorm || !content) return false
+
+    const lines = content
+      .split(/\r?\n/)
+      .map(norm)
+      .filter((l) => l.length >= 10)
+
+    if (structuredSubTitles.has(titleNorm) && lines.some((l) => corpus.includes(l))) {
+      return false
+    }
+
+    if (lines.length > 0 && corpus) {
+      const overlap = lines.filter((l) => corpus.includes(l)).length
+      if (overlap >= 2 && overlap / lines.length >= 0.3) {
+        return false
+      }
+    }
+    return true
+  })
+}
 
 export function getVisibleSectionKeys(
   resume: ParsedResumeRecord,
@@ -247,16 +344,32 @@ export function getVisibleSectionKeys(
     (resume.achievements && resume.achievements.length > 0
       ? resume.achievements
       : pd?.achievements) || []
-  const additionalSections = pd?.additional_sections || []
-  const fallbackSections = (resume.resume_sections || []).filter((sec) => {
-    if (sec.isHeader || !sec.content?.trim()) return false
-    const t = (sec.title || "").trim().toLowerCase()
-    if (KNOWN_STRUCTURED_TITLES.has(t)) return false
-    if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
-      return false
-    }
-    return true
-  })
+  const additionalSections = filterNonDuplicateExtras(resume, pd?.additional_sections || [])
+  const fallbackSections = filterNonDuplicateExtras(
+    resume,
+    (resume.resume_sections || []).filter((sec) => {
+      if (sec.isHeader || !sec.content?.trim()) return false
+      const t = (sec.title || "").trim().toLowerCase()
+      if (
+        isRenderedInStructuredSection(
+          t,
+          Boolean(summary),
+          workExp.length > 0,
+          skillCategories.length > 0 || skills.length > 0,
+          projects.length > 0,
+          education.length > 0,
+          certifications.length > 0,
+          achievements.length > 0
+        )
+      ) {
+        return false
+      }
+      if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
+        return false
+      }
+      return true
+    })
+  )
 
   const available: string[] = []
   if (summary) available.push("summary")
@@ -409,17 +522,33 @@ export function ParsedResumePreviewContent({
     (resume.achievements && resume.achievements.length > 0
       ? resume.achievements
       : pd?.achievements) || []
-  const additionalSections = pd?.additional_sections || []
+  const additionalSections = filterNonDuplicateExtras(resume, pd?.additional_sections || [])
 
-  const fallbackSections = (resume.resume_sections || []).filter((sec) => {
-    if (sec.isHeader || !sec.content?.trim()) return false
-    const t = (sec.title || "").trim().toLowerCase()
-    if (KNOWN_STRUCTURED_TITLES.has(t)) return false
-    if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
-      return false
-    }
-    return true
-  })
+  const fallbackSections = filterNonDuplicateExtras(
+    resume,
+    (resume.resume_sections || []).filter((sec) => {
+      if (sec.isHeader || !sec.content?.trim()) return false
+      const t = (sec.title || "").trim().toLowerCase()
+      if (
+        isRenderedInStructuredSection(
+          t,
+          Boolean(summary),
+          workExp.length > 0,
+          skillCategories.length > 0 || skills.length > 0,
+          projects.length > 0,
+          education.length > 0,
+          certifications.length > 0,
+          achievements.length > 0
+        )
+      ) {
+        return false
+      }
+      if (additionalSections.some((a) => (a.title || "").trim().toLowerCase() === t)) {
+        return false
+      }
+      return true
+    })
+  )
 
   const extraSections = [...additionalSections, ...fallbackSections]
   const orderedKeys = getVisibleSectionKeys(resume, sectionOrder)
@@ -684,7 +813,7 @@ export function ParsedResumePreviewContent({
                 </div>
                 {exp.description && (
                   <p
-                    className={`whitespace-pre-line text-xs leading-relaxed text-slate-300${editClass}`}
+                    className={`whitespace-pre-line break-words text-xs leading-relaxed text-slate-300${editClass}`}
                     contentEditable={canEdit}
                     suppressContentEditableWarning
                     onBlur={(e) => {
@@ -706,7 +835,7 @@ export function ParsedResumePreviewContent({
                       }
                     }}
                   >
-                    {hl(exp.description)}
+                    {hl(formatPreviewDescription(exp.description))}
                   </p>
                 )}
               </div>
@@ -932,7 +1061,7 @@ export function ParsedResumePreviewContent({
                 )}
                 {proj.description && (
                   <p
-                    className={`whitespace-pre-line text-xs leading-relaxed text-slate-300${editClass}`}
+                    className={`whitespace-pre-line break-words text-xs leading-relaxed text-slate-300${editClass}`}
                     contentEditable={canEdit}
                     suppressContentEditableWarning
                     onBlur={(e) => {
@@ -954,7 +1083,7 @@ export function ParsedResumePreviewContent({
                       }
                     }}
                   >
-                    {hl(proj.description)}
+                    {hl(formatPreviewDescription(proj.description))}
                   </p>
                 )}
               </div>
@@ -1291,7 +1420,7 @@ export function ParsedResumePreviewContent({
   }
 
   return (
-    <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
+    <div className="min-w-0 space-y-6 break-words rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
       {/* Personal Details */}
       <div>
         <h3

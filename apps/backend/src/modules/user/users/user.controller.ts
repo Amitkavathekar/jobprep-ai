@@ -3,6 +3,9 @@ import {
   getAllUsers,
   changeUserPassword,
   deleteUserAccount,
+  toggleUserAccountStatus,
+  requestAccountDeletion,
+  getUserDeletionStatus,
 } from "./user.service";
 import { UserModel } from "./user.model";
 import { getUserActivities, logUserActivity } from "./user-activity.service";
@@ -56,6 +59,8 @@ export const getCurrentUserHandler = async (req: Request, res: Response, next: N
     const userData: any = {
       ...safeUser,
       id: user._id.toString(),
+      status: user.status || "Active",
+      deletionStatus: (user as any).deletionStatus || "None",
       hasPassword: Boolean(passwordHash),
       hasActiveSubscription: Boolean(subscriptionDetails?.hasActiveSubscription),
       isSubscribed: Boolean(subscriptionDetails?.hasActiveSubscription),
@@ -355,7 +360,108 @@ export const changeUserPasswordHandler = async (
   }
 };
 
-// DELETE /api/users/account - permanently delete the authenticated user's account and associated data
+// POST /api/users/account/toggle-status - toggle Active <-> Deactivated status
+export const toggleAccountStatusHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const action = req.body?.action as "deactivate" | "reactivate" | undefined;
+    const result = await toggleUserAccountStatus(userId, action);
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// POST /api/users/account/deletion-request - submit deletion request to Admin (no immediate deletion)
+export const requestAccountDeletionHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
+    const result = await requestAccountDeletion(userId, reason);
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// GET /api/users/account/deletion-status - retrieve deletion request status and history from MongoDB
+export const getAccountDeletionStatusHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const result = await getUserDeletionStatus(userId);
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "Deletion status fetched",
+      data: result,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// DELETE /api/users/account - submits account deletion request for admin approval (soft deletion + 5-year retention)
 export const deleteCurrentUserHandler = async (
   req: Request,
   res: Response,
@@ -370,11 +476,13 @@ export const deleteCurrentUserHandler = async (
       });
     }
 
-    const result = await deleteUserAccount(userId);
+    const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
+    const result = await deleteUserAccount(userId, reason);
 
     return res.status(HTTP_STATUS.OK).json({
       success: true,
       message: result.message,
+      data: result,
     });
   } catch (error: any) {
     if (error instanceof ApiError) {

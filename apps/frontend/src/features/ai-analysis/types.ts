@@ -15,6 +15,7 @@ export interface AnalysisData {
   jobResumeId?: string;
   score: number;
   matchLevel: string;
+  appliedSuggestionIds?: number[];
   workingPoints: string[];
   keywords: {
     matched: string[];

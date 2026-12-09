@@ -10,6 +10,7 @@ import {
   uploadAndCreateResume,
 } from "./resume.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
+import { validateResumePayload } from "./resume.validation";
 
 
 export async function listResumesController(
@@ -90,6 +91,16 @@ export async function createResumeController(
       return;
     }
 
+    const validationErrors = validateResumePayload(req.body || {}, { isCreate: true });
+    if (validationErrors.length > 0) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: validationErrors[0].message,
+        errors: validationErrors,
+      });
+      return;
+    }
+
     const resume = await createResume(userId, req.body);
 
     res.status(HTTP_STATUS.CREATED).json({
@@ -113,6 +124,16 @@ export async function updateResumeController(
       res.status(HTTP_STATUS.UNAUTHORIZED).json({
         success: false,
         message: "Authentication required to update resume",
+      });
+      return;
+    }
+
+    const validationErrors = validateResumePayload(req.body || {}, { isCreate: false });
+    if (validationErrors.length > 0) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: validationErrors[0].message,
+        errors: validationErrors,
       });
       return;
     }

@@ -3,7 +3,6 @@
 import {
   Check,
   ChevronUp,
-  Copy,
   Download,
   Eye,
   FilePenLine,
@@ -27,6 +26,7 @@ import {
   triggerBlobDownload,
   type ExportSection,
 } from "@/utils/resumeExport"
+import { validateModalResumeFields } from "@/utils/resumeValidation"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -213,23 +213,6 @@ export function ResumeTable() {
       }
     } catch {
       toast.error("Failed to update pin status")
-    }
-  }
-
-  // Duplicate resume
-  const handleDuplicate = async (resume: ResumeData) => {
-    try {
-      setActionLoading(true)
-      const res = await api.post(`/resume/${resume._id}/duplicate`)
-      if (res.data?.success && res.data.data) {
-        setResumes((current) => [res.data.data, ...current])
-        notifyResumesUpdated()
-        toast.success(`Created copy of "${resume.resume_title}"`)
-      }
-    } catch {
-      toast.error("Failed to duplicate resume")
-    } finally {
-      setActionLoading(false)
     }
   }
 
@@ -588,27 +571,6 @@ export function ResumeTable() {
                             </TooltipContent>
                           </Tooltip>
 
-                          {/* Duplicate Button */}
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  aria-label={`Duplicate ${resume.resume_title}`}
-                                  className="text-slate-300 hover:text-emerald-300"
-                                  onClick={() => handleDuplicate(resume)}
-                                  disabled={actionLoading}
-                                  size="icon-xs"
-                                  variant="ghost"
-                                >
-                                  <Copy aria-hidden="true" className="size-3.5" />
-                                </Button>
-                              }
-                            />
-                            <TooltipContent side="top" sideOffset={6}>
-                              Duplicate resume
-                            </TooltipContent>
-                          </Tooltip>
-
                           {/* Pin Button */}
                           <Tooltip>
                             <TooltipTrigger
@@ -933,6 +895,7 @@ function ResumePreviewEditModal({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState("")
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [exportFormat, setExportFormat] = useState<"pdf" | "docx" | "txt">("pdf")
   const [formatMenuOpen, setFormatMenuOpen] = useState(false)
 
@@ -969,9 +932,16 @@ function ResumePreviewEditModal({
       : []
   )
 
-  const markDirty = () => {
+  const markDirty = (clearFieldKey?: string) => {
     if (!hasUnsavedChanges) setHasUnsavedChanges(true)
     if (formError) setFormError("")
+    if (clearFieldKey && fieldErrors[clearFieldKey]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev }
+        delete next[clearFieldKey]
+        return next
+      })
+    }
   }
 
   const buildDraftResume = (): ResumeData => {
@@ -1003,11 +973,30 @@ function ResumePreviewEditModal({
   }
 
   const persistChanges = async (): Promise<ResumeData | null> => {
-    if (!resumeTitle.trim()) {
-      setFormError("Resume title is required.")
+    const validation = validateModalResumeFields({
+      resumeTitle,
+      candidateName,
+      jobTitle,
+      contactInfo,
+      contactParts,
+      summary,
+      skillsText,
+      workExperiences,
+      educations,
+      projects,
+      certifications,
+      achievementsText,
+      resumeSections,
+    })
+
+    if (!validation.isValid) {
+      setFieldErrors(validation.fieldErrors)
+      setFormError(validation.errors[0].message)
+      toast.error(validation.errors[0].message)
       return null
     }
 
+    setFieldErrors({})
     setSubmitting(true)
     setFormError("")
 
@@ -1036,15 +1025,17 @@ function ResumePreviewEditModal({
       const res = await api.put(`/resume/${initialData._id}`, payload)
       if (res.data?.success && res.data.data) {
         setHasUnsavedChanges(false)
+        setFieldErrors({})
         onSaved(res.data.data)
         return res.data.data
       }
       setFormError(res.data?.message || "Failed to save resume.")
       return null
     } catch (err: any) {
-      setFormError(
+      const msg =
         err.response?.data?.message || err.message || "An error occurred while saving."
-      )
+      setFormError(msg)
+      toast.error(msg)
       return null
     } finally {
       setSubmitting(false)
@@ -1120,17 +1111,24 @@ function ResumePreviewEditModal({
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <FileText aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
             {isEditing ? (
-              <input
-                aria-label="Resume title"
-                type="text"
-                value={resumeTitle}
-                onChange={(e) => {
-                  setResumeTitle(e.target.value)
-                  markDirty()
-                }}
-                placeholder="Untitled Resume"
-                className="w-full max-w-sm rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-sm font-bold text-white outline-none transition focus:border-violet-400"
-              />
+              <div className="w-full max-w-sm">
+                <input
+                  aria-label="Resume title"
+                  type="text"
+                  value={resumeTitle}
+                  onChange={(e) => {
+                    setResumeTitle(e.target.value)
+                    markDirty("resumeTitle")
+                  }}
+                  placeholder="Untitled Resume"
+                  className={`w-full rounded-lg border bg-white/[0.04] px-3 py-1.5 text-sm font-bold text-white outline-none transition focus:border-violet-400 ${
+                    fieldErrors.resumeTitle ? "border-rose-500/70" : "border-white/15"
+                  }`}
+                />
+                {fieldErrors.resumeTitle && (
+                  <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.resumeTitle}</p>
+                )}
+              </div>
             ) : (
               <h2
                 className="truncate text-sm font-bold text-white sm:text-base"
@@ -1219,11 +1217,16 @@ function ResumePreviewEditModal({
                     value={candidateName}
                     onChange={(e) => {
                       setCandidateName(e.target.value)
-                      markDirty()
+                      markDirty("candidateName")
                     }}
                     placeholder="Candidate Name"
-                    className={`${inlineDocInputClass} text-2xl font-extrabold tracking-tight`}
+                    className={`${inlineDocInputClass} text-2xl font-extrabold tracking-tight ${
+                      fieldErrors.candidateName ? "border-rose-500/60 bg-rose-500/5" : ""
+                    }`}
                   />
+                  {fieldErrors.candidateName && (
+                    <p className="text-[11px] text-rose-300">{fieldErrors.candidateName}</p>
+                  )}
                   <input
                     aria-label="Professional title"
                     title="Click to edit Professional Title"
@@ -1231,56 +1234,78 @@ function ResumePreviewEditModal({
                     value={jobTitle}
                     onChange={(e) => {
                       setJobTitle(e.target.value)
-                      markDirty()
+                      markDirty("jobTitle")
                     }}
                     placeholder="Target Role (e.g. Senior Data Analyst)"
-                    className={`${inlineDocInputClass} text-sm font-semibold text-violet-400`}
+                    className={`${inlineDocInputClass} text-sm font-semibold text-violet-400 ${
+                      fieldErrors.jobTitle ? "border-rose-500/60 bg-rose-500/5" : ""
+                    }`}
                   />
+                  {fieldErrors.jobTitle && (
+                    <p className="text-[11px] text-rose-300">{fieldErrors.jobTitle}</p>
+                  )}
                   {contactParts.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                      {contactParts.map((part, idx) => {
-                        const isEmail = /@/.test(part)
-                        const isPhone = /\+?\d[\d\s()-]{6,}/.test(part) && !/@/.test(part)
-                        const Icon = isEmail ? Mail : isPhone ? Phone : MapPin
-                        const iconColor = isEmail
-                          ? "text-violet-400"
-                          : isPhone
-                          ? "text-rose-400"
-                          : "text-amber-400"
-                        return (
-                          <div key={idx} className="inline-flex items-center gap-1.5">
-                            <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
-                            <input
-                              type="text"
-                              value={part}
-                              onChange={(e) => {
-                                const next = [...contactParts]
-                                next[idx] = e.target.value
-                                setContactInfo(next.filter(Boolean).join(" · "))
-                                markDirty()
-                              }}
-                              style={{ width: `${Math.max(part.length + 2, 12)}ch` }}
-                              className="max-w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-slate-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60"
-                            />
-                          </div>
-                        )
-                      })}
+                    <div className="mt-2 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        {contactParts.map((part, idx) => {
+                          const isEmail = /@/.test(part)
+                          const isPhone = /\+?\d[\d\s()-]{6,}/.test(part) && !/@/.test(part)
+                          const Icon = isEmail ? Mail : isPhone ? Phone : MapPin
+                          const iconColor = isEmail
+                            ? "text-violet-400"
+                            : isPhone
+                            ? "text-rose-400"
+                            : "text-amber-400"
+                          const errKey = `contactPart.${idx}`
+                          return (
+                            <div key={idx} className="inline-flex flex-col">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
+                                <input
+                                  type="text"
+                                  value={part}
+                                  onChange={(e) => {
+                                    const next = [...contactParts]
+                                    next[idx] = e.target.value
+                                    setContactInfo(next.filter(Boolean).join(" · "))
+                                    markDirty(errKey)
+                                  }}
+                                  style={{ width: `${Math.max(part.length + 2, 12)}ch` }}
+                                  className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-xs text-slate-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
+                                    fieldErrors[errKey] ? "border-rose-500/70" : "border-transparent"
+                                  }`}
+                                />
+                              </div>
+                              {fieldErrors[errKey] && (
+                                <span className="text-[10px] text-rose-300">{fieldErrors[errKey]}</span>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
                     </div>
                   ) : (
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <Mail aria-hidden="true" className="size-3.5 shrink-0 text-violet-400" />
-                      <input
-                        aria-label="Contact info"
-                        title="Click to add Contact Info"
-                        type="text"
-                        value={contactInfo}
-                        onChange={(e) => {
-                          setContactInfo(e.target.value)
-                          markDirty()
-                        }}
-                        placeholder="email@domain.com · +91 98765 43210 · City, Country"
-                        className={`${inlineDocInputClass} text-xs text-slate-300`}
-                      />
+                    <div className="mt-2">
+                      <div className="flex items-center gap-1.5">
+                        <Mail aria-hidden="true" className="size-3.5 shrink-0 text-violet-400" />
+                        <input
+                          aria-label="Contact info"
+                          title="Click to add Contact Info"
+                          type="text"
+                          value={contactInfo}
+                          onChange={(e) => {
+                            setContactInfo(e.target.value)
+                            markDirty("contactInfo")
+                          }}
+                          placeholder="email@domain.com · +91 98765 43210 · City, Country"
+                          className={`${inlineDocInputClass} text-xs text-slate-300 ${
+                            fieldErrors.contactInfo ? "border-rose-500/60" : ""
+                          }`}
+                        />
+                      </div>
+                      {fieldErrors.contactInfo && (
+                        <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.contactInfo}</p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1312,16 +1337,23 @@ function ResumePreviewEditModal({
                   Professional Summary
                 </h4>
                 {isEditing ? (
-                  <AutoResizeTextarea
-                    title="Click to edit Professional Summary"
-                    value={summary}
-                    onChange={(val) => {
-                      setSummary(val)
-                      markDirty()
-                    }}
-                    placeholder="Write your professional summary..."
-                    className={`${inlineDocInputClass} text-sm leading-relaxed text-slate-300`}
-                  />
+                  <div>
+                    <AutoResizeTextarea
+                      title="Click to edit Professional Summary"
+                      value={summary}
+                      onChange={(val) => {
+                        setSummary(val)
+                        markDirty("summary")
+                      }}
+                      placeholder="Write your professional summary..."
+                      className={`${inlineDocInputClass} text-sm leading-relaxed text-slate-300 ${
+                        fieldErrors.summary ? "border-rose-500/60" : ""
+                      }`}
+                    />
+                    {fieldErrors.summary && (
+                      <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.summary}</p>
+                    )}
+                  </div>
                 ) : (
                   <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">
                     {summary}
@@ -1358,10 +1390,12 @@ function ResumePreviewEditModal({
                                 const updated = [...workExperiences]
                                 updated[idx] = { ...updated[idx], position: e.target.value }
                                 setWorkExperiences(updated)
-                                markDirty()
+                                markDirty(`work.${idx}.position`)
                               }}
                               style={{ width: `${Math.max((exp.position || "Role").length + 1, 10)}ch` }}
-                              className="max-w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-white outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60"
+                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-sm font-semibold text-white outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
+                                fieldErrors[`work.${idx}.position`] ? "border-rose-500/70" : "border-transparent"
+                              }`}
                             />
                             <span className="text-slate-400">—</span>
                             <input
@@ -1372,10 +1406,12 @@ function ResumePreviewEditModal({
                                 const updated = [...workExperiences]
                                 updated[idx] = { ...updated[idx], company: e.target.value }
                                 setWorkExperiences(updated)
-                                markDirty()
+                                markDirty(`work.${idx}.company`)
                               }}
                               style={{ width: `${Math.max((exp.company || "Company").length + 1, 10)}ch` }}
-                              className="max-w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium text-violet-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60"
+                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-sm font-medium text-violet-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
+                                fieldErrors[`work.${idx}.company`] ? "border-rose-500/70" : "border-transparent"
+                              }`}
                             />
                             <input
                               type="text"
@@ -1385,12 +1421,27 @@ function ResumePreviewEditModal({
                                 const updated = [...workExperiences]
                                 updated[idx] = { ...updated[idx], duration: e.target.value }
                                 setWorkExperiences(updated)
-                                markDirty()
+                                markDirty(`work.${idx}.duration`)
                               }}
                               style={{ width: `${Math.max((exp.duration || "(Duration)").length + 2, 12)}ch` }}
-                              className="max-w-full rounded border border-transparent bg-transparent px-1 py-0.5 font-mono text-xs text-slate-400 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60"
+                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 font-mono text-xs text-slate-400 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
+                                fieldErrors[`work.${idx}.duration`] ? "border-rose-500/70" : "border-transparent"
+                              }`}
                             />
                           </div>
+                          {(fieldErrors[`work.${idx}.position`] ||
+                            fieldErrors[`work.${idx}.company`] ||
+                            fieldErrors[`work.${idx}.duration`]) && (
+                            <p className="text-[11px] text-rose-300">
+                              {[
+                                fieldErrors[`work.${idx}.position`],
+                                fieldErrors[`work.${idx}.company`],
+                                fieldErrors[`work.${idx}.duration`],
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
                           <AutoResizeTextarea
                             placeholder="- Achievements and responsibilities..."
                             value={exp.description}
@@ -1398,10 +1449,15 @@ function ResumePreviewEditModal({
                               const updated = [...workExperiences]
                               updated[idx] = { ...updated[idx], description: val }
                               setWorkExperiences(updated)
-                              markDirty()
+                              markDirty(`work.${idx}.description`)
                             }}
-                            className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300`}
+                            className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300 ${
+                              fieldErrors[`work.${idx}.description`] ? "border-rose-500/60" : ""
+                            }`}
                           />
+                          {fieldErrors[`work.${idx}.description`] && (
+                            <p className="text-[11px] text-rose-300">{fieldErrors[`work.${idx}.description`]}</p>
+                          )}
                         </div>
                       ) : (
                         <>
@@ -1441,17 +1497,24 @@ function ResumePreviewEditModal({
                   Technical Skills
                 </h4>
                 {isEditing ? (
-                  <input
-                    type="text"
-                    title="Click to edit Skills"
-                    value={skillsText}
-                    onChange={(e) => {
-                      setSkillsText(e.target.value)
-                      markDirty()
-                    }}
-                    placeholder="SQL, Python, Power BI, Excel..."
-                    className={`${inlineDocInputClass} text-xs text-cyan-200`}
-                  />
+                  <div>
+                    <input
+                      type="text"
+                      title="Click to edit Skills"
+                      value={skillsText}
+                      onChange={(e) => {
+                        setSkillsText(e.target.value)
+                        markDirty("skillsText")
+                      }}
+                      placeholder="SQL, Python, Power BI, Excel..."
+                      className={`${inlineDocInputClass} text-xs text-cyan-200 ${
+                        fieldErrors.skillsText ? "border-rose-500/60" : ""
+                      }`}
+                    />
+                    {fieldErrors.skillsText && (
+                      <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.skillsText}</p>
+                    )}
+                  </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
                     {currentSkills.map((skill, idx) => (
@@ -1494,9 +1557,11 @@ function ResumePreviewEditModal({
                                 const updated = [...projects]
                                 updated[idx] = { ...updated[idx], name: e.target.value }
                                 setProjects(updated)
-                                markDirty()
+                                markDirty(`project.${idx}.name`)
                               }}
-                              className={`${inlineDocInputClass} text-sm font-semibold`}
+                              className={`${inlineDocInputClass} text-sm font-semibold ${
+                                fieldErrors[`project.${idx}.name`] ? "border-rose-500/60" : ""
+                              }`}
                             />
                             <input
                               type="text"
@@ -1518,11 +1583,20 @@ function ResumePreviewEditModal({
                                 const updated = [...projects]
                                 updated[idx] = { ...updated[idx], url: e.target.value }
                                 setProjects(updated)
-                                markDirty()
+                                markDirty(`project.${idx}.url`)
                               }}
-                              className={`${inlineDocInputClass} text-xs text-cyan-300`}
+                              className={`${inlineDocInputClass} text-xs text-cyan-300 ${
+                                fieldErrors[`project.${idx}.url`] ? "border-rose-500/60" : ""
+                              }`}
                             />
                           </div>
+                          {(fieldErrors[`project.${idx}.name`] || fieldErrors[`project.${idx}.url`]) && (
+                            <p className="text-[11px] text-rose-300">
+                              {[fieldErrors[`project.${idx}.name`], fieldErrors[`project.${idx}.url`]]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
                           <AutoResizeTextarea
                             placeholder="Project description..."
                             value={proj.description}
@@ -1577,46 +1651,66 @@ function ResumePreviewEditModal({
                 <div className="space-y-2">
                   {educations.map((edu, idx) =>
                     isEditing ? (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-2 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50"
-                      >
-                        <input
-                          type="text"
-                          placeholder="Degree"
-                          value={edu.degree}
-                          onChange={(e) => {
-                            const updated = [...educations]
-                            updated[idx] = { ...updated[idx], degree: e.target.value }
-                            setEducations(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} text-sm font-semibold`}
-                        />
-                        <input
-                          type="text"
-                          placeholder="Institution"
-                          value={edu.institution}
-                          onChange={(e) => {
-                            const updated = [...educations]
-                            updated[idx] = { ...updated[idx], institution: e.target.value }
-                            setEducations(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} text-xs text-slate-300`}
-                        />
-                        <input
-                          type="text"
-                          placeholder="Year"
-                          value={edu.year}
-                          onChange={(e) => {
-                            const updated = [...educations]
-                            updated[idx] = { ...updated[idx], year: e.target.value }
-                            setEducations(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} max-w-[100px] font-mono text-xs text-slate-300`}
-                        />
+                      <div key={idx} className="space-y-1 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Degree"
+                            value={edu.degree}
+                            onChange={(e) => {
+                              const updated = [...educations]
+                              updated[idx] = { ...updated[idx], degree: e.target.value }
+                              setEducations(updated)
+                              markDirty(`education.${idx}.degree`)
+                            }}
+                            className={`${inlineDocInputClass} text-sm font-semibold ${
+                              fieldErrors[`education.${idx}.degree`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Institution"
+                            value={edu.institution}
+                            onChange={(e) => {
+                              const updated = [...educations]
+                              updated[idx] = { ...updated[idx], institution: e.target.value }
+                              setEducations(updated)
+                              markDirty(`education.${idx}.institution`)
+                            }}
+                            className={`${inlineDocInputClass} text-xs text-slate-300 ${
+                              fieldErrors[`education.${idx}.institution`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Year"
+                            value={edu.year}
+                            onChange={(e) => {
+                              const updated = [...educations]
+                              updated[idx] = { ...updated[idx], year: e.target.value }
+                              setEducations(updated)
+                              markDirty(`education.${idx}.year`)
+                            }}
+                            className={`${inlineDocInputClass} max-w-[100px] font-mono text-xs text-slate-300 ${
+                              fieldErrors[`education.${idx}.year`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                        </div>
+                        {(fieldErrors[`education.${idx}.degree`] ||
+                          fieldErrors[`education.${idx}.institution`] ||
+                          fieldErrors[`education.${idx}.year`] ||
+                          fieldErrors[`education.${idx}.gpa`]) && (
+                          <p className="text-[11px] text-rose-300">
+                            {[
+                              fieldErrors[`education.${idx}.degree`],
+                              fieldErrors[`education.${idx}.institution`],
+                              fieldErrors[`education.${idx}.year`],
+                              fieldErrors[`education.${idx}.gpa`],
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <div
@@ -1650,58 +1744,76 @@ function ResumePreviewEditModal({
                 <div className="space-y-2">
                   {certifications.map((cert, idx) =>
                     isEditing ? (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center gap-2 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50"
-                      >
-                        <input
-                          type="text"
-                          placeholder="Certification Name"
-                          value={cert.name}
-                          onChange={(e) => {
-                            const updated = [...certifications]
-                            updated[idx] = { ...updated[idx], name: e.target.value }
-                            setCertifications(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} text-sm font-semibold`}
-                        />
-                        <input
-                          type="text"
-                          placeholder="Issuer"
-                          value={cert.issuer || ""}
-                          onChange={(e) => {
-                            const updated = [...certifications]
-                            updated[idx] = { ...updated[idx], issuer: e.target.value }
-                            setCertifications(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} text-xs text-slate-300`}
-                        />
-                        <input
-                          type="text"
-                          placeholder="Date"
-                          value={cert.date || ""}
-                          onChange={(e) => {
-                            const updated = [...certifications]
-                            updated[idx] = { ...updated[idx], date: e.target.value }
-                            setCertifications(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} max-w-[120px] font-mono text-xs text-slate-300`}
-                        />
-                        <input
-                          type="url"
-                          placeholder="Credential URL (https://...)"
-                          value={cert.credential_url || ""}
-                          onChange={(e) => {
-                            const updated = [...certifications]
-                            updated[idx] = { ...updated[idx], credential_url: e.target.value }
-                            setCertifications(updated)
-                            markDirty()
-                          }}
-                          className={`${inlineDocInputClass} text-xs text-cyan-300`}
-                        />
+                      <div key={idx} className="space-y-1 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Certification Name"
+                            value={cert.name}
+                            onChange={(e) => {
+                              const updated = [...certifications]
+                              updated[idx] = { ...updated[idx], name: e.target.value }
+                              setCertifications(updated)
+                              markDirty(`cert.${idx}.name`)
+                            }}
+                            className={`${inlineDocInputClass} text-sm font-semibold ${
+                              fieldErrors[`cert.${idx}.name`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Issuer"
+                            value={cert.issuer || ""}
+                            onChange={(e) => {
+                              const updated = [...certifications]
+                              updated[idx] = { ...updated[idx], issuer: e.target.value }
+                              setCertifications(updated)
+                              markDirty()
+                            }}
+                            className={`${inlineDocInputClass} text-xs text-slate-300`}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Date"
+                            value={cert.date || ""}
+                            onChange={(e) => {
+                              const updated = [...certifications]
+                              updated[idx] = { ...updated[idx], date: e.target.value }
+                              setCertifications(updated)
+                              markDirty(`cert.${idx}.date`)
+                            }}
+                            className={`${inlineDocInputClass} max-w-[120px] font-mono text-xs text-slate-300 ${
+                              fieldErrors[`cert.${idx}.date`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                          <input
+                            type="url"
+                            placeholder="Credential URL (https://...)"
+                            value={cert.credential_url || ""}
+                            onChange={(e) => {
+                              const updated = [...certifications]
+                              updated[idx] = { ...updated[idx], credential_url: e.target.value }
+                              setCertifications(updated)
+                              markDirty(`cert.${idx}.credential_url`)
+                            }}
+                            className={`${inlineDocInputClass} text-xs text-cyan-300 ${
+                              fieldErrors[`cert.${idx}.credential_url`] ? "border-rose-500/60" : ""
+                            }`}
+                          />
+                        </div>
+                        {(fieldErrors[`cert.${idx}.name`] ||
+                          fieldErrors[`cert.${idx}.date`] ||
+                          fieldErrors[`cert.${idx}.credential_url`]) && (
+                          <p className="text-[11px] text-rose-300">
+                            {[
+                              fieldErrors[`cert.${idx}.name`],
+                              fieldErrors[`cert.${idx}.date`],
+                              fieldErrors[`cert.${idx}.credential_url`],
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <div
@@ -1791,10 +1903,15 @@ function ResumePreviewEditModal({
                               const updated = [...resumeSections]
                               updated[idx] = { ...updated[idx], title: e.target.value }
                               setResumeSections(updated)
-                              markDirty()
+                              markDirty(`section.${idx}.title`)
                             }}
-                            className={`${inlineDocInputClass} text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400`}
+                            className={`${inlineDocInputClass} text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400 ${
+                              fieldErrors[`section.${idx}.title`] ? "border-rose-500/60" : ""
+                            }`}
                           />
+                          {fieldErrors[`section.${idx}.title`] && (
+                            <p className="text-[11px] text-rose-300">{fieldErrors[`section.${idx}.title`]}</p>
+                          )}
                           <AutoResizeTextarea
                             value={sec.content}
                             onChange={(val) => {

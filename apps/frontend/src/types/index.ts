@@ -27,13 +27,52 @@ export interface AdminUser {
   plan: string; // 'Basic' | 'Plus' | 'Pro' | 'Elite' | 'None'
   purchasedPlan?: string;
   planExpiry?: string;
-  status: 'Active' | 'Suspended' | 'Expired';
+  status: 'Active' | 'Suspended' | 'Expired' | 'Deactivated' | 'Deleted';
+  deletionStatus?: 'None' | 'Pending' | 'Confirmed' | 'Rejected';
+  retentionUntil?: string;
+  deletedAt?: string;
   joined: string;
   spent: string;
   phone?: string;
   location?: string;
   mockCount?: number;
   atsCount?: number;
+}
+
+export interface AccountDeletionHistoryEntry {
+  status: 'Pending' | 'Confirmed' | 'Rejected';
+  action: string;
+  actor: 'user' | 'admin' | 'system';
+  actorLabel?: string;
+  note?: string;
+  timestamp: string;
+}
+
+export interface AccountDeletionRequestItem {
+  id: string;
+  requestId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  reason?: string;
+  status: 'Pending' | 'Confirmed' | 'Rejected';
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  adminNote?: string;
+  retentionExpiresAt?: string;
+  confirmationEmailSent?: boolean;
+  confirmationEmailSentAt?: string;
+  archivedSnapshot?: {
+    fullName?: string;
+    email?: string;
+    plan?: string;
+    statusAtRequest?: string;
+    resumeCount?: number;
+    atsCount?: number;
+    mockCount?: number;
+  };
+  history: AccountDeletionHistoryEntry[];
 }
 
 export interface Coupon {
@@ -131,5 +170,13 @@ export interface UserProfile {
   isSubscribed?: boolean;
   plan?: string;
   planId?: string;
+  status?: string;
+  deactivatedAt?: string;
+  reactivatedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  retentionUntil?: string;
+  deletionStatus?: string;
+  deletionRequestedAt?: string;
   createdAt?: string;
 }

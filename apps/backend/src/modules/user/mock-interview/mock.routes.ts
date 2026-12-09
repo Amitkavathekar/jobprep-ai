@@ -8,12 +8,12 @@ import {
   generateScorecardController,
   getMockInterviewsController,
 } from "./mock.controller";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 
 const router = Router();
 
-// Protect mock interview endpoints with authentication
-router.use(authenticate);
+// Protect mock interview endpoints with authentication and active account status
+router.use(authenticate, requireActiveAccount);
 
 router.get("/", getMockInterviewsController);
 router.get("/target-role", getTargetRoleController);

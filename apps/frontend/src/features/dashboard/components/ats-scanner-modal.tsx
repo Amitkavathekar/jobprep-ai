@@ -6,6 +6,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import {
   AlertCircle,
   Check,
+  Copy,
   Download,
   FileText,
   LoaderCircle,
@@ -62,6 +63,7 @@ export function AtsScannerModal({
   const [analysis, setAnalysis] = useState<ATSAnalysisResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [copiedTips, setCopiedTips] = useState(false)
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -77,6 +79,7 @@ export function AtsScannerModal({
     setScannedFileName("")
     setAnalysis(null)
     setError("")
+    setCopiedTips(false)
     setLoading(false)
   }
 
@@ -216,6 +219,30 @@ export function AtsScannerModal({
       toast.error(msg)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleCopyBoosterTips() {
+    if (!analysis || analysis.recommendations.length === 0) return
+    const text = analysis.recommendations.map((tip) => `- ${tip}`).join("\n")
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement("textarea")
+        textarea.value = text
+        textarea.style.position = "fixed"
+        textarea.style.opacity = "0"
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand("copy")
+        document.body.removeChild(textarea)
+      }
+      setCopiedTips(true)
+      toast.success("AI Score Booster Tips copied to clipboard!")
+      window.setTimeout(() => setCopiedTips(false), 2000)
+    } catch {
+      toast.error("Could not copy tips to clipboard.")
     }
   }
 
@@ -470,13 +497,42 @@ export function AtsScannerModal({
 
               {analysis.recommendations.length > 0 && (
                 <div className="mt-4 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3.5">
-                  <h3 className="mb-2 text-xs font-bold text-violet-300">
-                    <Sparkles
-                      aria-hidden="true"
-                      className="mr-1 inline size-3.5"
-                    />
-                    AI Score Booster Tips
-                  </h3>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-violet-300">
+                      <Sparkles
+                        aria-hidden="true"
+                        className="mr-1 inline size-3.5"
+                      />
+                      AI Score Booster Tips
+                    </h3>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            onClick={handleCopyBoosterTips}
+                            aria-label="Copy all AI Score Booster Tips"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-200 transition hover:bg-violet-500/25 hover:text-white cursor-pointer"
+                          >
+                            {copiedTips ? (
+                              <>
+                                <Check aria-hidden="true" className="size-3 text-emerald-400" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy aria-hidden="true" className="size-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        }
+                      />
+                      <TooltipContent side="top" sideOffset={6}>
+                        Copy all AI Score Booster Tips
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
                   <ul className="space-y-1.5 pl-4 text-xs leading-5 text-slate-300">
                     {analysis.recommendations.map((recommendation) => (
                       <li className="list-disc" key={recommendation}>

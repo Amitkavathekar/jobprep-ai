@@ -32,6 +32,7 @@ export interface CreateResumeDto {
   resume_raw_text?: string;
   ats_score?: number;
   is_pinned?: boolean;
+  selected_template_id?: string;
 }
 
 export interface UpdateResumeDto extends Partial<CreateResumeDto> {}
@@ -237,6 +238,7 @@ export async function createResume(userId: string, data: CreateResumeDto) {
     resume_raw_text: data.resume_raw_text || "",
     ats_score: typeof data.ats_score === "number" ? data.ats_score : 0,
     is_pinned: Boolean(data.is_pinned),
+    selected_template_id: typeof data.selected_template_id === "string" ? data.selected_template_id.trim() : "",
   });
 
   return doc;
@@ -278,6 +280,9 @@ export async function updateResume(
   if (data.resume_raw_text !== undefined) existing.resume_raw_text = data.resume_raw_text;
   if (data.ats_score !== undefined) (existing as any).ats_score = Number(data.ats_score) || 0;
   if (data.is_pinned !== undefined) (existing as any).is_pinned = Boolean(data.is_pinned);
+  if (data.selected_template_id !== undefined) {
+    (existing as any).selected_template_id = String(data.selected_template_id || "").trim();
+  }
 
   const structuredChanged =
     data.candidate_name !== undefined ||

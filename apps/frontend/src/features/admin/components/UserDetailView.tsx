@@ -89,14 +89,18 @@ export default function UserDetailView({
               background:
                 user.status === 'Active'
                   ? 'rgba(16, 185, 129, 0.15)'
-                  : user.status === 'Suspended'
+                  : user.status === 'Suspended' || user.status === 'Deleted'
                   ? 'rgba(239, 68, 68, 0.15)'
+                  : user.status === 'Deactivated'
+                  ? 'rgba(249, 115, 22, 0.15)'
                   : 'rgba(234, 179, 8, 0.15)',
               color:
                 user.status === 'Active'
                   ? '#34d399'
-                  : user.status === 'Suspended'
+                  : user.status === 'Suspended' || user.status === 'Deleted'
                   ? '#f87171'
+                  : user.status === 'Deactivated'
+                  ? '#fb923c'
                   : '#facc15',
               border: `1px solid ${
                 user.status === 'Active'
@@ -320,7 +324,7 @@ export default function UserDetailView({
                 Account Access &amp; Security Status:
               </label>
               <button
-                disabled={isSubmitting}
+                disabled={isSubmitting || user.status === 'Deleted'}
                 onClick={handleToggleSuspend}
                 style={{
                   width: '100%',
@@ -338,10 +342,13 @@ export default function UserDetailView({
                       : 'rgba(239, 68, 68, 0.4)'
                   }`,
                   color: user.status === 'Suspended' ? '#34d399' : '#f87171',
-                  cursor: 'pointer',
+                  cursor: user.status === 'Deleted' ? 'not-allowed' : 'pointer',
+                  opacity: user.status === 'Deleted' ? 0.55 : 1,
                 }}
               >
-                {user.status === 'Suspended'
+                {user.status === 'Deleted'
+                  ? `Deleted (Retained until ${user.retentionUntil || '5-year policy'})`
+                  : user.status === 'Suspended'
                   ? '✓ Reactivate Candidate Account'
                   : '⚠ Suspend Candidate Account'}
               </button>

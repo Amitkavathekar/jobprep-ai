@@ -22,14 +22,22 @@ async function findOrCreateOAuthUser(data: {
       provider: data.provider,
       providerId: data.providerId,
     });
-  } else if (!user.providerId) {
-    // Link existing account with OAuth provider if signed up via email previously
-    user.provider = data.provider;
-    user.providerId = data.providerId;
-    if (data.avatarUrl && !user.avatarUrl) {
-      user.avatarUrl = data.avatarUrl;
+  } else {
+    if ((user as any).isDeleted || user.status === "Deleted") {
+      throw new BadRequestError("This account has been deleted and can no longer be accessed.");
     }
-    await user.save();
+    if (user.status === "Suspended") {
+      throw new BadRequestError("Your account has been suspended. Please contact support.");
+    }
+    if (!user.providerId) {
+      // Link existing account with OAuth provider if signed up via email previously
+      user.provider = data.provider;
+      user.providerId = data.providerId;
+      if (data.avatarUrl && !user.avatarUrl) {
+        user.avatarUrl = data.avatarUrl;
+      }
+      await user.save();
+    }
   }
 
   const token = generateToken({
@@ -46,6 +54,8 @@ async function findOrCreateOAuthUser(data: {
       email: user.email,
       avatarUrl: user.avatarUrl,
       profile_completed: Boolean(user.profile_completed),
+      status: user.status || "Active",
+      deletionStatus: (user as any).deletionStatus || "None",
       role: "user",
     },
   };

@@ -9,13 +9,13 @@ import {
   duplicateResumeController,
   uploadResumeController,
 } from "./resume.controller";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 import { resumeUpload } from "../../../middlewares/upload.middleware";
 
 const router = Router();
 
-// All resume routes are protected by authentication middleware
-router.use(authenticate);
+// All resume routes are protected by authentication & active account middleware
+router.use(authenticate, requireActiveAccount);
 
 router.get("/", listResumesController);
 router.post("/", createResumeController);

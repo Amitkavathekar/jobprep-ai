@@ -31,6 +31,11 @@ export const registerUser = async (data: RegisterUserInput) => {
   });
 
   if (existingUser) {
+    if ((existingUser as any).isDeleted || existingUser.status === "Deleted") {
+      throw new BadRequestError(
+        "This email belongs to a deleted account under the 5-year retention policy and cannot be re-registered."
+      );
+    }
     throw new BadRequestError("User already exists in database");
   }
 

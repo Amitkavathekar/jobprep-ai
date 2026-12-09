@@ -356,7 +356,7 @@ export async function generateInterviewPrep(
     return null;
   }
 
-  const jdText = latestJobResume.job_description_raw.slice(0, 15000);
+  const jdText = latestJobResume.job_description_raw;
   const lockKey = `${userId}:${latestJobResume._id.toString()}:${hashJobDescription(jdText)}`;
   const existingFlight = inFlightPrepGenerations.get(lockKey);
   if (existingFlight) {

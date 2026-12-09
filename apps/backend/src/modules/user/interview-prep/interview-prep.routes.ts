@@ -3,11 +3,11 @@ import {
   getInterviewPrepController,
   regenerateInterviewPrepController,
 } from "./interview-prep.controller";
-import { authenticate } from "../../../middlewares/auth.middleware";
+import { authenticate, requireActiveAccount } from "../../../middlewares/auth.middleware";
 
 const router = Router();
 
-router.get("/", authenticate, getInterviewPrepController);
-router.post("/generate", authenticate, regenerateInterviewPrepController);
+router.get("/", authenticate, requireActiveAccount, getInterviewPrepController);
+router.post("/generate", authenticate, requireActiveAccount, regenerateInterviewPrepController);
 
 export default router;

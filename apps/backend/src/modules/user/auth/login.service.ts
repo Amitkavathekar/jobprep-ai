@@ -37,6 +37,18 @@ export const loginUser = async (data: LoginUserInput) => {
     throw new UnauthorizedError("Invalid emailid or password");
   }
 
+  if ((user as any).isDeleted || user.status === "Deleted") {
+    throw new UnauthorizedError(
+      "This account has been deleted and can no longer be accessed."
+    );
+  }
+
+  if (user.status === "Suspended") {
+    throw new UnauthorizedError(
+      "Your account has been suspended. Please contact support."
+    );
+  }
+
   const passwordMatch = await comparePassword(
     data.password,
     user.passwordHash
@@ -61,6 +73,8 @@ export const loginUser = async (data: LoginUserInput) => {
       fullName: user.fullName,
       email: user.email,
       role: "user",
+      status: user.status || "Active",
+      deletionStatus: (user as any).deletionStatus || "None",
       plan: user.plan || "None",
       planExpiry: user.planExpiry,
       hasActiveSubscription: Boolean(

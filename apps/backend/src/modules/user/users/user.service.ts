@@ -1,32 +1,17 @@
 import { Types } from "mongoose";
 import { UserModel } from "./user.model";
-import { UserActivity } from "./user-activity.model";
+import { AccountDeletionRequestModel } from "./account-deletion-request.model";
 import { logUserActivity } from "./user-activity.service";
+import { logAdminActivity } from "../../admin/activity-log/activity-log.service";
 import { comparePassword, hashPassword } from "../../../shared/utils/password.util";
 import { BadRequestError } from "../../../errors/BadRequestError";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { NotFoundError } from "../../../errors/NotFoundError";
 import { JobResume } from "../resume/resume.model";
-import { ResumeVersion } from "../resume/resume-version.model";
-import { ResumeSkill } from "../resume/resume-skill.model";
-import { AiAnalysis } from "../ai-analysis/ai-analysis.model";
 import { AtsAnalysesCombinedReport } from "../reports/ats-analysis-combined-report.model";
 import { MockInterviewsReport } from "../reports/mock-interview-report.model";
-import { MockInterviewSessionModel } from "../mock-interview/mock.model";
-import { QuestionCategory } from "../interview-prep/question-category.model";
-import { Question } from "../interview-prep/question.model";
-import { StudyPlan } from "../interview-prep/study-plan.model";
-import { SubscriptionModel } from "../subscriptions/subscription.model";
-import { SubscriptionUsageModel } from "../subscriptions/subscription-usage.model";
-import { PaymentModel } from "../payments/payment.model";
-import { InvoiceModel } from "../payments/invoice.model";
-import { TransactionModel } from "../payments/transaction.model";
-import { SupportTicketModel } from "../../admin/support-ticket/support-ticket.model";
-import {
-  UserNotificationModel,
-  NotificationDeliveryLogModel,
-} from "../notifications/user-notification.model";
-import { OtpModel } from "../auth/otp.model";
+import { MailService } from "../../../services/mail.service";
+import { ENV } from "../../../config/env";
 
 export const getAllUsers = async () => {
   const users = await UserModel.find();
@@ -100,11 +85,13 @@ export const changeUserPassword = async (
   };
 };
 
-export const deleteUserAccount = async (userId: string) => {
+export const toggleUserAccountStatus = async (
+  userId: string,
+  action?: "deactivate" | "reactivate"
+) => {
   if (userId === "admin") {
-    throw new ForbiddenError("System admin account cannot be deleted");
+    throw new ForbiddenError("System admin account status cannot be toggled here");
   }
-
   if (!Types.ObjectId.isValid(userId)) {
     throw new BadRequestError("Invalid user identifier");
   }
@@ -114,61 +101,191 @@ export const deleteUserAccount = async (userId: string) => {
     throw new NotFoundError("User not found");
   }
 
-  const userObjectId = new Types.ObjectId(userId);
-  const userEmail = user.email?.toLowerCase().trim();
+  if ((user as any).isDeleted || user.status === "Deleted") {
+    throw new ForbiddenError("Deleted accounts cannot be reactivated or modified.");
+  }
 
-  // Gather resume IDs so nested resume versions & mock sessions are also cleaned up
-  const resumes = await JobResume.find({ user_id: userObjectId })
-    .select("_id")
-    .lean();
-  const resumeIds = resumes.map((resume) => resume._id);
+  if (user.status === "Suspended") {
+    throw new ForbiddenError("Suspended accounts cannot be modified. Contact an administrator.");
+  }
 
-  await Promise.all([
-    ...(resumeIds.length > 0
-      ? [
-          ResumeVersion.deleteMany({ job_resume_id: { $in: resumeIds } }),
-          MockInterviewSessionModel.deleteMany({
-            jobResumeId: { $in: resumeIds },
-          }),
-        ]
-      : []),
-    JobResume.deleteMany({ user_id: userObjectId }),
-    ResumeSkill.deleteMany({ user_id: userObjectId }),
-    AiAnalysis.deleteMany({ user_id: userObjectId }),
-    AtsAnalysesCombinedReport.deleteMany({ user_id: userObjectId }),
-    MockInterviewsReport.deleteMany({ user_id: userObjectId }),
-    QuestionCategory.deleteMany({ user_id: userObjectId }),
-    Question.deleteMany({ user_id: userObjectId }),
-    StudyPlan.deleteMany({ user_id: userObjectId }),
-    UserActivity.deleteMany({ user_id: userObjectId }),
-    SubscriptionModel.deleteMany({ userId: userObjectId }),
-    SubscriptionUsageModel.deleteMany({ userId: userObjectId }),
-    PaymentModel.deleteMany({ userId: userObjectId }),
-    InvoiceModel.deleteMany({ userId: userObjectId }),
-    TransactionModel.deleteMany(
-      userEmail
-        ? { $or: [{ userId: userObjectId }, { userEmail }] }
-        : { userId: userObjectId }
-    ),
-    SupportTicketModel.deleteMany(
-      userEmail
-        ? {
-            $or: [
-              { userId: userObjectId },
-              { userId: userId.toString() },
-              { userEmail },
-            ],
-          }
-        : { $or: [{ userId: userObjectId }, { userId: userId.toString() }] }
-    ),
-    UserNotificationModel.deleteMany({ targetUserId: userObjectId }),
-    NotificationDeliveryLogModel.deleteMany({ userId: userId.toString() }),
-    ...(userEmail ? [OtpModel.deleteMany({ email: userEmail })] : []),
-  ]);
+  const currentStatus = user.status || "Active";
+  const nextStatus =
+    action === "deactivate"
+      ? "Deactivated"
+      : action === "reactivate"
+      ? "Active"
+      : currentStatus === "Deactivated"
+      ? "Active"
+      : "Deactivated";
 
-  await UserModel.findByIdAndDelete(userObjectId);
+  if (nextStatus === "Deactivated") {
+    user.status = "Deactivated";
+    (user as any).deactivatedAt = new Date();
+  } else {
+    user.status = "Active";
+    (user as any).reactivatedAt = new Date();
+  }
+
+  await user.save();
+
+  await logUserActivity(
+    userId,
+    "security",
+    nextStatus === "Deactivated" ? "Account deactivated" : "Account reactivated",
+    nextStatus === "Deactivated"
+      ? "User deactivated their account from Danger Zone"
+      : "User reactivated their account from Danger Zone"
+  );
 
   return {
-    message: "Your account and all associated data have been permanently deleted.",
+    status: user.status,
+    deactivatedAt: (user as any).deactivatedAt,
+    reactivatedAt: (user as any).reactivatedAt,
+    message:
+      nextStatus === "Deactivated"
+        ? "Your account has been deactivated. Protected features are disabled until you reactivate."
+        : "Your account has been reactivated. All features are now accessible.",
   };
+};
+
+export const requestAccountDeletion = async (userId: string, reason = "") => {
+  if (userId === "admin") {
+    throw new ForbiddenError("System admin account cannot be deleted");
+  }
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new BadRequestError("Invalid user identifier");
+  }
+
+  const user = await UserModel.findById(userId);
+  if (!user) {
+    throw new NotFoundError("User not found");
+  }
+
+  if ((user as any).isDeleted || user.status === "Deleted") {
+    throw new BadRequestError("This account has already been deleted.");
+  }
+
+  const existingPending = await AccountDeletionRequestModel.findOne({
+    userId: user._id,
+    status: "Pending",
+  });
+
+  if (existingPending) {
+    throw new BadRequestError(
+      `An account deletion request (${existingPending.requestId}) is already pending admin review.`
+    );
+  }
+
+  const now = new Date();
+  const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
+  const requestId = `DEL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const [resumeCount, atsCount, mockCount] = await Promise.all([
+    JobResume.countDocuments({ user_id: user._id }),
+    AtsAnalysesCombinedReport.countDocuments({ user_id: user._id }),
+    MockInterviewsReport.countDocuments({ user_id: user._id }),
+  ]);
+
+  const createdRequest = await AccountDeletionRequestModel.create({
+    requestId,
+    userId: user._id,
+    userName: user.fullName || "Candidate",
+    userEmail: user.email,
+    reason: cleanReason,
+    status: "Pending",
+    requestedAt: now,
+    archivedSnapshot: {
+      fullName: user.fullName,
+      email: user.email,
+      plan: user.plan || "None",
+      statusAtRequest: user.status || "Active",
+      resumeCount,
+      atsCount,
+      mockCount,
+    },
+    history: [
+      {
+        status: "Pending",
+        action: "Account deletion request submitted",
+        actor: "user",
+        actorLabel: user.email,
+        note: cleanReason || "Requested by account owner",
+        timestamp: now,
+      },
+    ],
+  });
+
+  (user as any).deletionStatus = "Pending";
+  (user as any).deletionRequestedAt = now;
+  await user.save();
+
+  await Promise.all([
+    logUserActivity(
+      userId,
+      "security",
+      "Account deletion requested",
+      `Submitted deletion request ${requestId} for admin review`
+    ),
+    logAdminActivity(
+      `New account deletion request (${requestId}) from ${user.fullName || user.email}`,
+      `User: ${user.email}`,
+      "User Action"
+    ),
+  ]);
+
+  const adminNotifyEmail = process.env.ADMIN_EMAIL || ENV.SMTP_USER;
+  if (adminNotifyEmail) {
+    MailService.sendAdminDeletionRequestEmail({
+      to: adminNotifyEmail,
+      requestId,
+      userName: user.fullName || "Candidate",
+      userEmail: user.email,
+      reason: cleanReason,
+      requestedAt: now,
+    }).catch((err) => {
+      console.warn("[AccountDeletion] Failed to send admin notification email:", err);
+    });
+  }
+
+  return {
+    deletionRequested: true,
+    request: createdRequest.toObject(),
+    message:
+      "Your account deletion request has been submitted to the Admin for approval. Your data remains safe until reviewed.",
+  };
+};
+
+export const getUserDeletionStatus = async (userId: string) => {
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new BadRequestError("Invalid user identifier");
+  }
+
+  const [user, requests] = await Promise.all([
+    UserModel.findById(userId)
+      .select("status deletionStatus deletionRequestedAt isDeleted deletedAt retentionUntil")
+      .lean(),
+    AccountDeletionRequestModel.find({ userId: new Types.ObjectId(userId) })
+      .sort({ requestedAt: -1, createdAt: -1 })
+      .lean(),
+  ]);
+
+  if (!user) {
+    throw new NotFoundError("User not found");
+  }
+
+  return {
+    accountStatus: user.status || "Active",
+    deletionStatus: (user as any).deletionStatus || "None",
+    deletionRequestedAt: (user as any).deletionRequestedAt || null,
+    isDeleted: Boolean((user as any).isDeleted),
+    deletedAt: (user as any).deletedAt || null,
+    retentionUntil: (user as any).retentionUntil || null,
+    latestRequest: requests[0] || null,
+    requests,
+  };
+};
+
+export const deleteUserAccount = async (userId: string, reason = "") => {
+  return requestAccountDeletion(userId, reason);
 };

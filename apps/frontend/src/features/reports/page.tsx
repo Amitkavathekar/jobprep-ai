@@ -35,6 +35,8 @@ import {
 interface AnalysisItem {
   id: string | number;
   role: string;
+  reportName?: string;
+  resumeName?: string;
   company: string;
   date: string;
   rawDate?: string;
@@ -49,6 +51,7 @@ interface InterviewItem {
   id: string | number;
   type: string;
   role: string;
+  resumeName?: string;
   date: string;
   rawDate?: string;
   score: number;
@@ -88,6 +91,27 @@ function downloadTextFile(filename: string, content: string) {
   link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function extractJobTitleFromJdText(jdText?: string): string {
+  const trimmed = (jdText || "").trim();
+  if (!trimmed) return "";
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[•\-*▪▫‣●◦>\s]+/, "").trim())
+    .filter(Boolean);
+
+  for (const line of lines.slice(0, 8)) {
+    const labelMatch = line.match(
+      /^(?:job\s*title|role\s*title|position\s*title|role|position|designation)\s*[:\-–]\s*(.+)$/i
+    );
+    if (labelMatch?.[1]?.trim()) return labelMatch[1].trim().slice(0, 80);
+    const atMatch = line.match(
+      /^(.{3,70}?)\s+(?:at|@|\||–|—|-)\s+([A-Z][A-Za-z0-9&.,'()\s]{1,50})$/
+    );
+    if (atMatch?.[1]?.trim()) return atMatch[1].trim().slice(0, 80);
+  }
+  return lines[0] ? lines[0].slice(0, 60) : "";
 }
 
 function getScoreColor(score: number) {
@@ -237,6 +261,9 @@ export default function ReportsPage() {
           interface RawBackendATS {
             _id: string;
             target_job_role: string;
+            jd_job_title?: string;
+            report_name?: string;
+            resume_name?: string;
             company?: string;
             created_at: string;
             overall_match_score: number;
@@ -245,18 +272,23 @@ export default function ReportsPage() {
             missing_keywords?: string[];
             recommendations?: string[];
           }
-          const items: AnalysisItem[] = atsRes.data.data.items.map((item: RawBackendATS) => ({
-            id: item._id,
-            role: item.target_job_role,
-            company: item.company || "Target Role Application",
-            date: formatDate(item.created_at),
-            rawDate: item.created_at,
-            score: item.overall_match_score,
-            ats: item.ats_parse_score,
-            matched: item.matched_skills || [],
-            missing: item.missing_keywords || [],
-            tips: item.recommendations || [],
-          }));
+          const items: AnalysisItem[] = atsRes.data.data.items.map((item: RawBackendATS) => {
+            const actualTitle = item.report_name || item.jd_job_title || item.target_job_role;
+            return {
+              id: item._id,
+              role: actualTitle,
+              reportName: actualTitle,
+              resumeName: item.resume_name || "",
+              company: item.company || "Target Role Application",
+              date: formatDate(item.created_at),
+              rawDate: item.created_at,
+              score: item.overall_match_score,
+              ats: item.ats_parse_score,
+              matched: item.matched_skills || [],
+              missing: item.missing_keywords || [],
+              tips: item.recommendations || [],
+            };
+          });
           setAnalysisHistory(items);
         } else {
           // Check if current user has an analysis saved locally
@@ -273,10 +305,17 @@ export default function ReportsPage() {
               if (localA) {
                 const parsed = JSON.parse(localA);
                 if (parsed?.resumeFileName || parsed?.score) {
+                  const jdTitle =
+                    extractJobTitleFromJdText(parsed.jobDescription) ||
+                    parsed.jobTitle ||
+                    parsed.resumeFileName ||
+                    "Target Role";
                   userAnalysis = [
                     {
                       id: "latest-scan",
-                      role: parsed.jobTitle || parsed.resumeFileName || "Target Role Application",
+                      role: jdTitle,
+                      reportName: jdTitle,
+                      resumeName: parsed.resumeFileName || "",
                       company: "Target Job",
                       date: parsed.createdAt ? formatDate(parsed.createdAt) : "Recent",
                       rawDate: parsed.createdAt || "",
@@ -301,6 +340,7 @@ export default function ReportsPage() {
             _id: string;
             interview_type: string;
             role: string;
+            resume_name?: string;
             created_at: string;
             score: number;
             duration_minutes: number;
@@ -314,6 +354,7 @@ export default function ReportsPage() {
             id: item._id,
             type: item.interview_type || "Mock Interview",
             role: item.role,
+            resumeName: item.resume_name || "",
             date: formatDate(item.created_at),
             rawDate: item.created_at,
             score: item.score,
@@ -348,6 +389,8 @@ export default function ReportsPage() {
       list = list.filter(
         (item) =>
           item.role.toLowerCase().includes(q) ||
+          (item.reportName || "").toLowerCase().includes(q) ||
+          (item.resumeName || "").toLowerCase().includes(q) ||
           item.company.toLowerCase().includes(q)
       );
     }
@@ -374,6 +417,7 @@ export default function ReportsPage() {
       list = list.filter(
         (item) =>
           item.role.toLowerCase().includes(q) ||
+          (item.resumeName || "").toLowerCase().includes(q) ||
           item.type.toLowerCase().includes(q)
       );
     }
@@ -397,7 +441,7 @@ export default function ReportsPage() {
       "",
       "Analysis History:",
       ...analysisHistory.map(
-        (item) => `${item.role} @ ${item.company} — Match: ${item.score}%, ATS: ${item.ats}%`,
+        (item) => `${item.reportName || item.role}${item.resumeName ? ` (${item.resumeName})` : ""} @ ${item.company} — Match: ${item.score}%, ATS: ${item.ats}%`,
       ),
       "",
       "Interview History:",
@@ -651,7 +695,17 @@ export default function ReportsPage() {
                       index < filteredAnalysis.length - 1 ? "border-b border-white/[0.04]" : ""
                     }`}
                   >
-                    <div className="text-sm font-semibold text-white">{item.role}</div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">
+                        {item.reportName || item.role}
+                      </div>
+                      {item.resumeName && (
+                        <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-cyan-300/80">
+                          <FileText className="size-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.resumeName}</span>
+                        </div>
+                      )}
+                    </div>
                     <div style={{ ...cellStyle, fontFamily: "monospace" }}>{item.date}</div>
                     <div className="text-center font-mono text-[15px] font-bold" style={{ color: getScoreColor(item.ats) }}>
                       {item.ats}%
@@ -744,9 +798,12 @@ export default function ReportsPage() {
                       index < filteredInterviews.length - 1 ? "border-b border-white/[0.04]" : ""
                     }`}
                   >
-                    <div>
-                      <div className="text-sm font-semibold text-white">{item.type}</div>
-                      <div className="mt-0.5 text-xs text-slate-400/70">{item.role}</div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">{item.type}</div>
+                      <div className="mt-0.5 truncate text-xs text-slate-400/70">
+                        {item.role}
+                        {item.resumeName ? ` · ${item.resumeName}` : ""}
+                      </div>
                     </div>
                     <div style={{ ...cellStyle, fontFamily: "monospace" }}>{item.date}</div>
                     <div style={cellStyle}>{item.duration}</div>
@@ -791,7 +848,10 @@ export default function ReportsPage() {
                   Analysis Report
                 </h2>
                 <p className="mt-1 text-sm font-semibold text-violet-300">
-                  {selectedAnalysis.role} @ {selectedAnalysis.company}
+                  {selectedAnalysis.reportName || selectedAnalysis.role}
+                  {selectedAnalysis.resumeName && (
+                    <span className="text-cyan-300"> · {selectedAnalysis.resumeName}</span>
+                  )}
                   <span className="font-normal text-slate-400"> · {selectedAnalysis.date}</span>
                 </p>
               </div>
@@ -824,8 +884,8 @@ export default function ReportsPage() {
               <button
                 type="button"
                 onClick={() => downloadTextFile(
-                  `Analysis_${selectedAnalysis.company}_${selectedAnalysis.role.replace(/\s+/g, "_")}.txt`,
-                  `Analysis Report\nRole: ${selectedAnalysis.role}\nCompany: ${selectedAnalysis.company}\nDate: ${selectedAnalysis.date}\nMatch Score: ${selectedAnalysis.score}%\nATS Score: ${selectedAnalysis.ats}%\nMatched: ${selectedAnalysis.matched.join(", ")}\nMissing: ${selectedAnalysis.missing.join(", ")}\nRecommendations: ${selectedAnalysis.tips.join("; ")}`,
+                  `Analysis_${(selectedAnalysis.reportName || selectedAnalysis.role).replace(/\s+/g, "_")}.txt`,
+                  `Analysis Report\nReport Name (JD Title): ${selectedAnalysis.reportName || selectedAnalysis.role}${selectedAnalysis.resumeName ? `\nResume: ${selectedAnalysis.resumeName}` : ""}\nCompany: ${selectedAnalysis.company}\nDate: ${selectedAnalysis.date}\nMatch Score: ${selectedAnalysis.score}%\nATS Score: ${selectedAnalysis.ats}%\nMatched: ${selectedAnalysis.matched.join(", ")}\nMissing: ${selectedAnalysis.missing.join(", ")}\nRecommendations: ${selectedAnalysis.tips.join("; ")}`,
                 )}
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.06]"
               >

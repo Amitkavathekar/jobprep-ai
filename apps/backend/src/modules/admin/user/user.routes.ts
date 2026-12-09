@@ -6,12 +6,20 @@ import {
   changeAdminUserPlan,
   issueAdminUserRefund,
   resetAdminUserPassword,
+  getAdminDeletionRequests,
+  confirmAdminDeletionRequest,
+  rejectAdminDeletionRequest,
 } from "./user.controller";
 
 const router = Router();
 
 // GET /api/admin/users
 router.get("/", getAdminUsers);
+
+// Account Deletion Approval Workflow routes (must come before /:id)
+router.get("/deletion-requests", getAdminDeletionRequests);
+router.patch("/deletion-requests/:requestId/confirm", confirmAdminDeletionRequest);
+router.patch("/deletion-requests/:requestId/reject", rejectAdminDeletionRequest);
 
 // GET /api/admin/users/:id
 router.get("/:id", getAdminUserDetail);

@@ -462,4 +462,141 @@ export class MailService {
       ],
     });
   }
+
+  /**
+   * Notifies the Admin when a user submits an account deletion request.
+   */
+  static async sendAdminDeletionRequestEmail(options: {
+    to: string;
+    requestId: string;
+    userName: string;
+    userEmail: string;
+    reason?: string;
+    requestedAt: Date;
+  }) {
+    const safeName = this.escapeHtml(options.userName || "Candidate");
+    const safeEmail = this.escapeHtml(options.userEmail);
+    const safeReqId = this.escapeHtml(options.requestId);
+    const safeReason = this.escapeHtml(options.reason || "No reason provided");
+    const formattedDate = options.requestedAt.toLocaleString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const adminUrl = `${ENV.FRONTEND_URL.replace(/\/$/, "")}/admin/users`;
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Account Deletion Request Pending Review</h1>
+        <p style="margin: 0 0 18px; font-size: 13px; color: #94a3b8;">A user has requested account deletion on JobPrep AI. No data has been removed yet; admin confirmation or rejection is required.</p>
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+          <p style="margin: 0 0 8px; font-size: 13px;"><strong>Request ID:</strong> ${safeReqId}</p>
+          <p style="margin: 0 0 8px; font-size: 13px;"><strong>User:</strong> ${safeName} (${safeEmail})</p>
+          <p style="margin: 0 0 8px; font-size: 13px;"><strong>Requested At:</strong> ${this.escapeHtml(formattedDate)}</p>
+          <p style="margin: 0; font-size: 13px;"><strong>Reason:</strong> ${safeReason}</p>
+        </div>
+        <a href="${adminUrl}" style="display: inline-block; padding: 10px 20px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+          Review Request in Admin Panel
+        </a>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: `Action Required: Account Deletion Request (${options.requestId}) - ${options.userEmail}`,
+      text: `Account deletion request ${options.requestId} submitted by ${options.userName} (${options.userEmail}) on ${formattedDate}. Reason: ${options.reason || "None"}. Review at ${adminUrl}`,
+      html,
+    });
+  }
+
+  /**
+   * Sends confirmation email to the user's registered email when Admin confirms soft deletion (5-year retention).
+   */
+  static async sendAccountDeletionConfirmedEmail(options: {
+    to: string;
+    candidateName: string;
+    requestId: string;
+    deletedAt: Date;
+    retentionUntil: Date;
+    adminNote?: string;
+  }) {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safeReqId = this.escapeHtml(options.requestId);
+    const safeNote = options.adminNote ? this.escapeHtml(options.adminNote) : "";
+    const deletedDateStr = options.deletedAt.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    const retentionDateStr = options.retentionUntil.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Account Deletion Confirmed</h1>
+        <p style="margin: 0 0 16px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
+        <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">
+          Your account deletion request (<strong>${safeReqId}</strong>) has been confirmed by our administrator on <strong>${this.escapeHtml(deletedDateStr)}</strong>.
+        </p>
+        <div style="background: rgba(244,63,94,0.08); border: 1px solid rgba(244,63,94,0.25); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+          <p style="margin: 0 0 8px; font-size: 13px; color: #fda4af;">
+            Your account is now marked as deleted and login access has been permanently disabled.
+          </p>
+          <p style="margin: 0; font-size: 12.5px; color: #cbd5e1;">
+            In compliance with our data retention and protection policy, your account records will be securely retained in archived form for 5 years until <strong>${this.escapeHtml(retentionDateStr)}</strong>.
+          </p>
+          ${safeNote ? `<p style="margin: 10px 0 0; font-size: 12.5px; color: #94a3b8;"><strong>Admin Note:</strong> ${safeNote}</p>` : ""}
+        </div>
+        <p style="margin: 0; font-size: 12px; color: #94a3b8;">JobPrep AI · Compliance &amp; Privacy Team</p>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: `Account Deletion Confirmed (${options.requestId}) - JobPrep AI`,
+      text: `Hi ${options.candidateName || "Candidate"}, your account deletion request (${options.requestId}) has been confirmed on ${deletedDateStr}. Login access is disabled, and your account data is securely retained until ${retentionDateStr} under our 5-year retention policy.`,
+      html,
+    });
+  }
+
+  /**
+   * Notifies the user by email if Admin rejects their account deletion request and keeps the account active.
+   */
+  static async sendAccountDeletionRejectedEmail(options: {
+    to: string;
+    candidateName: string;
+    requestId: string;
+    adminNote?: string;
+  }) {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safeReqId = this.escapeHtml(options.requestId);
+    const safeNote = options.adminNote ? this.escapeHtml(options.adminNote) : "";
+    const dashboardUrl = `${ENV.FRONTEND_URL.replace(/\/$/, "")}/dashboard`;
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Account Deletion Request Rejected</h1>
+        <p style="margin: 0 0 16px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
+        <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">
+          Your account deletion request (<strong>${safeReqId}</strong>) was reviewed and rejected by an administrator. Your account remains <strong>Active</strong> and all your data is intact.
+        </p>
+        ${safeNote ? `<p style="margin: 0 0 16px; font-size: 13px; color: #94a3b8;"><strong>Admin Note:</strong> ${safeNote}</p>` : ""}
+        <a href="${dashboardUrl}" style="display: inline-block; padding: 10px 20px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+          Open JobPrep AI Dashboard
+        </a>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: `Update on Your Account Deletion Request (${options.requestId}) - JobPrep AI`,
+      text: `Hi ${options.candidateName || "Candidate"}, your account deletion request (${options.requestId}) was rejected by the administrator. Your account remains active.${options.adminNote ? ` Note: ${options.adminNote}` : ""}`,
+      html,
+    });
+  }
 }

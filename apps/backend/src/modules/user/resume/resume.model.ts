@@ -138,6 +138,10 @@ const JobResumeSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    selected_template_id: {
+      type: String,
+      default: "",
+    },
   },
   {
     timestamps: true,

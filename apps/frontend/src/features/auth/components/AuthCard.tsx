@@ -162,10 +162,14 @@ export default function AuthCard({ type }: AuthCardProps) {
 
       if (role === "admin") {
         toast.success("Welcome back, Admin!");
+        window.location.assign("/dashboard");
+      } else if (user?.status === "Deactivated") {
+        toast.info("Your account is currently deactivated. Reactivate it in Danger Zone to continue.");
+        window.location.assign("/profile/danger-zone");
       } else {
         toast.success("Signed in successfully!");
+        window.location.assign("/dashboard");
       }
-      window.location.assign("/dashboard");
     } catch (error: any) {
     console.error("login error:", error);
         const message =

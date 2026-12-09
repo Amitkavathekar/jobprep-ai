@@ -3,6 +3,15 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import {
+  CheckCircle2,
+  LayoutGrid,
+  Loader2,
+  ArrowLeft,
+  Check,
+  Download,
+} from "lucide-react";
+import { validateParsedResumeRecord } from "@/utils/resumeValidation";
 import { SquareSpin } from "@/components/ui/loader";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
@@ -12,7 +21,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  ParsedResumePreviewContent,
   getVisibleSectionKeys,
   type ParsedResumeRecord,
 } from "@/components/ParsedResumePreviewModal";
@@ -21,6 +29,18 @@ import {
   buildPdfBlob,
   triggerBlobDownload,
 } from "@/utils/resumeExport";
+import { TemplateGalleryPanel } from "@/features/resume-templates/components/TemplateGalleryModal";
+import {
+  TemplateResumePreview,
+  type ResumePreviewToolbarSnapshot,
+  type TemplateResumePreviewHandle,
+} from "@/features/resume-templates/components/TemplateResumePreview";
+import { ResumePlateToolbarHeader } from "@/components/editor/resume-plate-editor";
+import type { PreviewEditorMode } from "@/components/editor/resume-toolbar-bridge";
+import { mapParsedResumeToCVAurumDocument } from "@/features/resume-templates/adapter";
+import type { ResumeDocument } from "@/features/resume-templates/engine/types/document";
+import { exportTemplatePdf } from "@/features/resume-templates/pdfExport";
+import { getTemplate, TEMPLATES } from "@/features/resume-templates/engine/templates/registry";
 import api from "@/lib/axios";
 import {
   fetchMySubscriptionApi,
@@ -28,6 +48,8 @@ import {
   openUpgradeModal,
   UserSubscriptionInfo,
 } from "@/services/subscriptionService";
+
+const DEFAULT_TEMPLATE_ID = "modern";
 
 export interface ResumeEditorProps {
   onNavigate?: (s: Screen) => void;
@@ -770,6 +792,31 @@ export default function ResumeEditor({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  // Template Gallery & MongoDB-backed template state (no localStorage for template persistence)
+  const [activeResumeId, setActiveResumeId] = useState<string>("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(DEFAULT_TEMPLATE_ID);
+  const [previewingTemplateId, setPreviewingTemplateId] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<"editor" | "gallery">("editor");
+  const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [dbSaveState, setDbSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const activeResumeIdRef = useRef<string>("");
+  const latestRecordToSaveRef = useRef<ParsedResumeRecord | null>(null);
+  const hasUnsavedChangesRef = useRef<boolean>(false);
+  const lastToastErrorRef = useRef<string>("");
+  const resumeSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeTemplateDocRef = useRef<ResumeDocument | null>(null);
+  const resumePreviewRef = useRef<TemplateResumePreviewHandle | null>(null);
+  const suggestionsContainerRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarSnapshot, setToolbarSnapshot] =
+    useState<ResumePreviewToolbarSnapshot | null>(null);
+  const [previewEditorMode, setPreviewEditorMode] =
+    useState<PreviewEditorMode>("editing");
+
+  useEffect(() => {
+    activeResumeIdRef.current = activeResumeId;
+  }, [activeResumeId]);
+
   useEffect(() => {
     if (!dropdownOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
@@ -791,6 +838,7 @@ export default function ResumeEditor({
   }, [dropdownOpen]);
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
   const [applyingId, setApplyingId] = useState<number | null>(null);
+  const [lastAppliedText, setLastAppliedText] = useState<string | null>(null);
   const [hasSubscription, setHasSubscription] = useState(() => {
     if (Boolean(hasActiveSubscription)) return true;
     if (typeof window !== "undefined") {
@@ -917,6 +965,45 @@ export default function ResumeEditor({
           console.warn("Backend /ai-analysis/latest fetch skipped:", e);
         }
 
+        // 1b. If no AI analysis or no jobResumeId yet, resolve directly from MongoDB /resume
+        let dbResumeDoc: any = null;
+        try {
+          if (activeData?.jobResumeId) {
+            const jrRes = await api.get(`/resume/${activeData.jobResumeId}`);
+            if (jrRes?.data?.success && jrRes.data?.data) {
+              dbResumeDoc = jrRes.data.data;
+              activeData = {
+                ...activeData,
+                parsedResume: dbResumeDoc,
+                resumeSections:
+                  Array.isArray(dbResumeDoc.resume_sections) && dbResumeDoc.resume_sections.length > 0
+                    ? dbResumeDoc.resume_sections
+                    : activeData.resumeSections,
+                selectedTemplateId: dbResumeDoc.selected_template_id || activeData.selectedTemplateId,
+                resumeFileName: dbResumeDoc.file_name || activeData.resumeFileName,
+              };
+            }
+          } else {
+            const listRes = await api.get("/resume");
+            const list = Array.isArray(listRes?.data?.data) ? listRes.data.data : [];
+            if (list.length > 0) {
+              dbResumeDoc = list[0];
+              if (!activeData) {
+                activeData = {
+                  id: dbResumeDoc._id,
+                  jobResumeId: dbResumeDoc._id,
+                  selectedTemplateId: dbResumeDoc.selected_template_id || "",
+                  parsedResume: dbResumeDoc,
+                  resumeSections: dbResumeDoc.resume_sections || [],
+                  resumeFileName: dbResumeDoc.file_name || `${dbResumeDoc.resume_title || "Resume"}.pdf`,
+                };
+              }
+            }
+          }
+        } catch (e) {
+          console.warn("Backend /resume fetch skipped:", e);
+        }
+
         // 2. Fall back to local storage if backend call is empty or offline
         if (!activeData || !activeData.resumeSections || activeData.resumeSections.length === 0) {
           const userStored =
@@ -946,12 +1033,26 @@ export default function ResumeEditor({
           const savedStep2AnalysisId = userId
             ? localStorage.getItem(`jobprep_applied_analysis_id_${userId}`)
             : localStorage.getItem("jobprep_applied_analysis_id");
+          const step2UpdatedAt = Number(
+            (userId ? localStorage.getItem(`jobprep_step2_updated_at_${userId}`) : null) ||
+              localStorage.getItem("jobprep_step2_updated_at") ||
+              "0"
+          );
+          const editorSyncedStep2At = Number(
+            (userId ? localStorage.getItem(`jobprep_editor_synced_step2_at_${userId}`) : null) ||
+              localStorage.getItem("jobprep_editor_synced_step2_at") ||
+              "0"
+          );
+          const hasNewStep2Edits =
+            savedFinalAnalysisId === analysisId &&
+            savedStep2AnalysisId === analysisId &&
+            step2UpdatedAt > editorSyncedStep2At;
 
           let baseRecord: ParsedResumeRecord | null = null;
           let savedOrder: string[] = [];
           let cachedTailoredSuggestions: Suggestion[] | null = null;
 
-          if (savedFinalAnalysisId === analysisId) {
+          if (savedFinalAnalysisId === analysisId && !hasNewStep2Edits) {
             try {
               const rawEditorParsed =
                 (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
@@ -984,19 +1085,35 @@ export default function ResumeEditor({
               }
             } catch { }
           } else {
-            // New AI analysis detected: reset Step 3 editor-specific caches
+            // New AI analysis OR newer Step 2 edits detected: refresh Step 3 base resume from Step 2 / DB
             if (userId) {
               localStorage.setItem(`jobprep_final_analysis_id_${userId}`, analysisId);
+              localStorage.setItem(`jobprep_editor_synced_step2_at_${userId}`, String(step2UpdatedAt || Date.now()));
               localStorage.removeItem(`jobprep_editor_parsed_resume_${userId}`);
-              localStorage.removeItem(`jobprep_editor_section_order_${userId}`);
               localStorage.removeItem(`jobprep_editor_tailored_suggestions_${userId}`);
-              localStorage.removeItem(`jobprep_editor_suggestion_statuses_${userId}`);
+              if (savedFinalAnalysisId !== analysisId) {
+                localStorage.removeItem(`jobprep_editor_section_order_${userId}`);
+                localStorage.removeItem(`jobprep_editor_suggestion_statuses_${userId}`);
+              }
             }
             localStorage.setItem("jobprep_final_analysis_id", analysisId);
+            localStorage.setItem("jobprep_editor_synced_step2_at", String(step2UpdatedAt || Date.now()));
             localStorage.removeItem("jobprep_editor_parsed_resume");
-            localStorage.removeItem("jobprep_editor_section_order");
             localStorage.removeItem("jobprep_editor_tailored_suggestions");
-            localStorage.removeItem("jobprep_editor_suggestion_statuses");
+            if (savedFinalAnalysisId !== analysisId) {
+              localStorage.removeItem("jobprep_editor_section_order");
+              localStorage.removeItem("jobprep_editor_suggestion_statuses");
+            } else {
+              try {
+                const rawOrder =
+                  (userId ? localStorage.getItem(`jobprep_editor_section_order_${userId}`) : null) ||
+                  localStorage.getItem("jobprep_editor_section_order");
+                if (rawOrder) {
+                  const parsedOrder = JSON.parse(rawOrder);
+                  if (Array.isArray(parsedOrder)) savedOrder = parsedOrder;
+                }
+              } catch { }
+            }
 
             // Carry over any Step 2 applied suggestions/edits if they belong to this exact analysis
             if (savedStep2AnalysisId === analysisId) {
@@ -1014,6 +1131,14 @@ export default function ResumeEditor({
 
           if (!baseRecord) {
             baseRecord = normalizeParsedResumeForEditor(activeData, aiSections, userId);
+          }
+
+          if (
+            savedOrder.length === 0 &&
+            Array.isArray(dbResumeDoc?.parsed_data?.section_order) &&
+            dbResumeDoc.parsed_data.section_order.length > 0
+          ) {
+            savedOrder = dbResumeDoc.parsed_data.section_order;
           }
 
           const effectiveOrder = getVisibleSectionKeys(baseRecord, savedOrder);
@@ -1077,7 +1202,23 @@ export default function ResumeEditor({
             localStorage.getItem("jobprep_uploaded_resume_name") ||
             `${cName.replace(/\s+/g, "_")}_Resume.pdf`;
 
+          const resolvedResumeId = String(
+            dbResumeDoc?._id ||
+              activeData?.jobResumeId ||
+              initialLiveRecord._id ||
+              ""
+          );
+          const resolvedTemplateId = String(
+            dbResumeDoc?.selected_template_id ||
+              activeData?.selectedTemplateId ||
+              activeData?.parsedResume?.selected_template_id ||
+              DEFAULT_TEMPLATE_ID
+          );
+
           if (!cancelled) {
+            setActiveResumeId(resolvedResumeId);
+            setSelectedTemplateId(resolvedTemplateId);
+            setPreviewMode("editor");
             setBaseParsedResume(baseRecord);
             setParsedResumeRecord(initialLiveRecord);
             setSectionOrder(effectiveOrder);
@@ -1224,9 +1365,182 @@ export default function ResumeEditor({
       }
     }
 
+    latestRecordToSaveRef.current = nextRecord;
     setParsedResumeRecord(nextRecord);
     const ordered = buildOrderedSectionsFromRecord(nextRecord, sectionOrder);
     setEditorSections(ordered);
+    syncStructuredResumeToMongo(nextRecord);
+  };
+
+  const showValidationToast = (message: string) => {
+    if (lastToastErrorRef.current !== message) {
+      lastToastErrorRef.current = message;
+      toast.error(message);
+      window.setTimeout(() => {
+        if (lastToastErrorRef.current === message) {
+          lastToastErrorRef.current = "";
+        }
+      }, 3000);
+    }
+  };
+
+  const saveResumeToMongoNow = async (
+    record: ParsedResumeRecord,
+    showSuccessToast = false
+  ): Promise<boolean> => {
+    latestRecordToSaveRef.current = record;
+    const validation = validateParsedResumeRecord(record);
+    if (!validation.isValid) {
+      setDbSaveState("error");
+      toast.error(validation.errors[0].message);
+      return false;
+    }
+
+    const targetResumeId = activeResumeIdRef.current || activeResumeId || String(record._id || "");
+    if (!targetResumeId) {
+      return true;
+    }
+
+    if (resumeSyncTimerRef.current) {
+      clearTimeout(resumeSyncTimerRef.current);
+      resumeSyncTimerRef.current = null;
+    }
+
+    setDbSaveState("saving");
+    try {
+      const res = await api.put(`/resume/${targetResumeId}`, {
+        candidate_name: record.candidate_name ?? record.personal_details?.full_name ?? "",
+        job_title: record.job_title ?? record.parsed_data?.job_title ?? "",
+        contact_info: record.contact_info ?? record.parsed_data?.contact_info ?? "",
+        personal_details: record.personal_details ?? record.parsed_data?.personal_details,
+        resume_summary: record.resume_summary ?? record.parsed_data?.summary ?? "",
+        skills: record.skills ?? record.parsed_data?.skills ?? [],
+        work_experience: record.work_experience ?? record.parsed_data?.work_experience ?? [],
+        projects: record.projects ?? record.parsed_data?.projects ?? [],
+        education: record.education ?? record.parsed_data?.education ?? [],
+        certifications: record.certifications ?? record.parsed_data?.certifications ?? [],
+        achievements: record.achievements ?? record.parsed_data?.achievements ?? [],
+        parsed_data: record.parsed_data,
+      });
+      if (res.data?.success) {
+        if (latestRecordToSaveRef.current === record) {
+          hasUnsavedChangesRef.current = false;
+        }
+        setDbSaveState("saved");
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("jobprep_resumes_updated"));
+        }
+        if (showSuccessToast) {
+          toast.success("Resume changes saved to database!");
+        }
+        return true;
+      }
+      setDbSaveState("error");
+      toast.error(res.data?.message || "Failed to save resume to database.");
+      return false;
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message || "Could not save resume updates to database.";
+      setDbSaveState("error");
+      toast.error(msg);
+      return false;
+    }
+  };
+
+  const syncStructuredResumeToMongo = (record: ParsedResumeRecord) => {
+    latestRecordToSaveRef.current = record;
+    hasUnsavedChangesRef.current = true;
+
+    const validation = validateParsedResumeRecord(record);
+    if (!validation.isValid) {
+      if (resumeSyncTimerRef.current) {
+        clearTimeout(resumeSyncTimerRef.current);
+        resumeSyncTimerRef.current = null;
+      }
+      setDbSaveState("error");
+      showValidationToast(
+        validation.errors[0]?.message || "Please fix invalid resume fields."
+      );
+      return;
+    }
+
+    const targetResumeId = activeResumeIdRef.current || activeResumeId || String(record._id || "");
+    if (!targetResumeId) return;
+
+    if (resumeSyncTimerRef.current) clearTimeout(resumeSyncTimerRef.current);
+    setDbSaveState("saving");
+    resumeSyncTimerRef.current = setTimeout(() => {
+      void saveResumeToMongoNow(record, false);
+    }, 500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (resumeSyncTimerRef.current) {
+        clearTimeout(resumeSyncTimerRef.current);
+        resumeSyncTimerRef.current = null;
+      }
+      if (hasUnsavedChangesRef.current && latestRecordToSaveRef.current) {
+        void saveResumeToMongoNow(latestRecordToSaveRef.current, false);
+      }
+    };
+  }, []);
+
+  const handleSelectTemplate = async (templateId: string) => {
+    const nextTemplateId = templateId || DEFAULT_TEMPLATE_ID;
+    setPreviewingTemplateId(null);
+    setSelectedTemplateId(nextTemplateId);
+    setPreviewMode("editor");
+    if (parsedResumeRecord) {
+      setParsedResumeRecord({ ...parsedResumeRecord, selected_template_id: nextTemplateId });
+    }
+    if (!activeResumeId) {
+      toast.success(`Template "${getTemplate(nextTemplateId).name}" selected.`);
+      return;
+    }
+
+    setSavingTemplateId(nextTemplateId);
+    try {
+      await api.put(`/resume/${activeResumeId}`, {
+        selected_template_id: nextTemplateId,
+      });
+      toast.success(`Template "${getTemplate(nextTemplateId).name}" saved to your resume!`);
+    } catch (err) {
+      console.error("Failed to persist selected template to MongoDB:", err);
+      toast.error("Template applied locally, but failed to save to server.");
+    } finally {
+      setSavingTemplateId(null);
+    }
+  };
+
+  const handleExportTemplatePdf = async (templateId: string) => {
+    if (!parsedResumeRecord || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const cleanBaseName = candidateName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_");
+      const fileName = `${cleanBaseName || "Resume"}_v${version + 1}`;
+      const activeDoc = activeTemplateDocRef.current;
+      const cvaDoc =
+        activeDoc && activeDoc.metadata?.template === templateId
+          ? activeDoc
+          : mapParsedResumeToCVAurumDocument(
+              parsedResumeRecord,
+              templateId,
+              sectionOrder
+            );
+      const result = await exportTemplatePdf(cvaDoc, fileName);
+      setVersion((v) => v + 1);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+      toast.success(
+        `Exported ${result.fileName} (${result.pages} A4 ${result.pages === 1 ? "page" : "pages"})!`
+      );
+    } catch (err: any) {
+      console.error("Template PDF export failed:", err);
+      toast.error(err?.message || "Failed to generate PDF for the selected template.");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const optUsage = subInfo?.usage?.resumeOptimizations;
@@ -1279,9 +1593,14 @@ export default function ResumeEditor({
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
     if (status === "accepted") {
+      const acceptedItem = updated.find((s) => s.id === id);
+      setLastAppliedText(acceptedItem?.suggested || null);
       toast.success("Suggestion applied to your resume!");
     } else if (status === "rejected") {
+      setLastAppliedText(null);
       toast.info("Suggestion dismissed.");
+    } else {
+      setLastAppliedText(null);
     }
   };
 
@@ -1295,6 +1614,10 @@ export default function ResumeEditor({
   };
 
   const saveEdit = async (id: number) => {
+    if (!editText.trim() || editText.trim().length < 5) {
+      toast.error("Suggestion text must be at least 5 characters before applying.");
+      return;
+    }
     if (isOptLimitReached) {
       openUpgradeModal("Your Resume Editor optimization limit has been reached. Upgrade your plan to continue.");
       return;
@@ -1327,6 +1650,7 @@ export default function ResumeEditor({
     setSuggestions(updated);
     applySuggestionsToParsedResume(updated);
     persistSuggestionStatuses(updated);
+    setLastAppliedText(editText);
     setEditing(null);
     toast.success("Edited suggestion applied to your resume!");
   };
@@ -1340,7 +1664,22 @@ export default function ResumeEditor({
     const nextOrder = getVisibleSectionKeys(updated, sectionOrder);
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(updated, nextOrder));
+
+    const validation = validateParsedResumeRecord(updated);
+    if (!validation.isValid) {
+      if (resumeSyncTimerRef.current) {
+        clearTimeout(resumeSyncTimerRef.current);
+        resumeSyncTimerRef.current = null;
+      }
+      setDbSaveState("error");
+      showValidationToast(
+        validation.errors[0]?.message || "Please fix invalid resume fields."
+      );
+      return;
+    }
+
     persistEditorStructuredState(updated, nextOrder, updated);
+    syncStructuredResumeToMongo(updated);
   };
 
   const handleMoveStructuredSection = (sectionKey: string, direction: "up" | "down") => {
@@ -1355,9 +1694,23 @@ export default function ResumeEditor({
     const [moved] = nextOrder.splice(idx, 1);
     nextOrder.splice(targetIdx, 0, moved);
 
+    const attachOrder = (rec: ParsedResumeRecord): ParsedResumeRecord => ({
+      ...rec,
+      parsed_data: {
+        ...(rec.parsed_data || {}),
+        section_order: nextOrder,
+      },
+    });
+
+    const nextLive = attachOrder(parsedResumeRecord);
+    const nextBase = baseParsedResume ? attachOrder(baseParsedResume) : nextLive;
+
     setSectionOrder(nextOrder);
-    setEditorSections(buildOrderedSectionsFromRecord(parsedResumeRecord, nextOrder));
-    persistEditorStructuredState(parsedResumeRecord, nextOrder, baseParsedResume || parsedResumeRecord);
+    setParsedResumeRecord(nextLive);
+    setBaseParsedResume(nextBase);
+    setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
+    persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    syncStructuredResumeToMongo(nextLive);
   };
 
   const handleRemoveStructuredSection = (sectionKey: string, sectionTitle: string) => {
@@ -1429,18 +1782,27 @@ export default function ResumeEditor({
       return rec;
     };
 
-    const nextLive = stripKey(parsedResumeRecord);
-    const nextBase = baseParsedResume ? stripKey(baseParsedResume) : nextLive;
+    const nextLiveRaw = stripKey(parsedResumeRecord);
+    const nextBaseRaw = baseParsedResume ? stripKey(baseParsedResume) : nextLiveRaw;
     const nextOrder = getVisibleSectionKeys(
-      nextLive,
+      nextLiveRaw,
       sectionOrder.filter((k) => k !== sectionKey)
     );
+    const nextLive: ParsedResumeRecord = {
+      ...nextLiveRaw,
+      parsed_data: { ...(nextLiveRaw.parsed_data || {}), section_order: nextOrder },
+    };
+    const nextBase: ParsedResumeRecord = {
+      ...nextBaseRaw,
+      parsed_data: { ...(nextBaseRaw.parsed_data || {}), section_order: nextOrder },
+    };
 
     setParsedResumeRecord(nextLive);
     setBaseParsedResume(nextBase);
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    syncStructuredResumeToMongo(nextLive);
     toast.info(`Removed "${sectionTitle}" section.`);
   };
 
@@ -1463,51 +1825,73 @@ export default function ResumeEditor({
       };
     };
 
-    const nextLive = appendSection(parsedResumeRecord);
-    const nextBase = baseParsedResume ? appendSection(baseParsedResume) : nextLive;
-    const nextOrder = getVisibleSectionKeys(nextLive, sectionOrder);
+    const nextLiveRaw = appendSection(parsedResumeRecord);
+    const nextBaseRaw = baseParsedResume ? appendSection(baseParsedResume) : nextLiveRaw;
+    const nextOrder = getVisibleSectionKeys(nextLiveRaw, sectionOrder);
+    const nextLive: ParsedResumeRecord = {
+      ...nextLiveRaw,
+      parsed_data: { ...(nextLiveRaw.parsed_data || {}), section_order: nextOrder },
+    };
+    const nextBase: ParsedResumeRecord = {
+      ...nextBaseRaw,
+      parsed_data: { ...(nextBaseRaw.parsed_data || {}), section_order: nextOrder },
+    };
 
     setParsedResumeRecord(nextLive);
     setBaseParsedResume(nextBase);
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
+    syncStructuredResumeToMongo(nextLive);
     toast.info("Added new section to your resume.");
   };
 
   const pendingSuggestionsCount = suggestions.filter((s) => s.status === "pending").length;
   const acceptedSuggestionsCount = suggestions.filter((s) => s.status === "accepted").length;
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
+      await new Promise((r) => setTimeout(r, 0));
     }
 
-    setSaved(true);
-    setVersion((v) => v + 1);
+    const recordToSave = latestRecordToSaveRef.current || parsedResumeRecord;
+    if (recordToSave) {
+      const savedOk = await saveResumeToMongoNow(recordToSave, false);
+      if (!savedOk) return;
+    }
 
     const nextVer = version + 1;
     const cleanBaseName = candidateName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_");
     const fileName = `${cleanBaseName || "Resume"}_v${nextVer}`;
 
     if (exportFormat === "txt") {
+      setSaved(true);
+      setVersion((v) => v + 1);
       const fullText = editorSections
         .map((sec) => `${sec.title.toUpperCase()}\n${sec.content}`)
         .join("\n\n----------------------------------------\n\n");
       const blob = new Blob([fullText], { type: "text/plain;charset=utf-8" });
       triggerBlobDownload(blob, `${fileName}.txt`);
       toast.success("Resume exported as TXT!");
+      setTimeout(() => setSaved(false), 2500);
     } else if (exportFormat === "docx") {
+      setSaved(true);
+      setVersion((v) => v + 1);
       const blob = buildDocxBlob(editorSections);
       triggerBlobDownload(blob, `${fileName}.docx`);
       toast.success("Resume exported as DOCX!");
+      setTimeout(() => setSaved(false), 2500);
+    } else if (parsedResumeRecord) {
+      await handleExportTemplatePdf(selectedTemplateId || DEFAULT_TEMPLATE_ID);
     } else {
+      setSaved(true);
+      setVersion((v) => v + 1);
       const blob = buildPdfBlob(editorSections);
       triggerBlobDownload(blob, `${fileName}.pdf`);
       toast.success("Resume exported as PDF!");
+      setTimeout(() => setSaved(false), 2500);
     }
-
-    setTimeout(() => setSaved(false), 2500);
   };
 
   const formatOptions = [
@@ -1546,6 +1930,26 @@ export default function ResumeEditor({
     );
   }
 
+  if (previewMode === "gallery" && parsedResumeRecord) {
+    return (
+      <div
+        className="fade-in flex h-[calc(100dvh-100px)] min-h-[520px] w-full flex-col overflow-hidden lg:h-[calc(100dvh-48px)]"
+      >
+        <TemplateGalleryPanel
+          fullWorkspace
+          selectedTemplateId={selectedTemplateId}
+          onSelectTemplate={handleSelectTemplate}
+          onClose={() => setPreviewMode("editor")}
+          resume={parsedResumeRecord}
+          sectionOrder={sectionOrder}
+          onDownloadPdf={handleExportTemplatePdf}
+          isDownloadingPdf={exportingPdf}
+          savingTemplateId={savingTemplateId}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       className="fade-in mx-auto flex w-full max-w-7xl flex-col lg:h-full lg:overflow-hidden 2xl:max-w-screen-2xl"
@@ -1565,39 +1969,21 @@ export default function ResumeEditor({
         <div className="flex w-full flex-col items-stretch gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <button
             className="btn-primary min-h-[44px] w-full px-4 py-2 text-[13px] sm:min-h-0 sm:w-auto"
-            onClick={() => {
+            onClick={async () => {
+              if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+                await new Promise((r) => setTimeout(r, 0));
+              }
+              const recordToSave = latestRecordToSaveRef.current || parsedResumeRecord;
+              if (recordToSave) {
+                const savedOk = await saveResumeToMongoNow(recordToSave, false);
+                if (!savedOk) return;
+              }
               try {
-                if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
-                  document.activeElement.blur();
-                }
                 const userId = getUserId();
                 let sectionsToPersist = editorSections;
-                const liveFromStorage =
-                  (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
-                  localStorage.getItem("jobprep_editor_parsed_resume");
-                if (liveFromStorage) {
-                  try {
-                    const parsedLatest = JSON.parse(liveFromStorage) as ParsedResumeRecord;
-                    if (parsedLatest && typeof parsedLatest === "object") {
-                      let recordWithAccepted = parsedLatest;
-                      for (const s of suggestions) {
-                        if (s.status === "accepted") {
-                          recordWithAccepted = replaceTextInParsedRecord(
-                            recordWithAccepted,
-                            s.original,
-                            s.suggested,
-                            s.section
-                          );
-                        }
-                      }
-                      const rebuilt = buildOrderedSectionsFromRecord(recordWithAccepted, sectionOrder);
-                      if (rebuilt.length > 0) {
-                        sectionsToPersist = rebuilt;
-                      }
-                    }
-                  } catch { }
-                } else if (parsedResumeRecord) {
-                  const rebuilt = buildOrderedSectionsFromRecord(parsedResumeRecord, sectionOrder);
+                if (recordToSave) {
+                  const rebuilt = buildOrderedSectionsFromRecord(recordToSave, sectionOrder);
                   if (rebuilt.length > 0) {
                     sectionsToPersist = rebuilt;
                   }
@@ -1649,12 +2035,21 @@ export default function ResumeEditor({
                 type="button"
                 className="btn-primary min-h-[40px] flex-1 justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold shadow-[0_0_16px_rgba(124,58,237,0.5)] sm:min-h-0 sm:flex-none sm:text-[13px]"
                 onClick={handleDownload}
-                disabled={editorSections.length === 0}
+                disabled={editorSections.length === 0 || exportingPdf}
               >
-                <span>💾</span>
-                <span>
-                  {saved ? `✓ Saved v${version}!` : `Save & Export (${exportFormat.toUpperCase()})`}
-                </span>
+                {exportingPdf ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Generating PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>💾</span>
+                    <span>
+                      {saved ? `✓ Saved v${version}!` : `Save & Export (${exportFormat.toUpperCase()})`}
+                    </span>
+                  </>
+                )}
               </button>
             </div>
 
@@ -1790,11 +2185,12 @@ export default function ResumeEditor({
         </div>
       ) : (
         <div
-          className="grid grid-cols-1 items-stretch gap-5 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:overflow-hidden"
+          className="grid grid-cols-1 items-stretch gap-5 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:min-h-0 lg:flex-1 lg:grid-cols-[2fr_3fr] lg:overflow-hidden"
         >
           {/* LEFT — AI Suggestions & Smart Refactor */}
           <div
-            className="custom-scrollbar flex flex-col gap-4 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-2"
+            ref={suggestionsContainerRef}
+            className="custom-scrollbar flex min-w-0 flex-col gap-4 lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-2"
           >
 
 
@@ -2117,73 +2513,197 @@ export default function ResumeEditor({
             </div>
           </div>
 
-          {/* RIGHT — Real Resume Preview with Interactive Editor Icons */}
+          {/* RIGHT — Real Resume Preview with Interactive Editor Icons & Inline Template Selection */}
           <div
-            className="glass flex max-h-[85vh] flex-col overflow-hidden lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)]"
+            className="glass flex min-w-0 max-h-[85vh] flex-col overflow-hidden lg:h-[calc(100vh-170px)] lg:max-h-[calc(100vh-170px)]"
           >
             <div
-              className="flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3 sm:flex-row sm:px-5"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-1.5 sm:px-5"
             >
-              <div className="min-w-0 text-center sm:text-left">
-                <div className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                  Resume Preview
+              <div className="min-w-0 flex-1 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-sm font-extrabold tracking-tight text-white sm:text-base leading-tight">
+                    Resume Preview
+                  </div>
+                  {dbSaveState === "saving" && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      Saving...
+                    </span>
+                  )}
+                  {dbSaveState === "saved" && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-2.5 w-2.5" />
+                      Saved
+                    </span>
+                  )}
                 </div>
-                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400/60">
+                <div className="truncate font-mono text-[10px] leading-tight text-slate-400/60">
                   {resumeFileName}
                 </div>
               </div>
 
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+
+                {/* Template Selector Button aligned right of Resume Preview */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewMode((prev) =>
+                      prev === "gallery" ? "editor" : "gallery"
+                    )
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    previewMode === "gallery"
+                      ? "border-violet-400 bg-violet-600 text-white shadow-lg shadow-violet-600/25"
+                      : "border-violet-500/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 hover:text-white"
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-violet-200" />
+                  <span>
+                    {previewMode === "gallery"
+                      ? "Browse Templates"
+                      : `Template: ${getTemplate(selectedTemplateId || DEFAULT_TEMPLATE_ID).name}`}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {parsedResumeRecord && (
+              <ResumePlateToolbarHeader
+                previewRef={resumePreviewRef}
+                snapshot={toolbarSnapshot}
+                mode={previewEditorMode}
+                sections={editorSections}
+                onModeChange={setPreviewEditorMode}
+                onExportPdf={() =>
+                  handleExportTemplatePdf(
+                    previewingTemplateId || selectedTemplateId || DEFAULT_TEMPLATE_ID
+                  )
+                }
+                onAiCommand={() => {
+                  suggestionsContainerRef.current?.scrollTo({
+                    top: 0,
+                    behavior: "smooth",
+                  });
+                  toast.info(
+                    "Review or apply AI Refactor Suggestions in the left panel."
+                  );
+                }}
+              />
+            )}
 
             <div
               className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:px-5"
             >
               {parsedResumeRecord && (
-                <ParsedResumePreviewContent
-                  resume={parsedResumeRecord}
-                  editable
-                  showSectionControls
-                  sectionOrder={sectionOrder}
-                  onMoveSection={handleMoveStructuredSection}
-                  onRemoveSection={handleRemoveStructuredSection}
-                  onResumeChange={handleStructuredResumeChange}
-                />
-              )}
+                <>
+                  {previewingTemplateId &&
+                    previewingTemplateId !== selectedTemplateId && (
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-500/35 bg-violet-500/10 px-3.5 py-2.5">
+                        <div className="flex items-center gap-2 text-xs text-violet-100">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMode("gallery")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                          >
+                            <ArrowLeft className="h-3 w-3" />
+                            Templates
+                          </button>
+                          <span className="font-semibold">
+                            Previewing {getTemplate(previewingTemplateId).name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={savingTemplateId === previewingTemplateId}
+                            onClick={() => handleSelectTemplate(previewingTemplateId)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-3 py-1.5 text-[11px] font-bold text-white shadow transition hover:brightness-110 disabled:opacity-60"
+                          >
+                            {savingTemplateId === previewingTemplateId ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Check className="h-3 w-3" />
+                            )}
+                            Use This Template
+                          </button>
+                          <button
+                            type="button"
+                            disabled={exportingPdf}
+                            onClick={() => handleExportTemplatePdf(previewingTemplateId)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-200 transition hover:bg-cyan-500/30 disabled:opacity-60"
+                          >
+                            {exportingPdf ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Download className="h-3 w-3" />
+                            )}
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-              {/* Bottom: Add New Resume Section Button */}
-              <button
-                type="button"
-                onClick={handleAddSection}
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  padding: "12px 18px",
-                  borderRadius: 10,
-                  border: "1px dashed rgba(124, 58, 237, 0.45)",
-                  background: "rgba(124, 58, 237, 0.05)",
-                  color: "#c4b5fd",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
-                  marginTop: 14,
-                  marginBottom: 16,
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(124, 58, 237, 0.14)";
-                  e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.75)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(124, 58, 237, 0.05)";
-                  e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.45)";
-                }}
-              >
-                <span style={{ fontSize: 16 }}>+</span>
-                <span>Add New Resume Section</span>
-              </button>
+                  <TemplateResumePreview
+                    ref={resumePreviewRef}
+                    resume={parsedResumeRecord}
+                    templateId={previewingTemplateId || selectedTemplateId || DEFAULT_TEMPLATE_ID}
+                    sectionOrder={sectionOrder}
+                    editable={previewEditorMode !== "viewing"}
+                    highlightTerms={
+                      previewEditorMode === "viewing"
+                        ? []
+                        : suggestions
+                            .filter((s) => s.status === "accepted")
+                            .map((s) => s.suggested)
+                            .filter(Boolean)
+                    }
+                    latestAppliedTerm={lastAppliedText}
+                    onResumeChange={handleStructuredResumeChange}
+                    onDocChange={(doc) => {
+                      activeTemplateDocRef.current = doc;
+                    }}
+                    onToolbarStateChange={setToolbarSnapshot}
+                    onMoveSection={handleMoveStructuredSection}
+                    onRemoveSection={handleRemoveStructuredSection}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleAddSection}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      padding: "12px 18px",
+                      borderRadius: 10,
+                      border: "1px dashed rgba(124, 58, 237, 0.45)",
+                      background: "rgba(124, 58, 237, 0.05)",
+                      color: "#c4b5fd",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      transition: "all 0.2s ease",
+                      marginTop: 14,
+                      marginBottom: 16,
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "rgba(124, 58, 237, 0.14)";
+                      e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.75)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = "rgba(124, 58, 237, 0.05)";
+                      e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.45)";
+                    }}
+                  >
+                    <span style={{ fontSize: 16 }}>+</span>
+                    <span>Add New Resume Section</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import api from "@/lib/axios";
-import { AdminUser } from "@/types";
+import { AccountDeletionRequestItem, AdminUser } from "@/types";
 import { logAdminActivity } from "./activityLogService";
 
 /**
@@ -101,4 +101,65 @@ export async function resetUserPasswordApi(
     return res.data;
   }
   throw new Error(res.data?.message || "Failed to initiate password reset");
+}
+
+/**
+ * Fetch all account deletion requests for Admin approval queue
+ */
+export async function fetchDeletionRequestsApi(): Promise<{
+  requests: AccountDeletionRequestItem[];
+  pendingCount: number;
+}> {
+  try {
+    const res = await api.get("/admin/users/deletion-requests");
+    if (res.data?.success && res.data.data) {
+      return {
+        requests: res.data.data.requests || [],
+        pendingCount: res.data.data.pendingCount || 0,
+      };
+    }
+  } catch (err) {
+    console.error("Failed to fetch account deletion requests:", err);
+  }
+  return { requests: [], pendingCount: 0 };
+}
+
+/**
+ * Confirm soft deletion + 5-year retention + user confirmation email
+ */
+export async function confirmDeletionRequestApi(
+  requestId: string,
+  adminNote = ""
+): Promise<{
+  success: boolean;
+  message: string;
+  data?: { request: AccountDeletionRequestItem; confirmationEmailSent: boolean };
+}> {
+  const res = await api.patch(`/admin/users/deletion-requests/${encodeURIComponent(requestId)}/confirm`, {
+    adminNote,
+  });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("admin-deletion-requests-updated"));
+  }
+  return res.data;
+}
+
+/**
+ * Reject account deletion request (keeps account active & notifies user)
+ */
+export async function rejectDeletionRequestApi(
+  requestId: string,
+  adminNote = ""
+): Promise<{
+  success: boolean;
+  message: string;
+  data?: { request: AccountDeletionRequestItem };
+}> {
+  const res = await api.patch(`/admin/users/deletion-requests/${encodeURIComponent(requestId)}/reject`, {
+    adminNote,
+  });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("admin-deletion-requests-updated"));
+  }
+  return res.data;
 }

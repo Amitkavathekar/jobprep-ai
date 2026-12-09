@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { UserModel } from "../../user/users/user.model";
+import { AccountDeletionRequestModel } from "../../user/users/account-deletion-request.model";
 import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
 import { SubscriptionUsageModel } from "../../user/subscriptions/subscription-usage.model";
 import { MembershipPlanModel } from "../../user/subscriptions/membership-plan.model";
@@ -11,6 +12,9 @@ import { MockInterviewsReport } from "../../user/reports/mock-interview-report.m
 import { AtsAnalysesCombinedReport } from "../../user/reports/ats-analysis-combined-report.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
 import { sendResetPasswordOtp } from "../../user/auth/forgot-password.service";
+import { MailService } from "../../../services/mail.service";
+import { createWebsiteNotificationService } from "../../user/notifications/user-notification.service";
+import { logUserActivity } from "../../user/users/user-activity.service";
 
 export interface AdminUserResponse {
   id: string;
@@ -19,7 +23,10 @@ export interface AdminUserResponse {
   plan: string;
   purchasedPlan?: string;
   planExpiry?: string;
-  status: "Active" | "Suspended" | "Expired";
+  status: "Active" | "Suspended" | "Expired" | "Deactivated" | "Deleted";
+  deletionStatus?: "None" | "Pending" | "Confirmed" | "Rejected";
+  retentionUntil?: string;
+  deletedAt?: string;
   joined: string;
   spent: string;
   phone?: string;
@@ -219,9 +226,13 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
     }
 
     // Determine status
-    let status: "Active" | "Suspended" | "Expired" = "Active";
-    if (u.status === "Suspended") {
+    let status: "Active" | "Suspended" | "Expired" | "Deactivated" | "Deleted" = "Active";
+    if (u.isDeleted || u.status === "Deleted") {
+      status = "Deleted";
+    } else if (u.status === "Suspended") {
       status = "Suspended";
+    } else if (u.status === "Deactivated") {
+      status = "Deactivated";
     } else if (u.status === "Expired") {
       status = "Expired";
     } else if (planExpiryDate && new Date(planExpiryDate) < new Date() && plan !== "None") {
@@ -250,6 +261,13 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
       purchasedPlan,
       planExpiry,
       status,
+      deletionStatus: u.deletionStatus || "None",
+      retentionUntil: u.retentionUntil
+        ? new Date(u.retentionUntil).toISOString().split("T")[0]
+        : undefined,
+      deletedAt: u.deletedAt
+        ? new Date(u.deletedAt).toISOString().split("T")[0]
+        : undefined,
       joined,
       spent,
       phone,
@@ -278,6 +296,9 @@ export async function suspendAdminUserService(id: string): Promise<AdminUserResp
   }
 
   const currentStatus = (user as any).status || "Active";
+  if ((user as any).isDeleted || currentStatus === "Deleted") {
+    throw new Error("Cannot toggle status for a deleted account.");
+  }
   const newStatus = currentStatus === "Suspended" ? "Active" : "Suspended";
 
   await UserModel.findByIdAndUpdate(
@@ -505,5 +526,227 @@ export async function resetAdminUserPasswordService(
   return {
     success: true,
     message: `Password reset link / OTP emailed to ${user.email}`,
+  };
+}
+
+/**
+ * List all account deletion requests (Pending, Confirmed, Rejected)
+ */
+export async function getAdminDeletionRequestsService() {
+  const requests = await AccountDeletionRequestModel.find()
+    .sort({ requestedAt: -1, createdAt: -1 })
+    .lean();
+
+  const pendingCount = requests.filter((r: any) => r.status === "Pending").length;
+  return {
+    requests: requests.map((r: any) => ({
+      ...r,
+      id: String(r._id),
+      userId: String(r.userId),
+    })),
+    pendingCount,
+  };
+}
+
+function buildDeletionRequestLookup(requestId: string) {
+  return Types.ObjectId.isValid(requestId)
+    ? { $or: [{ requestId }, { _id: new Types.ObjectId(requestId) }] }
+    : { requestId };
+}
+
+/**
+ * Confirm account deletion (soft deletion + 5-year retention policy + confirmation email)
+ */
+export async function confirmDeletionRequestService(
+  requestId: string,
+  adminNote = "",
+  adminEmail = "System Admin"
+) {
+  const request = await AccountDeletionRequestModel.findOne(
+    buildDeletionRequestLookup(requestId)
+  );
+  if (!request) {
+    throw new Error("Deletion request not found");
+  }
+  if (request.status !== "Pending") {
+    throw new Error(`Deletion request has already been ${request.status.toLowerCase()}.`);
+  }
+
+  const now = new Date();
+  const retentionUntil = new Date(now);
+  retentionUntil.setFullYear(retentionUntil.getFullYear() + 5);
+  const cleanNote = typeof adminNote === "string" ? adminNote.trim().slice(0, 500) : "";
+
+  const user = await UserModel.findByIdAndUpdate(
+    request.userId,
+    {
+      $set: {
+        status: "Deleted",
+        isDeleted: true,
+        deletedAt: now,
+        retentionUntil,
+        deletionStatus: "Confirmed",
+      },
+    },
+    { new: true }
+  );
+
+  // Expire active subscriptions cleanly while retaining all records for 5 years
+  await SubscriptionModel.updateMany(
+    { userId: request.userId, status: { $ne: "Expired" } },
+    { $set: { status: "Expired" } }
+  ).catch((err) => console.warn("[DeletionConfirm] Subscription expire failed:", err));
+
+  let confirmationEmailSent = false;
+  try {
+    await MailService.sendAccountDeletionConfirmedEmail({
+      to: request.userEmail,
+      candidateName: user?.fullName || request.userName || "Candidate",
+      requestId: request.requestId,
+      deletedAt: now,
+      retentionUntil,
+      adminNote: cleanNote,
+    });
+    confirmationEmailSent = true;
+  } catch (err) {
+    console.warn("[DeletionConfirm] Failed confirmation email:", err);
+  }
+
+  request.status = "Confirmed";
+  request.reviewedAt = now;
+  request.reviewedBy = adminEmail;
+  request.adminNote = cleanNote;
+  request.retentionExpiresAt = retentionUntil;
+  request.confirmationEmailSent = confirmationEmailSent;
+  if (confirmationEmailSent) {
+    request.confirmationEmailSentAt = now;
+  }
+  request.history.push({
+    status: "Confirmed",
+    action: "Account deletion confirmed by admin (5-year data retention activated)",
+    actor: "admin",
+    actorLabel: adminEmail,
+    note:
+      cleanNote ||
+      `Soft deleted on ${now.toISOString().split("T")[0]}; retained until ${retentionUntil.toISOString().split("T")[0]}`,
+    timestamp: now,
+  });
+
+  await request.save();
+
+  await Promise.all([
+    logUserActivity(
+      String(request.userId),
+      "security",
+      "Account deletion confirmed",
+      `Request ${request.requestId} confirmed by admin. Data retained until ${retentionUntil.toISOString().split("T")[0]}.`
+    ),
+    logAdminActivity(
+      `Confirmed soft deletion (${request.requestId}) for ${request.userEmail} with 5-year retention until ${retentionUntil.toISOString().split("T")[0]}`,
+      `User: ${request.userEmail}`,
+      "User Action"
+    ),
+  ]);
+
+  return {
+    request: {
+      ...request.toObject(),
+      id: String(request._id),
+      userId: String(request.userId),
+    },
+    confirmationEmailSent,
+    message: `Account deletion confirmed for ${request.userEmail}. Data securely retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`,
+  };
+}
+
+/**
+ * Reject account deletion request (keep account active + notify user)
+ */
+export async function rejectDeletionRequestService(
+  requestId: string,
+  adminNote = "",
+  adminEmail = "System Admin"
+) {
+  const request = await AccountDeletionRequestModel.findOne(
+    buildDeletionRequestLookup(requestId)
+  );
+  if (!request) {
+    throw new Error("Deletion request not found");
+  }
+  if (request.status !== "Pending") {
+    throw new Error(`Deletion request has already been ${request.status.toLowerCase()}.`);
+  }
+
+  const now = new Date();
+  const cleanNote = typeof adminNote === "string" ? adminNote.trim().slice(0, 500) : "";
+
+  const user = await UserModel.findByIdAndUpdate(
+    request.userId,
+    {
+      $set: {
+        status: "Active",
+        isDeleted: false,
+        deletionStatus: "Rejected",
+      },
+    },
+    { new: true }
+  );
+
+  request.status = "Rejected";
+  request.reviewedAt = now;
+  request.reviewedBy = adminEmail;
+  request.adminNote = cleanNote;
+  request.history.push({
+    status: "Rejected",
+    action: "Account deletion request rejected by admin (account kept active)",
+    actor: "admin",
+    actorLabel: adminEmail,
+    note: cleanNote || "Account remains active",
+    timestamp: now,
+  });
+
+  await request.save();
+
+  await Promise.all([
+    createWebsiteNotificationService({
+      ruleId: "notif-sys-account-deletion",
+      type: "system",
+      title: "Account Deletion Request Rejected",
+      message: `Your account deletion request (${request.requestId}) was reviewed and rejected by the administrator. Your account remains active.${
+        cleanNote ? ` Note: ${cleanNote}` : ""
+      }`,
+      audience: "user",
+      targetUserId: String(request.userId),
+      metadata: {
+        requestId: request.requestId,
+        status: "Rejected",
+      },
+    }).catch((err) => console.warn("[DeletionReject] Website notification failed:", err)),
+    MailService.sendAccountDeletionRejectedEmail({
+      to: request.userEmail,
+      candidateName: user?.fullName || request.userName || "Candidate",
+      requestId: request.requestId,
+      adminNote: cleanNote,
+    }).catch((err) => console.warn("[DeletionReject] Email notification failed:", err)),
+    logUserActivity(
+      String(request.userId),
+      "security",
+      "Account deletion request rejected",
+      `Request ${request.requestId} was rejected by admin; account remains active.`
+    ),
+    logAdminActivity(
+      `Rejected account deletion request (${request.requestId}) for ${request.userEmail}; account kept active`,
+      `User: ${request.userEmail}`,
+      "User Action"
+    ),
+  ]);
+
+  return {
+    request: {
+      ...request.toObject(),
+      id: String(request._id),
+      userId: String(request.userId),
+    },
+    message: `Deletion request ${request.requestId} rejected. ${request.userEmail}'s account remains active and the user has been notified.`,
   };
 }

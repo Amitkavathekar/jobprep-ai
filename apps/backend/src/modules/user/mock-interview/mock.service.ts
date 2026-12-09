@@ -129,7 +129,7 @@ async function extractJdMetadata(jdText: string): Promise<JdProfileMetadata> {
           content: `Extract the exact role metadata from this Job Description. Do NOT invent values not present in the text.
 Job Description:
 """
-${trimmed.slice(0, 3500)}
+${trimmed}
 """
 
 Return pure JSON:
@@ -329,7 +329,7 @@ export async function getMockInterviewTargetRole(
       experience: "",
       matchScore: 0,
       jobDescription: "",
-      resumeText: targetResume?.resume_raw_text?.slice(0, 3000) || "",
+      resumeText: targetResume?.resume_raw_text || "",
     };
   }
 
@@ -359,8 +359,8 @@ export async function getMockInterviewTargetRole(
       : targetResume?.job_description_raw?.trim() === effectiveJd
       ? targetResume?.ats_score || 0
       : 0,
-    jobDescription: effectiveJd.slice(0, 6000),
-    resumeText: targetResume?.resume_raw_text?.slice(0, 3000) || "",
+    jobDescription: effectiveJd,
+    resumeText: targetResume?.resume_raw_text || "",
   };
 }
 
@@ -383,7 +383,7 @@ export async function chatWithAlex(params: {
   const systemPrompt = `You are Alex, an expert Staff AI Technical Interviewer & Engineering Career Coach at JobPrepAI.
 The candidate is preparing for interviews for the role of "${resolvedRole}".
 ${category ? `Current interview focus category: "${category}".` : ""}
-${effectiveJd ? `Target Job Description context:\n"""\n${effectiveJd.slice(0, 2000)}\n"""` : ""}
+${effectiveJd ? `Target Job Description context:\n"""\n${effectiveJd}\n"""` : ""}
 
 Guidelines:
 1. Provide accurate, technically verified explanations grounded in the candidate's target role and JD.
@@ -465,7 +465,7 @@ export async function evaluateAnswerWithGroq(params: {
     "Target Role";
 
   const jdContext = effectiveJd
-    ? `\nCandidate's Target JD Context:\n"""\n${effectiveJd.slice(0, 2000)}\n"""`
+    ? `\nCandidate's Target JD Context:\n"""\n${effectiveJd}\n"""`
     : "";
 
   if (isNonAnswer(answer)) {
@@ -529,7 +529,7 @@ ${hint ? `\nKey Technical Reference: "${hint}"` : ""}
 
 Candidate's Exact Submitted Answer:
 """
-${answer.slice(0, 4000)}
+${answer}
 """
 
 STRICT GRADING & FACT-CHECKING RULES:
@@ -733,11 +733,11 @@ export async function generateDynamicQuestionsWithGroq(params: {
 
 Target Job Description (JD):
 ---
-${effectiveJdText.slice(0, 5000)}
+${effectiveJdText}
 ---
 ${
   effectiveResumeText
-    ? `\nCandidate Resume Context:\n---\n${effectiveResumeText.slice(0, 1500)}\n---`
+    ? `\nCandidate Resume Context:\n---\n${effectiveResumeText}\n---`
     : ""
 }
 

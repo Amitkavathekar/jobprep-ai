@@ -34,8 +34,26 @@ api.interceptors.response.use(
   (error) => {
     if (typeof window !== "undefined") {
       const data = error.response?.data;
+      if (error.response?.status === 403 && data?.accountDeleted) {
+        const msg =
+          data?.message ||
+          "Your account has been deleted and can no longer be accessed.";
+        try {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+          document.cookie = "user_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+        } catch {}
+        if (!window.location.pathname.startsWith("/login")) {
+          window.location.assign(`/login?error=${encodeURIComponent(msg)}`);
+        }
+        return Promise.reject(error);
+      }
+
       if (
         error.response?.status === 403 &&
+        !data?.accountDeactivated &&
+        !data?.accountSuspended &&
         (data?.limitReached ||
           data?.isExpired ||
           (typeof data?.message === "string" &&
