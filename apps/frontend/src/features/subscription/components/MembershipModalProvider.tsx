@@ -1,15 +1,24 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import UserMembershipModal from "./UserMembershipModal";
 import { PlanData } from "@/components/admin/PlanModal";
+
+const UserMembershipModal = dynamic(
+  () => import("./UserMembershipModal"),
+  { ssr: false }
+);
 import api from "@/lib/axios";
 import {
   createRazorpayOrderApi,
   verifyRazorpayPaymentApi,
 } from "@/services/paymentService";
-import { fetchMySubscriptionApi, UserSubscriptionInfo } from "@/services/subscriptionService";
+import {
+  clearSubscriptionCache,
+  fetchMySubscriptionApi,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -248,6 +257,7 @@ export default function MembershipModalProvider() {
               localStorage.setItem("user", JSON.stringify(u));
             } catch {}
 
+            clearSubscriptionCache();
             setCurrentPlanId(plan.id);
             setIsOpen(false);
             toast.success(`${plan.name} membership activated!`);
@@ -276,6 +286,8 @@ export default function MembershipModalProvider() {
     const razorpay = new (window as any).Razorpay(options);
     razorpay.open();
   };
+
+  if (!isOpen) return null;
 
   return (
     <UserMembershipModal

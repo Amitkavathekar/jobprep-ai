@@ -1,4 +1,12 @@
 import axios from "axios";
+import { clearAllRequestCaches, invalidateRequestCache } from "@/lib/requestCache";
+
+export const REQUEST_CACHE_KEYS = {
+  USER_ME: "user:me",
+  SUBSCRIPTION_MY: "subscription:my",
+  RESUME_LIST: "resume:list",
+  AI_ANALYSIS_LATEST: "ai-analysis:latest",
+} as const;
 
 export const getApiBaseUrl = (): string => {
   if (process.env.NEXT_PUBLIC_API_URL) {
@@ -28,9 +36,30 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Automatic response interceptor for plan limits and subscription expiry
+// Automatic response interceptor for cache invalidation, plan limits, and subscription expiry
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = response.config?.method?.toLowerCase();
+    const url = response.config?.url || "";
+    if (typeof window !== "undefined" && method && method !== "get") {
+      if (url.includes("/resume")) {
+        invalidateRequestCache(REQUEST_CACHE_KEYS.RESUME_LIST);
+      }
+      if (url.includes("/ai-analysis")) {
+        invalidateRequestCache(REQUEST_CACHE_KEYS.AI_ANALYSIS_LATEST);
+        if (url.includes("/ai-analysis/analyze")) {
+          invalidateRequestCache(REQUEST_CACHE_KEYS.RESUME_LIST);
+        }
+      }
+      if (url.includes("/subscriptions/") || url.includes("/payments/")) {
+        invalidateRequestCache(REQUEST_CACHE_KEYS.SUBSCRIPTION_MY);
+      }
+      if (url.includes("/users/")) {
+        invalidateRequestCache(REQUEST_CACHE_KEYS.USER_ME);
+      }
+    }
+    return response;
+  },
   (error) => {
     if (typeof window !== "undefined") {
       const data = error.response?.data;
@@ -44,6 +73,7 @@ api.interceptors.response.use(
           document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
           document.cookie = "user_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
         } catch {}
+        clearAllRequestCaches();
         if (!window.location.pathname.startsWith("/login")) {
           window.location.assign(`/login?error=${encodeURIComponent(msg)}`);
         }

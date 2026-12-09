@@ -157,7 +157,7 @@ export function BillingInvoices() {
             >
               Billing &amp; Invoices
             </h2>
-            
+
           </div>
           {error && (
             <p className="text-xs font-medium text-rose-300" role="alert">

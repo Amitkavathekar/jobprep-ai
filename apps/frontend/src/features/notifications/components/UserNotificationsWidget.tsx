@@ -78,6 +78,7 @@ export default function UserNotificationsWidget() {
   const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => new Set());
   const unreadCountRef = useRef(0);
   const hasLoadedRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
 
   const syncUnreadCount = useCallback((count: number) => {
     unreadCountRef.current = count;
@@ -100,6 +101,7 @@ export default function UserNotificationsWidget() {
         if (shouldShowLoader) setLoading(true);
         const res = await fetchUserNotificationsApi();
         hasLoadedRef.current = true;
+        lastFetchedAtRef.current = Date.now();
         setNotifications(res.notifications);
         syncUnreadCount(res.unreadCount);
       } catch (err) {
@@ -121,6 +123,7 @@ export default function UserNotificationsWidget() {
         const res = await fetchUserNotificationsApi();
         if (!active) return;
         hasLoadedRef.current = true;
+        lastFetchedAtRef.current = Date.now();
         setNotifications(res.notifications);
         syncUnreadCount(res.unreadCount);
       } catch (err) {
@@ -130,9 +133,21 @@ export default function UserNotificationsWidget() {
 
     void fetchInitial();
 
+    const POLL_INTERVAL_MS = 60_000;
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void loadNotifications(false);
-    }, 60000);
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (
+        typeof document !== "undefined" &&
+        !document.hidden &&
+        Date.now() - lastFetchedAtRef.current >= POLL_INTERVAL_MS
+      ) {
+        void loadNotifications(false);
+      }
+    };
 
     const handleOpen = () => {
       setIsModalOpen(true);
@@ -149,6 +164,7 @@ export default function UserNotificationsWidget() {
       );
     };
 
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("open-user-notifications", handleOpen);
     window.addEventListener("user-notifications-updated", handleRefresh);
     window.addEventListener("subscription-updated", handleRefresh);
@@ -157,6 +173,7 @@ export default function UserNotificationsWidget() {
     return () => {
       active = false;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("open-user-notifications", handleOpen);
       window.removeEventListener("user-notifications-updated", handleRefresh);
       window.removeEventListener("subscription-updated", handleRefresh);

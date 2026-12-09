@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -25,23 +26,38 @@ import {
   type ParsedResumeRecord,
 } from "@/components/ParsedResumePreviewModal";
 import {
-  buildDocxBlob,
-  buildPdfBlob,
-  triggerBlobDownload,
-} from "@/utils/resumeExport";
-import { TemplateGalleryPanel } from "@/features/resume-templates/components/TemplateGalleryModal";
-import {
   TemplateResumePreview,
   type ResumePreviewToolbarSnapshot,
   type TemplateResumePreviewHandle,
 } from "@/features/resume-templates/components/TemplateResumePreview";
-import { ResumePlateToolbarHeader } from "@/components/editor/resume-plate-editor";
 import type { PreviewEditorMode } from "@/components/editor/resume-toolbar-bridge";
 import { mapParsedResumeToCVAurumDocument } from "@/features/resume-templates/adapter";
 import type { ResumeDocument } from "@/features/resume-templates/engine/types/document";
-import { exportTemplatePdf } from "@/features/resume-templates/pdfExport";
 import { getTemplate, TEMPLATES } from "@/features/resume-templates/engine/templates/registry";
+
+const TemplateGalleryPanel = dynamic(
+  () =>
+    import("@/features/resume-templates/components/TemplateGalleryModal").then(
+      (m) => m.TemplateGalleryPanel
+    ),
+  { ssr: false }
+);
+
+const ResumePlateToolbarHeader = dynamic(
+  () =>
+    import("@/components/editor/resume-plate-editor").then(
+      (m) => m.ResumePlateToolbarHeader
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[46px] w-full shrink-0 border-b border-white/[0.08] bg-white/[0.03] px-3 py-1 sm:px-4" />
+    ),
+  }
+);
 import api from "@/lib/axios";
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService";
+import { fetchUserResumesApi } from "@/services/resumeService";
 import {
   fetchMySubscriptionApi,
   consumeFeatureLimitApi,
@@ -957,9 +973,9 @@ export default function ResumeEditor({
         // 1. Fetch saved analysis from backend as the primary single source of truth
         let activeData: any = null;
         try {
-          const res = await api.get("/ai-analysis/latest");
-          if (res?.data?.success && res.data?.data) {
-            activeData = res.data.data;
+          const result = await fetchLatestAiAnalysisApi();
+          if (result?.data) {
+            activeData = result.data;
           }
         } catch (e) {
           console.warn("Backend /ai-analysis/latest fetch skipped:", e);
@@ -984,8 +1000,7 @@ export default function ResumeEditor({
               };
             }
           } else {
-            const listRes = await api.get("/resume");
-            const list = Array.isArray(listRes?.data?.data) ? listRes.data.data : [];
+            const list = await fetchUserResumesApi();
             if (list.length > 0) {
               dbResumeDoc = list[0];
               if (!activeData) {
@@ -1528,6 +1543,9 @@ export default function ResumeEditor({
               templateId,
               sectionOrder
             );
+      const [{ exportTemplatePdf }] = await Promise.all([
+        import("@/features/resume-templates/pdfExport"),
+      ]);
       const result = await exportTemplatePdf(cvaDoc, fileName);
       setVersion((v) => v + 1);
       setSaved(true);
@@ -1848,6 +1866,19 @@ export default function ResumeEditor({
 
   const pendingSuggestionsCount = suggestions.filter((s) => s.status === "pending").length;
   const acceptedSuggestionsCount = suggestions.filter((s) => s.status === "accepted").length;
+  const acceptedHighlightTerms = useMemo(
+    () =>
+      previewEditorMode === "viewing"
+        ? []
+        : suggestions
+            .filter((s) => s.status === "accepted")
+            .map((s) => s.suggested)
+            .filter(Boolean),
+    [previewEditorMode, suggestions]
+  );
+  const handlePreviewDocChange = useCallback((doc: ResumeDocument) => {
+    activeTemplateDocRef.current = doc;
+  }, []);
 
   const handleDownload = async () => {
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
@@ -1868,6 +1899,7 @@ export default function ResumeEditor({
     if (exportFormat === "txt") {
       setSaved(true);
       setVersion((v) => v + 1);
+      const { triggerBlobDownload } = await import("@/utils/resumeExport");
       const fullText = editorSections
         .map((sec) => `${sec.title.toUpperCase()}\n${sec.content}`)
         .join("\n\n----------------------------------------\n\n");
@@ -1878,6 +1910,7 @@ export default function ResumeEditor({
     } else if (exportFormat === "docx") {
       setSaved(true);
       setVersion((v) => v + 1);
+      const { buildDocxBlob, triggerBlobDownload } = await import("@/utils/resumeExport");
       const blob = buildDocxBlob(editorSections);
       triggerBlobDownload(blob, `${fileName}.docx`);
       toast.success("Resume exported as DOCX!");
@@ -1887,6 +1920,7 @@ export default function ResumeEditor({
     } else {
       setSaved(true);
       setVersion((v) => v + 1);
+      const { buildPdfBlob, triggerBlobDownload } = await import("@/utils/resumeExport");
       const blob = buildPdfBlob(editorSections);
       triggerBlobDownload(blob, `${fileName}.pdf`);
       toast.success("Resume exported as PDF!");
@@ -2651,19 +2685,10 @@ export default function ResumeEditor({
                     templateId={previewingTemplateId || selectedTemplateId || DEFAULT_TEMPLATE_ID}
                     sectionOrder={sectionOrder}
                     editable={previewEditorMode !== "viewing"}
-                    highlightTerms={
-                      previewEditorMode === "viewing"
-                        ? []
-                        : suggestions
-                            .filter((s) => s.status === "accepted")
-                            .map((s) => s.suggested)
-                            .filter(Boolean)
-                    }
+                    highlightTerms={acceptedHighlightTerms}
                     latestAppliedTerm={lastAppliedText}
                     onResumeChange={handleStructuredResumeChange}
-                    onDocChange={(doc) => {
-                      activeTemplateDocRef.current = doc;
-                    }}
+                    onDocChange={handlePreviewDocChange}
                     onToolbarStateChange={setToolbarSnapshot}
                     onMoveSection={handleMoveStructuredSection}
                     onRemoveSection={handleRemoveStructuredSection}
