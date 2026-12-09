@@ -1,0 +1,278 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
+import api from "@/lib/axios";
+import {
+  StatCard,
+  SearchInput,
+  StatusBadge,
+  LoadingSpinner,
+} from "@/components/common";
+
+interface TransactionItem {
+  id: string;
+  transactionId: string;
+  gatewayTransactionId: string;
+  amount: number;
+  planName: string;
+  userName: string;
+  userEmail: string;
+  gatewayName: string;
+  status: "Success" | "Pending" | "Failed" | "Refunded" | string;
+  reason?: string;
+  failureReason?: string;
+  date: string;
+}
+
+interface PaymentSummary {
+  totalRevenue: number;
+  totalTransactions: number;
+  successfulCount: number;
+  refundedCount: number;
+  failedCount: number;
+}
+
+export default function AdminPaymentsPage() {
+  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [summary, setSummary] = useState<PaymentSummary>({
+    totalRevenue: 0,
+    totalTransactions: 0,
+    successfulCount: 0,
+    refundedCount: 0,
+    failedCount: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+
+  const loadPayments = async () => {
+    try {
+      setLoading(true);
+      const res = await api.get("/admin/payments");
+      if (res.data?.success && res.data.data) {
+        setTransactions(res.data.data.transactions || []);
+        if (res.data.data.summary) {
+          setSummary(res.data.data.summary);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch payments from database:", err);
+      toast.error("Failed to load payments from database.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPayments();
+  }, []);
+
+  const handleRefund = async (txn: TransactionItem) => {
+    if (!window.confirm(`Are you sure you want to refund ₹${txn.amount} for transaction ${txn.transactionId}?`)) {
+      return;
+    }
+    try {
+      await api.post(`/admin/payments/${txn.transactionId}/refund`, {
+        reason: "Admin manual refund",
+      });
+      setTransactions((prev) =>
+        prev.map((t) => (t.transactionId === txn.transactionId ? { ...t, status: "Refunded" } : t))
+      );
+      toast.success(`Refund processed for transaction ${txn.transactionId}`);
+    } catch {
+      toast.error("Error processing refund");
+    }
+  };
+
+  const filtered = transactions.filter((t) => {
+    const matchesStatus =
+      statusFilter === "All" || t.status.toLowerCase() === statusFilter.toLowerCase();
+    const matchesSearch =
+      t.transactionId.toLowerCase().includes(search.toLowerCase()) ||
+      t.userName.toLowerCase().includes(search.toLowerCase()) ||
+      t.userEmail.toLowerCase().includes(search.toLowerCase()) ||
+      t.planName.toLowerCase().includes(search.toLowerCase());
+    return matchesStatus && matchesSearch;
+  });
+
+  return (
+    <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
+      {/* Screen Header */}
+      <div style={{ marginBottom: 24 }}>
+        <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: "white" }}>
+          💳 Payments & <span className="gradient-text">Revenue Transactions</span>
+        </h1>
+        <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
+          Monitor candidate membership purchases, gateway transaction IDs, and handle refunds synced with MongoDB database.
+        </p>
+      </div>
+
+      {/* Summary Stat Cards */}
+      <div
+        className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
+        <StatCard
+          title="Total Collected Revenue"
+          value={`₹${summary.totalRevenue.toLocaleString("en-IN")}`}
+          subtitle={`${summary.successfulCount} Successful Payments`}
+          color="#34d399"
+        />
+
+        <StatCard
+          title="Total Transactions"
+          value={summary.totalTransactions}
+          subtitle="Across all payment gateways"
+          color="#a855f7"
+        />
+
+        <StatCard
+          title="Refunds Issued"
+          value={summary.refundedCount}
+          subtitle="Processed through admin"
+          color="#f87171"
+        />
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div
+        className="glass-card"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 12,
+          padding: "14px 18px",
+          marginBottom: 16,
+          background: "rgba(255, 255, 255, 0.02)",
+          borderRadius: 12,
+          border: "1px solid rgba(255, 255, 255, 0.08)",
+        }}
+      >
+        <div className="w-full min-w-0 sm:flex-1 sm:max-w-[420px]">
+          <SearchInput
+            placeholder="Search by transaction ID, candidate name, plan..."
+            value={search}
+            onChange={setSearch}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span style={{ fontSize: 12, color: "#94a3b8" }}>Status:</span>
+          {["All", "Success", "Failed", "Refunded"].map((s) => (
+            <button
+              key={s}
+              onClick={() => setStatusFilter(s)}
+              style={{
+                background: statusFilter === s ? "rgba(236, 72, 153, 0.25)" : "rgba(255, 255, 255, 0.04)",
+                color: statusFilter === s ? "#f472b6" : "#94a3b8",
+                border: statusFilter === s ? "1px solid #ec4899" : "1px solid rgba(255, 255, 255, 0.08)",
+                padding: "6px 12px",
+                borderRadius: 6,
+                fontSize: 12,
+                cursor: "pointer",
+                fontWeight: 600,
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading && (
+        <LoadingSpinner
+          text="Loading transactions from MongoDB database..."
+          minHeight={160}
+        />
+      )}
+
+      {/* Transactions Table */}
+      {!loading && (
+        <div
+          className="glass-card overflow-hidden rounded-[14px] border border-white/[0.08] bg-white/[0.02]"
+        >
+          <div className="overflow-x-auto">
+          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
+            <thead>
+              <tr style={{ background: "rgba(255, 255, 255, 0.04)", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>TXN ID</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>CANDIDATE</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>PLAN</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>AMOUNT</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>GATEWAY</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>STATUS</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>DATE</th>
+                <th style={{ padding: "12px 16px", color: "#94a3b8", fontWeight: 700 }}>ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((t) => (
+                <tr
+                  key={t.id}
+                  style={{
+                    borderBottom: "1px solid rgba(255, 255, 255, 0.04)",
+                    transition: "background 0.2s",
+                  }}
+                >
+                  <td style={{ padding: "12px 16px", fontFamily: "JetBrains Mono", color: "#cbd5e1" }}>
+                    {t.transactionId}
+                  </td>
+                  <td style={{ padding: "12px 16px" }}>
+                    <div style={{ fontWeight: 700, color: "white" }}>{t.userName}</div>
+                    <div style={{ fontSize: 11, color: "#64748b" }}>{t.userEmail}</div>
+                  </td>
+                  <td style={{ padding: "12px 16px", color: "#c084fc", fontWeight: 600 }}>
+                    {t.planName}
+                  </td>
+                  <td style={{ padding: "12px 16px", fontWeight: 800, color: "white" }}>
+                    ₹{t.amount}
+                  </td>
+                  <td style={{ padding: "12px 16px", color: "#94a3b8", fontSize: 12 }}>
+                    {t.gatewayName}
+                  </td>
+                  <td style={{ padding: "12px 16px" }}>
+                    <StatusBadge status={t.status} />
+                  </td>
+                  <td style={{ padding: "12px 16px", color: "#64748b", fontSize: 11 }}>
+                    {t.date}
+                  </td>
+                  <td style={{ padding: "12px 16px" }}>
+                    {t.status === "Success" ? (
+                      <button
+                        onClick={() => handleRefund(t)}
+                        style={{
+                          background: "rgba(239, 68, 68, 0.15)",
+                          color: "#f87171",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          padding: "4px 8px",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Refund
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 11, color: "#64748b" }}>-</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={8} style={{ padding: 24, textAlign: "center", color: "#64748b" }}>
+                    No transactions match your search.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

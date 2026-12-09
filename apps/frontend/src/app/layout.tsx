@@ -1,8 +1,10 @@
+import type { Metadata } from "next"
 import { Geist_Mono, Inter } from "next/font/google"
 
 import { ThemeProvider } from "@/components/ThemeProvider"
-import "@workspace/ui/globals.css"
-import { cn } from "@workspace/ui/lib/utils"
+import { Toaster } from "@/components/ui/sonner"
+import "./globals.css"
+import { cn } from "@/lib/utils"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 
@@ -11,7 +13,18 @@ const fontMono = Geist_Mono({
   variable: "--font-mono",
 })
 
+export const metadata: Metadata = {
+  title: "JobPrep AI - Elevate Your Career With Smart Prep",
+  description: "AI-powered job interview preparation, ATS resume builder, and mock interviews.",
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
+}
+
 export default function RootLayout({
+
   children,
 }: Readonly<{
   children: React.ReactNode
@@ -27,8 +40,11 @@ export default function RootLayout({
         inter.variable
       )}
     >
-      <body>
-        <ThemeProvider>{children}</ThemeProvider>
+      <body suppressHydrationWarning>
+        <ThemeProvider>
+          {children}
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   )

@@ -1,0 +1,420 @@
+import { UserModel } from "../../user/users/user.model";
+import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
+import { MockInterviewsReport } from "../../user/reports/mock-interview-report.model";
+import { TransactionModel } from "../../user/payments/transaction.model";
+import { getAdminUsersService, AdminUserResponse } from "../user/user.service";
+import { BadRequestError } from "../../../errors/BadRequestError";
+
+export interface DashboardFilterQuery {
+  period?: "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom" | string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface RevenueChartPoint {
+  label: string;
+  value: string;
+  rawValue: number;
+  heightPct: number;
+  isHighlight: boolean;
+}
+
+export interface PlanTierDistribution {
+  count: number;
+  pct: number;
+  revenue: number;
+  revenueFormatted: string;
+}
+
+export interface PlanDistributionStats {
+  totalWithPlan: number;
+  basic: PlanTierDistribution;
+  plus: PlanTierDistribution;
+  pro: PlanTierDistribution;
+  elite: PlanTierDistribution;
+  revenueFormatted: string;
+}
+
+export interface DashboardStatsResponse {
+  totalUsers: number;
+  totalUsersGrowth: string;
+  activeSubscribers: number;
+  conversionRate: string;
+  freeOrExpiredUsers: number;
+  mocksCompleted: number;
+  mocksGrowth: string;
+  totalRevenue: string;
+  yoyGrowth: string;
+  revenueChartData: RevenueChartPoint[];
+  planDistribution: PlanDistributionStats;
+}
+
+/**
+ * Helper to compute date range window based on filter period
+ */
+export function getDateRange(query: DashboardFilterQuery): { start?: Date; end?: Date; prevStart?: Date; prevEnd?: Date } {
+  const { period = "All Time", startDate, endDate } = query;
+  const now = new Date();
+
+  if (period === "Custom" && startDate && endDate) {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestError("Invalid custom date range");
+    }
+    if (startDate >= endDate || start.getTime() >= end.getTime()) {
+      throw new BadRequestError("Start date must be earlier than end date");
+    }
+    end.setHours(23, 59, 59, 999);
+    const duration = end.getTime() - start.getTime();
+    const prevStart = new Date(start.getTime() - duration);
+    const prevEnd = new Date(start.getTime() - 1);
+    return { start, end, prevStart, prevEnd };
+  }
+
+  let days = 0;
+  if (period === "1 Week") days = 7;
+  else if (period === "1 Month") days = 30;
+  else if (period === "6 Months") days = 180;
+  else if (period === "1 Year") days = 365;
+
+  if (days > 0) {
+    const start = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    const prevStart = new Date(now.getTime() - days * 2 * 24 * 60 * 60 * 1000);
+    const prevEnd = new Date(start.getTime() - 1);
+    return { start, end: now, prevStart, prevEnd };
+  }
+
+  return {};
+}
+
+/**
+ * Fetch real aggregate statistics for the Admin Dashboard
+ */
+export async function getDashboardStatsService(query: DashboardFilterQuery): Promise<DashboardStatsResponse> {
+  const { start, end, prevStart, prevEnd } = getDateRange(query);
+  const now = new Date();
+
+  const allUsers = await getAdminUsersService();
+
+  // Filter users based on registration date window
+  const filteredUsers = allUsers.filter((u) => {
+    if (!start || !end) return true;
+    if (!u.joined || u.joined === "N/A") return true;
+    const jDate = new Date(u.joined);
+    return jDate >= start && jDate <= end;
+  });
+
+  const totalUsers = filteredUsers.length;
+
+  // Calculate actual user growth comparing to previous period
+  let totalUsersGrowth = "+0.0%";
+  if (prevStart && prevEnd) {
+    const prevUsers = allUsers.filter((u) => {
+      if (!u.joined || u.joined === "N/A") return false;
+      const jDate = new Date(u.joined);
+      return jDate >= prevStart && jDate <= prevEnd;
+    });
+    if (prevUsers.length > 0) {
+      const diff = ((totalUsers - prevUsers.length) / prevUsers.length) * 100;
+      totalUsersGrowth = `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%`;
+    } else if (totalUsers > 0) {
+      totalUsersGrowth = "+100%";
+    } else {
+      totalUsersGrowth = "0.0%";
+    }
+  }
+
+  // Active Paid Subscribers (users with active paid plan)
+  const activeSubscribers = filteredUsers.filter(
+    (u) => u.plan && u.plan !== "None" && u.status === "Active"
+  ).length;
+
+  // Real conversion rate
+  const conversionRate = totalUsers > 0
+    ? `${((activeSubscribers / totalUsers) * 100).toFixed(1)}%`
+    : "0.0%";
+
+  // Free Tier / Expired accounts
+  const freeOrExpiredUsers = filteredUsers.filter(
+    (u) => !u.plan || u.plan === "None" || u.status === "Expired"
+  ).length;
+
+  // Real Mock Interviews completed count
+  const mocksCompleted = filteredUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
+
+  // Mocks volume growth comparing to previous period
+  let mocksGrowth = "+0.0%";
+  if (prevStart && prevEnd) {
+    const prevUsers = allUsers.filter((u) => {
+      if (!u.joined || u.joined === "N/A") return false;
+      const jDate = new Date(u.joined);
+      return jDate >= prevStart && jDate <= prevEnd;
+    });
+    const prevMocks = prevUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
+    if (prevMocks > 0) {
+      const diff = ((mocksCompleted - prevMocks) / prevMocks) * 100;
+      mocksGrowth = `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%`;
+    } else if (mocksCompleted > 0) {
+      mocksGrowth = "+100%";
+    } else {
+      mocksGrowth = "0.0%";
+    }
+  }
+
+  // Total Revenue from successful transactions in the selected date window
+  let allTxns: any[] = [];
+  try {
+    allTxns = await TransactionModel.find({ status: "Success" }).lean();
+  } catch (err) {
+    console.warn("Could not query transactions for revenue:", err);
+  }
+
+  const windowTxns = allTxns.filter((t: any) => {
+    if (!start || !end) return true;
+    const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
+    if (!tDate) return true;
+    return tDate >= start && tDate <= end;
+  });
+
+  const totalRevenueNum = windowTxns.reduce((acc, t: any) => acc + (t.amount || 0), 0);
+  const totalRevenue = `₹${totalRevenueNum.toLocaleString("en-IN")}`;
+
+  // Generate real revenue growth chart buckets based on selected timeframe
+  const period = query.period || "All Time";
+  const buckets: { label: string; start: Date; end: Date; rawValue: number }[] = [];
+
+  if (period === "1 Week") {
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      d.setHours(0, 0, 0, 0);
+      const dayEnd = new Date(d);
+      dayEnd.setHours(23, 59, 59, 999);
+      buckets.push({
+        label: dayNames[d.getDay()],
+        start: d,
+        end: dayEnd,
+        rawValue: 0,
+      });
+    }
+  } else if (period === "1 Month") {
+    for (let i = 3; i >= 0; i--) {
+      const wEnd = new Date(now.getTime() - i * 7 * 24 * 60 * 60 * 1000);
+      const wStart = new Date(wEnd.getTime() - 7 * 24 * 60 * 60 * 1000);
+      buckets.push({
+        label: `W${4 - i}`,
+        start: wStart,
+        end: wEnd,
+        rawValue: 0,
+      });
+    }
+  } else if (period === "Custom" && start && end) {
+    const diffMs = end.getTime() - start.getTime();
+    const steps = 6;
+    const stepMs = Math.max(diffMs / steps, 24 * 60 * 60 * 1000);
+    for (let i = 0; i < steps; i++) {
+      const bStart = new Date(start.getTime() + i * stepMs);
+      const bEnd = new Date(Math.min(bStart.getTime() + stepMs - 1, end.getTime()));
+      const label = `${bStart.getDate()}/${bStart.getMonth() + 1}`;
+      buckets.push({
+        label,
+        start: bStart,
+        end: bEnd,
+        rawValue: 0,
+      });
+    }
+  } else {
+    // 6 Months, 1 Year, All Time
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const count = period === "1 Year" ? 12 : 6;
+    for (let i = count - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const mEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+      buckets.push({
+        label: monthNames[d.getMonth()],
+        start: d,
+        end: mEnd,
+        rawValue: 0,
+      });
+    }
+  }
+
+  // Populate buckets with real transaction amounts
+  for (const t of allTxns) {
+    const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
+    if (!tDate) continue;
+    for (const b of buckets) {
+      if (tDate >= b.start && tDate <= b.end) {
+        b.rawValue += (t.amount || 0);
+        break;
+      }
+    }
+  }
+
+  const maxBucketVal = Math.max(...buckets.map((b) => b.rawValue), 0);
+  const revenueChartData: RevenueChartPoint[] = buckets.map((b, idx) => {
+    const heightPct = maxBucketVal > 0 ? Math.max(12, Math.round((b.rawValue / maxBucketVal) * 100)) : 8;
+    let valueStr = "₹0";
+    if (b.rawValue >= 100000) {
+      valueStr = `₹${(b.rawValue / 100000).toFixed(2)}L`;
+    } else if (b.rawValue >= 1000) {
+      valueStr = `₹${(b.rawValue / 1000).toFixed(0)}K`;
+    } else if (b.rawValue > 0) {
+      valueStr = `₹${b.rawValue.toLocaleString("en-IN")}`;
+    }
+    return {
+      label: b.label,
+      value: valueStr,
+      rawValue: b.rawValue,
+      heightPct,
+      isHighlight: idx === buckets.length - 1,
+    };
+  });
+
+  // Calculate real YoY Growth
+  let yoyGrowth = "+0.0% Growth";
+  const currentWindowRev = windowTxns.reduce((acc, t: any) => acc + (t.amount || 0), 0);
+  let prevRev = 0;
+  if (prevStart && prevEnd) {
+    for (const t of allTxns) {
+      const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
+      if (tDate && tDate >= prevStart && tDate <= prevEnd) {
+        prevRev += (t.amount || 0);
+      }
+    }
+  }
+  if (prevRev > 0) {
+    const diff = ((currentWindowRev - prevRev) / prevRev) * 100;
+    yoyGrowth = `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}% YoY Growth`;
+  } else if (currentWindowRev > 0) {
+    yoyGrowth = "+100% Growth";
+  } else {
+    yoyGrowth = "0.0% Growth";
+  }
+
+  // Calculate real Plan Distribution
+  const withPlan = filteredUsers.filter((u) => u.plan && u.plan !== "None");
+  const totalWithPlan = withPlan.length;
+
+  const basicUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "basic");
+  const plusUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "plus");
+  const proUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "pro");
+  const eliteUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "elite");
+
+  const basicCount = basicUsers.length;
+  const plusCount = plusUsers.length;
+  const proCount = proUsers.length;
+  const eliteCount = eliteUsers.length;
+
+  const basicPct = totalWithPlan > 0 ? Math.round((basicCount / totalWithPlan) * 100) : 0;
+  const plusPct = totalWithPlan > 0 ? Math.round((plusCount / totalWithPlan) * 100) : 0;
+  const proPct = totalWithPlan > 0 ? Math.round((proCount / totalWithPlan) * 100) : 0;
+  const elitePct = totalWithPlan > 0 ? Math.round((eliteCount / totalWithPlan) * 100) : 0;
+
+  const sumTierSpent = (list: AdminUserResponse[]) =>
+    list.reduce((acc, u) => {
+      const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
+      return acc + num;
+    }, 0);
+
+  const basicRev = sumTierSpent(basicUsers);
+  const plusRev = sumTierSpent(plusUsers);
+  const proRev = sumTierSpent(proUsers);
+  const eliteRev = sumTierSpent(eliteUsers);
+
+  const planRevenueSum = sumTierSpent(withPlan);
+
+  const planDistribution: PlanDistributionStats = {
+    totalWithPlan,
+    basic: { count: basicCount, pct: basicPct, revenue: basicRev, revenueFormatted: `₹${basicRev.toLocaleString("en-IN")}` },
+    plus: { count: plusCount, pct: plusPct, revenue: plusRev, revenueFormatted: `₹${plusRev.toLocaleString("en-IN")}` },
+    pro: { count: proCount, pct: proPct, revenue: proRev, revenueFormatted: `₹${proRev.toLocaleString("en-IN")}` },
+    elite: { count: eliteCount, pct: elitePct, revenue: eliteRev, revenueFormatted: `₹${eliteRev.toLocaleString("en-IN")}` },
+    revenueFormatted: `₹${planRevenueSum.toLocaleString("en-IN")}`,
+  };
+
+  return {
+    totalUsers,
+    totalUsersGrowth,
+    activeSubscribers,
+    conversionRate,
+    freeOrExpiredUsers,
+    mocksCompleted,
+    mocksGrowth,
+    totalRevenue,
+    yoyGrowth,
+    revenueChartData,
+    planDistribution,
+  };
+}
+
+/**
+ * Fetch filtered candidates for recent registrations table
+ */
+export async function getDashboardCandidatesService(query: DashboardFilterQuery): Promise<{
+  candidates: AdminUserResponse[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const { page = 1, limit = 8 } = query;
+  const { start, end } = getDateRange(query);
+
+  const allUsers = await getAdminUsersService();
+
+  const filtered = allUsers.filter((u) => {
+    if (!start || !end) return true;
+    if (!u.joined || u.joined === "N/A") return true;
+    const jDate = new Date(u.joined);
+    return jDate >= start && jDate <= end;
+  });
+
+  const total = filtered.length;
+  const totalPages = Math.ceil(total / limit) || 1;
+  const startIdx = (page - 1) * limit;
+  const candidates = filtered.slice(startIdx, startIdx + limit);
+
+  return {
+    candidates,
+    total,
+    page,
+    limit,
+    totalPages,
+  };
+}
+
+/**
+ * Fetch candidates matching a specific KPI modal drill-down
+ */
+export async function getDashboardDrilldownService(
+  type: "total" | "active" | "unsubscribed" | "interviews",
+  query: DashboardFilterQuery
+): Promise<AdminUserResponse[]> {
+  const { start, end } = getDateRange(query);
+  const allUsers = await getAdminUsersService();
+
+  const filtered = allUsers.filter((u) => {
+    if (!start || !end) return true;
+    if (!u.joined || u.joined === "N/A") return true;
+    const jDate = new Date(u.joined);
+    return jDate >= start && jDate <= end;
+  });
+
+  switch (type) {
+    case "total":
+      return filtered;
+    case "active":
+      return filtered.filter((u) => u.plan && u.plan !== "None" && u.status === "Active");
+    case "unsubscribed":
+      return filtered.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
+    case "interviews":
+      return filtered.filter((u) => (u.mockCount || 0) > 0);
+    default:
+      return filtered;
+  }
+}

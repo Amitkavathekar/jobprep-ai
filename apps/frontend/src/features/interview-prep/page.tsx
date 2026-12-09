@@ -1,0 +1,912 @@
+"use client";
+
+import { useEffect, useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { FileText, Sparkles, RefreshCw } from "lucide-react";
+import { SquareSpin } from "@/components/ui/loader";
+import api from "@/lib/axios";
+import { Screen } from "@/types";
+import LockedBlurOverlay from "@/components/LockedBlurOverlay";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  fetchMySubscriptionApi,
+  openUpgradeModal,
+  UserSubscriptionInfo,
+} from "@/services/subscriptionService";
+
+export interface InterviewPrepProps {
+  onNavigate?: (s: Screen) => void;
+  hasActiveSubscription?: boolean;
+  onOpenUpgradeModal?: () => void;
+}
+
+export interface QuestionItem {
+  id: string;
+  q: string;
+  answer: string;
+  keyPoints: string[];
+}
+
+export interface QuestionBankCategory {
+  category: string;
+  count: number;
+  icon: string;
+  color: string;
+  questions: QuestionItem[];
+}
+
+export interface StudyPlanItem {
+  id?: string;
+  day: string;
+  focus: string;
+  items: number;
+  status: "done" | "in-progress" | "upcoming";
+  questionBankId?: string;
+  categoryTitle?: string;
+  categoryIcon?: string;
+  categoryColor?: string;
+  keyQuestions?: string[];
+}
+
+export default function InterviewPrep({
+  onNavigate,
+  hasActiveSubscription: propHasSub,
+  onOpenUpgradeModal,
+}: InterviewPrepProps = {}) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [regenerating, setRegenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [roleTitle, setRoleTitle] = useState("Target Role");
+  const [questionBanks, setQuestionBanks] = useState<QuestionBankCategory[]>([]);
+  const [studyPlan, setStudyPlan] = useState<StudyPlanItem[]>([]);
+  const [expandedBank, setExpandedBank] = useState<string | null>(null);
+  const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
+  const [blockedByPlan, setBlockedByPlan] = useState<{ message: string; isExpired?: boolean } | null>(null);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
+  const [hasSubscription, setHasSubscription] = useState(() => {
+    if (Boolean(propHasSub)) return true;
+    if (typeof window !== "undefined") {
+      try {
+        const u = JSON.parse(localStorage.getItem("user") || "{}");
+        const isPaid =
+          u?.hasActiveSubscription === true ||
+          u?.isSubscribed === true ||
+          (typeof u?.plan === "string" &&
+            u.plan.trim() !== "" &&
+            u.plan.toLowerCase() !== "none" &&
+            u.plan.toLowerCase() !== "free" &&
+            (!u.planExpiry || new Date(u.planExpiry) > new Date()));
+        if (isPaid) return true;
+      } catch {}
+    }
+    return false;
+  });
+
+  const totalQuestionsCount = useMemo(() => {
+    return questionBanks.reduce(
+      (acc, b) => acc + (b.count || b.questions?.length || 0),
+      0
+    );
+  }, [questionBanks]);
+
+  const effectivePlan = useMemo(() => {
+    if (
+      Array.isArray(studyPlan) &&
+      studyPlan.length > 0 &&
+      studyPlan.length === questionBanks.length &&
+      !studyPlan.some(
+        (s) =>
+          s.focus === "React Fiber & Core Internals" &&
+          !questionBanks.some((q) => q.category.includes("React Fiber"))
+      )
+    ) {
+      return studyPlan;
+    }
+
+    if (Array.isArray(questionBanks) && questionBanks.length > 0) {
+      return questionBanks.map((cat, idx) => ({
+        day: `Day ${idx + 1}`,
+        focus: cat.category,
+        items: cat.count || cat.questions?.length || 0,
+        status: (idx === 0 ? "done" : idx === 1 ? "in-progress" : "upcoming") as "done" | "in-progress" | "upcoming",
+        categoryTitle: cat.category,
+        categoryIcon: cat.icon || "◈",
+        categoryColor: cat.color || "#7c3aed",
+        keyQuestions: (cat.questions || []).slice(0, 3).map((q) => q.q),
+      }));
+    }
+
+    return [];
+  }, [studyPlan, questionBanks]);
+
+  useEffect(() => {
+    const syncSub = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+          if (
+            data.isExpired ||
+            data.featurePermissions?.technicalQuestionBank === false ||
+            data.usage?.questionBank?.isDisabled
+          ) {
+            setBlockedByPlan({
+              message: data.isExpired
+                ? "Your subscription has expired. Upgrade your plan to continue."
+                : "Interview Prep is not enabled on your current plan. Upgrade your plan to unlock access.",
+              isExpired: data.isExpired,
+            });
+          } else {
+            setBlockedByPlan(null);
+          }
+        }
+      });
+    };
+    syncSub();
+    window.addEventListener("subscription-updated", syncSub);
+    window.addEventListener("subscription-usage-updated", syncSub);
+    return () => {
+      window.removeEventListener("subscription-updated", syncSub);
+      window.removeEventListener("subscription-usage-updated", syncSub);
+    };
+  }, []);
+
+  const getStoredJdContext = () => {
+    if (typeof window === "undefined") return { jd: "", resumeId: "", userId: "" };
+    try {
+      const u = JSON.parse(localStorage.getItem("user") || "{}");
+      const userId = String(u?.id || u?._id || "");
+      const jd =
+        (userId ? localStorage.getItem(`jobprep_jd_${userId}`) : null) ||
+        localStorage.getItem("jobprep_jd") ||
+        "";
+      const resumeId =
+        (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
+        localStorage.getItem("jobprep_resume_id") ||
+        "";
+      return { jd: jd.trim(), resumeId: resumeId.trim(), userId };
+    } catch {
+      return { jd: "", resumeId: "", userId: "" };
+    }
+  };
+
+  useEffect(() => {
+    async function loadInterviewPrep() {
+      setLoading(true);
+      setError(null);
+      const { jd, resumeId, userId } = getStoredJdContext();
+
+      const applyLoadedPrepData = (payload: any) => {
+        const { jobTitle, questionBanks, studyPlan, hasActiveSubscription, subscription } = payload;
+        if (subscription) {
+          setSubInfo(subscription);
+        }
+        setBlockedByPlan(null);
+        setRoleTitle(jobTitle || "Target Role");
+        setQuestionBanks(questionBanks || []);
+        setStudyPlan(studyPlan || []);
+        if (questionBanks && questionBanks.length > 0) {
+          setExpandedBank(questionBanks[0].category);
+        }
+        if (jd) {
+          try {
+            if (userId) localStorage.setItem(`jobprep_interview_prep_jd_${userId}`, jd);
+            localStorage.setItem("jobprep_interview_prep_jd", jd);
+          } catch {}
+        }
+        if (typeof propHasSub === "boolean") {
+          setHasSubscription(propHasSub);
+        } else {
+          let isPaid = Boolean(hasActiveSubscription);
+          if (!isPaid && typeof window !== "undefined") {
+            try {
+              const u = JSON.parse(localStorage.getItem("user") || "{}");
+              isPaid =
+                u?.hasActiveSubscription === true ||
+                u?.isSubscribed === true ||
+                (typeof u?.plan === "string" &&
+                  u.plan.trim() !== "" &&
+                  u.plan.toLowerCase() !== "none" &&
+                  u.plan.toLowerCase() !== "free" &&
+                  (!u.planExpiry || new Date(u.planExpiry) > new Date()));
+            } catch {}
+          }
+          setHasSubscription(isPaid);
+        }
+      };
+
+      try {
+        const res = await api.get("/interview-prep", {
+          params: {
+            ...(jd.length >= 10 ? { jobDescription: jd } : {}),
+            ...(resumeId ? { jobResumeId: resumeId } : {}),
+          },
+        });
+        if (res.data?.success && res.data.data) {
+          applyLoadedPrepData(res.data.data);
+        } else {
+          setError(res.data?.message || "No interview prep found.");
+        }
+      } catch (err: any) {
+        if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+          if (err?.response?.data?.data) {
+            setSubInfo(err.response.data.data);
+          }
+          setBlockedByPlan({
+            message:
+              err?.response?.data?.message ||
+              "Interview Prep is not enabled on your current plan. Upgrade your plan to unlock access.",
+            isExpired: Boolean(err?.response?.data?.isExpired),
+          });
+          return;
+        }
+        if (err?.response?.status === 404 && jd.length >= 10) {
+          try {
+            const genRes = await api.post("/interview-prep/generate", {
+              jobDescription: jd,
+              jobResumeId: resumeId || undefined,
+              force: false,
+            });
+            if (genRes.data?.success && genRes.data.data) {
+              applyLoadedPrepData(genRes.data.data);
+              window.dispatchEvent(new Event("subscription-usage-updated"));
+              return;
+            }
+          } catch (genErr: any) {
+            if (genErr?.response?.status === 403 || genErr?.response?.data?.limitReached) {
+              setBlockedByPlan({
+                message:
+                  genErr?.response?.data?.message ||
+                  "Your Interview Prep limit has been reached. Upgrade your plan to continue.",
+                isExpired: Boolean(genErr?.response?.data?.isExpired),
+              });
+              return;
+            }
+          }
+        }
+        console.error("Failed to fetch interview prep:", err);
+        const msg =
+          err?.response?.data?.message ||
+          "Please paste a Job Description in Job & Resume to generate tailored interview questions and answers.";
+        setError(msg);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadInterviewPrep();
+  }, [propHasSub]);
+
+  const prepUsage = subInfo?.usage?.questionBank;
+  const isPrepLimitReached = Boolean(prepUsage?.limitReached);
+  const currentPlanName = subInfo?.plan?.name || (hasSubscription ? "Active Plan" : "Free");
+
+  const handleRegenerate = async () => {
+    if (isPrepLimitReached) {
+      const msg = `Your Interview Prep limit (${prepUsage?.limit ?? 0} Question Sets) has been reached. Upgrade your plan to continue.`;
+      setLimitNotice(msg);
+      openUpgradeModal(msg);
+      return;
+    }
+
+    setLimitNotice(null);
+    setRegenerating(true);
+    try {
+      const { jd, resumeId } = getStoredJdContext();
+      const res = await api.post("/interview-prep/generate", {
+        ...(jd.length >= 10 ? { jobDescription: jd } : {}),
+        ...(resumeId ? { jobResumeId: resumeId } : {}),
+        force: true,
+      });
+      if (res.data?.success && res.data.data) {
+        const { jobTitle, questionBanks, studyPlan, subscription } = res.data.data;
+        if (subscription) setSubInfo(subscription);
+        setRoleTitle(jobTitle || "Target Role");
+        setQuestionBanks(questionBanks || []);
+        setStudyPlan(studyPlan || []);
+        if (questionBanks && questionBanks.length > 0) {
+          setExpandedBank(questionBanks[0].category);
+        }
+        window.dispatchEvent(new Event("subscription-usage-updated"));
+        toast.success("Interview questions regenerated!");
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 403 || err?.response?.data?.limitReached) {
+        const msg =
+          err?.response?.data?.message ||
+          "Your Interview Prep limit has been reached. Upgrade your plan to continue.";
+        setLimitNotice(msg);
+        if (err?.response?.data?.data) setSubInfo(err.response.data.data);
+        openUpgradeModal(msg);
+      } else {
+        console.error("Regeneration failed:", err);
+        toast.error("Failed to regenerate interview prep. Please try again.");
+      }
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const handleSelectStudyDay = (day: StudyPlanItem) => {
+    if (day.categoryTitle && day.categoryTitle !== "Mock Simulation (All Categories)") {
+      setExpandedBank(day.categoryTitle);
+      const safeId = `bank-${day.categoryTitle.replace(/[^a-zA-Z0-9]/g, "-")}`;
+      const el = document.getElementById(safeId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  };
+
+  const handleUpgradeClick = () => {
+    if (onOpenUpgradeModal) {
+      onOpenUpgradeModal();
+    } else if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("open-membership-modal", {
+          detail: {
+            message:
+              "Upgrade your plan to unlock Full Model Answers, full scoring, and complete technical question banks.",
+          },
+        })
+      );
+    } else {
+      openUpgradeModal(
+        "Upgrade your plan to unlock Full Model Answers, full scoring, and complete technical question banks."
+      );
+    }
+  };
+
+  useEffect(() => {
+    const handleSubUpdated = () => {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) {
+          setSubInfo(data);
+          setHasSubscription(Boolean(data.hasActiveSubscription && !data.isExpired));
+        }
+      });
+    };
+    window.addEventListener("subscription-updated", handleSubUpdated);
+    return () => window.removeEventListener("subscription-updated", handleSubUpdated);
+  }, []);
+
+  const handleNavigate = (s: Screen) => {
+    if (onNavigate) {
+      onNavigate(s);
+    } else {
+      const route = s === "job-resume" ? "/resume" : `/${s}`;
+      router.push(route);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-full min-h-[500px] flex-col items-center justify-center gap-3 text-slate-300">
+        <SquareSpin size="lg" />
+        <p className="text-base font-semibold text-white">
+          Loading Interview Preparation Kit...
+        </p>
+        <p className="text-xs text-slate-400">
+          Fetching tailored questions, answers, and study plan
+        </p>
+      </div>
+    );
+  }
+
+  if (blockedByPlan) {
+    return (
+      <div className="fade-in page-container flex min-h-[480px] items-center justify-center p-6">
+        <div className="glass max-w-lg rounded-2xl border border-violet-500/35 p-8 text-center">
+          <div className="mb-3 text-4xl">🔒</div>
+          <h2 className="text-xl font-extrabold text-white">
+            {blockedByPlan.isExpired ? "Subscription Expired" : "Interview Prep Locked"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300">{blockedByPlan.message}</p>
+          <button
+            type="button"
+            className="btn-primary mt-5 px-6 py-2.5 text-sm font-bold"
+            onClick={() => openUpgradeModal(blockedByPlan.message)}
+          >
+            ⚡ Upgrade Plan →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || questionBanks.length === 0) {
+    return (
+      <div className="flex h-full min-h-[480px] flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center text-slate-300">
+        <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-violet-400/20 bg-violet-500/10 text-violet-300">
+          <FileText className="size-7" />
+        </div>
+        <h2 className="text-xl font-bold text-white">Job Description Needed</h2>
+        <p className="mt-2 max-w-md text-sm text-slate-400 leading-6">
+          {error ||
+            "Please paste a Job Description in Job & Resume to generate tailored interview questions and answers."}
+        </p>
+        <button
+          type="button"
+          className="btn-primary mt-6 px-6 py-2.5 text-sm font-semibold"
+          onClick={() => handleNavigate("job-resume")}
+        >
+          Go to Job &amp; Resume →
+        </button>
+      </div>
+    );
+  }
+
+  const totalVisibleCount = hasSubscription
+    ? questionBanks.reduce((acc, b) => acc + (b.count || b.questions.length), 0)
+    : 64;
+
+  return (
+    <div className="fade-in mx-auto w-full max-w-7xl pb-8 2xl:max-w-screen-2xl" style={{ height: "100%", overflowY: "auto" }}>
+      {/* Header */}
+      <div
+        className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
+      >
+        <div className="min-w-0 flex-1">
+          <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            Interview <span className="gradient-text">Prep &amp; Question Bank</span>
+          </h1>
+          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
+            AI-curated question bank tailored to your Job Description ({roleTitle}) &amp; Resume with
+            model answers.
+          </p>
+        </div>
+        <div className="flex w-full shrink-0 items-center gap-3 sm:w-auto">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={handleRegenerate}
+                  disabled={regenerating}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0 sm:min-h-0 sm:w-auto"
+                >
+                  <RefreshCw className={`size-3.5 ${regenerating ? "animate-spin" : ""}`} />
+                  <span>
+                    {regenerating
+                      ? "Regenerating..."
+                      : isPrepLimitReached
+                      ? "🔒 Limit Reached"
+                      : "Regenerate Q&As"}
+                  </span>
+                </button>
+              }
+            />
+            <TooltipContent side="left" sideOffset={6}>
+              Generate fresh questions for this JD
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+
+      {(isPrepLimitReached || limitNotice) && (
+        <div
+          className="mb-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3 sm:flex-row sm:items-center"
+        >
+          <span className="text-[13px] font-semibold text-red-200">
+            ⚠️ {limitNotice || `Your ${currentPlanName} Interview Prep limit (${prepUsage?.limit ?? 0} Question Sets) has been reached. Upgrade your plan to generate more sets.`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              openUpgradeModal(
+                limitNotice || "Your Interview Prep limit has been reached. Upgrade your plan to continue."
+              )
+            }
+            className="btn-primary min-h-[40px] w-full shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs sm:min-h-0 sm:w-auto"
+            style={{
+              background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+            }}
+          >
+            Upgrade Plan →
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+        {/* Question banks */}
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <div
+            className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-white"
+          >
+            <span>Tailored JD Question Bank</span>
+            <span className="font-mono text-xs text-cyan-400">
+              {hasSubscription
+                ? `${totalQuestionsCount} Questions Total`
+                : "2 Questions Visible Per Category"}
+            </span>
+          </div>
+
+          {questionBanks.map((bank) => {
+            const isExpanded = expandedBank === bank.category;
+            const safeId = `bank-${bank.category.replace(/[^a-zA-Z0-9]/g, "-")}`;
+            return (
+              <div
+                key={bank.category}
+                id={safeId}
+                className="glass"
+                style={{
+                  overflow: "hidden",
+                  border: isExpanded
+                    ? `1px solid ${bank.color || "#7c3aed"}50`
+                    : "1px solid rgba(255,255,255,0.06)",
+                  transition: "border 0.2s ease, box-shadow 0.2s ease",
+                  boxShadow: isExpanded
+                    ? `0 0 20px -5px ${bank.color || "#7c3aed"}25`
+                    : undefined,
+                }}
+              >
+                <div
+                  style={{
+                    padding: "16px 20px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    cursor: "pointer",
+                    background: isExpanded ? "rgba(124,58,237,0.06)" : undefined,
+                  }}
+                  onClick={() => setExpandedBank(isExpanded ? null : bank.category)}
+                >
+                  <div
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 10,
+                      background: `${bank.color}20`,
+                      border: `1px solid ${bank.color}40`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 18,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {bank.icon}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        color: "white",
+                        marginBottom: 2,
+                      }}
+                    >
+                      {bank.category}
+                    </div>
+                    <div style={{ fontSize: 12, color: "rgba(148,163,184,0.6)" }}>
+                      {bank.count} questions tailored for {roleTitle}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 18,
+                      color: "rgba(148,163,184,0.4)",
+                      transition: "transform 0.2s",
+                      transform: isExpanded ? "rotate(90deg)" : "none",
+                    }}
+                  >
+                    ›
+                  </span>
+                </div>
+
+                {isExpanded && (() => {
+                  const renderQuestionCard = (item: QuestionItem, idx: number) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        background: "rgba(255,255,255,0.02)",
+                        border: "1px solid rgba(255,255,255,0.06)",
+                        borderRadius: 12,
+                        padding: 16,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 12,
+                          alignItems: "flex-start",
+                          marginBottom: 12,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontFamily: "JetBrains Mono",
+                            color: bank.color,
+                            fontWeight: 700,
+                            marginTop: 2,
+                            flexShrink: 0,
+                            background: `${bank.color}15`,
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                          }}
+                        >
+                          {"Q" + (idx + 1)}
+                        </span>
+                        <div
+                          style={{
+                            flex: 1,
+                            fontSize: 14,
+                            fontWeight: 600,
+                            color: "white",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {item.q}
+                        </div>
+                      </div>
+
+                      {/* Model Answer Box */}
+                      <div
+                        style={{
+                          marginTop: 12,
+                          paddingTop: 12,
+                          borderTop: "1px dashed rgba(255,255,255,0.1)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 11,
+                            fontFamily: "JetBrains Mono",
+                            color: "#10b981",
+                            marginBottom: 6,
+                            fontWeight: 700,
+                          }}
+                        >
+                          ✓ RECOMMENDED MODEL ANSWER:
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: "rgba(226,232,240,0.85)",
+                            lineHeight: 1.6,
+                            marginBottom: 12,
+                            background: "rgba(16,185,129,0.04)",
+                            padding: 12,
+                            borderRadius: 8,
+                            border: "1px solid rgba(16,185,129,0.15)",
+                          }}
+                        >
+                          {item.answer}
+                        </div>
+
+                        {item.keyPoints && item.keyPoints.length > 0 && (
+                          <>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                fontFamily: "JetBrains Mono",
+                                color: "rgba(148,163,184,0.6)",
+                                marginBottom: 6,
+                              }}
+                            >
+                              KEY POINTS TO MENTION:
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {item.keyPoints.map((kp, kpIdx) => (
+                                <span
+                                  key={kpIdx}
+                                  style={{
+                                    fontSize: 11,
+                                    background: "rgba(124,58,237,0.15)",
+                                    color: "#a78bfa",
+                                    padding: "3px 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid rgba(124,58,237,0.3)",
+                                  }}
+                                >
+                                  • {kp}
+                                </span>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                  const visibleQuestions = hasSubscription ? bank.questions : bank.questions.slice(0, 2);
+                  const lockedQuestions = !hasSubscription ? bank.questions.slice(2) : [];
+
+                  return (
+                    <div
+                      className="custom-scrollbar"
+                      style={{
+                        borderTop: "1px solid rgba(255,255,255,0.06)",
+                        padding: "16px 20px",
+                        maxHeight: "520px",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                        {visibleQuestions.map((item, i) => renderQuestionCard(item, i))}
+                        {lockedQuestions.length > 0 && (
+                          <LockedBlurOverlay
+                            isLocked
+                            onOpenUpgradeModal={handleUpgradeClick}
+                            customText="to view remaining questions & model answers"
+                          >
+                            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                              {lockedQuestions.map((item, i) => renderQuestionCard(item, i + 2))}
+                            </div>
+                          </LockedBlurOverlay>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Study plan */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="glass" style={{ padding: "20px 22px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 6,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 16,
+                  fontWeight: 800,
+                  color: "white",
+                  letterSpacing: "-0.01em",
+                }}
+              >
+                {effectivePlan.length > 0 ? `${effectivePlan.length}-Day Study Plan` : "Personalized Study Plan"}
+              </div>
+            </div>
+
+            <div
+              style={{
+                fontSize: 13,
+                color: "rgba(148,163,184,0.7)",
+                marginBottom: 20,
+                lineHeight: 1.4,
+              }}
+            >
+              According to your questions, this plan is generated ({totalQuestionsCount} questions across {questionBanks.length} categories)
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {effectivePlan.map((day, idx, arr) => {
+                const statusColors = {
+                  done: "#10b981",
+                  "in-progress": "#7c3aed",
+                  upcoming: "rgba(148,163,184,0.35)",
+                };
+                const c = statusColors[day.status as keyof typeof statusColors] || "#7c3aed";
+                const isSelected =
+                  Boolean(day.categoryTitle) && expandedBank === day.categoryTitle;
+
+                return (
+                  <div
+                    key={day.day || idx}
+                    onClick={() => handleSelectStudyDay(day)}
+                    style={{
+                      display: "flex",
+                      gap: 12,
+                      alignItems: "flex-start",
+                      padding: "12px 14px",
+                      borderRadius: 12,
+                      background: isSelected
+                        ? "rgba(124, 58, 237, 0.08)"
+                        : "rgba(255, 255, 255, 0.015)",
+                      border: isSelected
+                        ? "1px solid rgba(124, 58, 237, 0.4)"
+                        : "1px solid rgba(255, 255, 255, 0.05)",
+                      cursor: day.categoryTitle ? "pointer" : "default",
+                      transition: "all 0.2s ease",
+                    }}
+                    className="hover:border-white/20 transition-all"
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        marginTop: 2,
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: "50%",
+                          background:
+                            day.status === "done"
+                              ? "#10b981"
+                              : day.status === "in-progress"
+                              ? "#7c3aed"
+                              : "rgba(255,255,255,0.06)",
+                          border: `2px solid ${c}`,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: "white",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {day.status === "done" ? "✓" : day.status === "in-progress" ? "●" : "○"}
+                      </div>
+                      {idx < arr.length - 1 && (
+                        <div
+                          style={{
+                            width: 1,
+                            flex: 1,
+                            background: c,
+                            opacity: 0.25,
+                            marginTop: 4,
+                            minHeight: 26,
+                          }}
+                        />
+                      )}
+                    </div>
+
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontFamily: "JetBrains Mono",
+                          color: c,
+                          fontWeight: 700,
+                          marginBottom: 2,
+                        }}
+                      >
+                        {day.day}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color:
+                            day.status === "upcoming"
+                              ? "rgba(226,232,240,0.7)"
+                              : "rgba(255,255,255,0.95)",
+                          marginBottom: 3,
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {day.focus}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: "rgba(148,163,184,0.6)",
+                          fontFamily: "JetBrains Mono",
+                        }}
+                      >
+                        {day.items} questions
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
