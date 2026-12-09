@@ -97,7 +97,16 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   const { start, end, prevStart, prevEnd } = getDateRange(query);
   const now = new Date();
 
-  const allUsers = await getAdminUsersService();
+  const [allUsers, allTxns] = await Promise.all([
+    getAdminUsersService(),
+    TransactionModel.find({ status: "Success" })
+      .select("amount createdAt completedAt")
+      .lean()
+      .catch((err) => {
+        console.warn("Could not query transactions for revenue:", err);
+        return [] as any[];
+      }),
+  ]);
 
   // Filter users based on registration date window
   const filteredUsers = allUsers.filter((u) => {
@@ -165,13 +174,6 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   }
 
   // Total Revenue from successful transactions in the selected date window
-  let allTxns: any[] = [];
-  try {
-    allTxns = await TransactionModel.find({ status: "Success" }).lean();
-  } catch (err) {
-    console.warn("Could not query transactions for revenue:", err);
-  }
-
   const windowTxns = allTxns.filter((t: any) => {
     if (!start || !end) return true;
     const tDate = t.createdAt ? new Date(t.createdAt) : (t.completedAt ? new Date(t.completedAt) : null);
@@ -365,7 +367,16 @@ export async function getDashboardCandidatesService(query: DashboardFilterQuery)
   const { page = 1, limit = 8 } = query;
   const { start, end } = getDateRange(query);
 
-  const allUsers = await getAdminUsersService();
+  const [allUsers, allTxns] = await Promise.all([
+    getAdminUsersService(),
+    TransactionModel.find({ status: "Success" })
+      .select("amount createdAt completedAt")
+      .lean()
+      .catch((err) => {
+        console.warn("Could not query transactions for revenue:", err);
+        return [] as any[];
+      }),
+  ]);
 
   const filtered = allUsers.filter((u) => {
     if (!start || !end) return true;
@@ -396,7 +407,16 @@ export async function getDashboardDrilldownService(
   query: DashboardFilterQuery
 ): Promise<AdminUserResponse[]> {
   const { start, end } = getDateRange(query);
-  const allUsers = await getAdminUsersService();
+  const [allUsers, allTxns] = await Promise.all([
+    getAdminUsersService(),
+    TransactionModel.find({ status: "Success" })
+      .select("amount createdAt completedAt")
+      .lean()
+      .catch((err) => {
+        console.warn("Could not query transactions for revenue:", err);
+        return [] as any[];
+      }),
+  ]);
 
   const filtered = allUsers.filter((u) => {
     if (!start || !end) return true;

@@ -164,7 +164,7 @@ function buildSectionsFromResumeData(data: CreateResumeDto): any[] {
 
 export async function getUserResumes(
   userId: string,
-  options: { search?: string; sort?: string } = {}
+  options: { search?: string; sort?: string; summary?: boolean } = {}
 ) {
   if (!Types.ObjectId.isValid(userId)) {
     return [];
@@ -184,7 +184,12 @@ export async function getUserResumes(
     ];
   }
 
+  const projection = options.summary
+    ? "_id resume_title candidate_name job_title latest_company_name total_experience ats_score is_pinned selected_template_id file_name createdAt updatedAt"
+    : "-resume_raw_text -job_description_raw -file_hash -text_hash";
+
   const resumes = await JobResume.find(query)
+    .select(projection)
     .sort({ is_pinned: -1, updatedAt: -1, createdAt: -1 })
     .lean();
 

@@ -12,6 +12,7 @@ import { AtsAnalysesCombinedReport } from "../reports/ats-analysis-combined-repo
 import { MockInterviewsReport } from "../reports/mock-interview-report.model";
 import { MailService } from "../../../services/mail.service";
 import { ENV } from "../../../config/env";
+import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
 
 export const getAllUsers = async () => {
   const users = await UserModel.find();
@@ -128,6 +129,7 @@ export const toggleUserAccountStatus = async (
   }
 
   await user.save();
+  invalidateAuthUserCache(userId);
 
   await logUserActivity(
     userId,
@@ -219,6 +221,7 @@ export const requestAccountDeletion = async (userId: string, reason = "") => {
   (user as any).deletionStatus = "Pending";
   (user as any).deletionRequestedAt = now;
   await user.save();
+  invalidateAuthUserCache(userId);
 
   await Promise.all([
     logUserActivity(

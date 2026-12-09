@@ -7,6 +7,7 @@ import { SquareSpin } from "@/components/ui/loader";
 import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService";
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -651,10 +652,10 @@ export default function ATSAnalysis({
 
         let latestStep1Meta: any = null;
         if (!targetJd.trim()) {
-          const res = await api.get("/ai-analysis/latest").catch(() => null);
+          const result = await fetchLatestAiAnalysisApi().catch(() => null);
           if (cancelled) return;
-          if (res?.data?.success && res.data?.data) {
-            latestStep1Meta = res.data.data;
+          if (result?.data) {
+            latestStep1Meta = result.data;
             if (latestStep1Meta.jobDescription) {
               targetJd = String(latestStep1Meta.jobDescription).trim();
               if (targetJd) {

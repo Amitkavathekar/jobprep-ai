@@ -7,6 +7,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { Suspense, useEffect, useMemo, useRef, useState } from "react"
+import dynamic from "next/dynamic"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
@@ -16,9 +17,21 @@ import {
   getCachedUser,
   updateUserProfileApi,
 } from "@/services/userService"
-import { SecurityPasswordSection } from "./components/SecurityPasswordSection"
-import { DangerZoneSection } from "./components/DangerZoneSection"
-import { ProfileAvatarPreviewModal } from "./components/ProfileAvatarPreviewModal"
+
+const SecurityPasswordSection = dynamic(
+  () => import("./components/SecurityPasswordSection").then((m) => m.SecurityPasswordSection),
+  { ssr: false }
+)
+
+const DangerZoneSection = dynamic(
+  () => import("./components/DangerZoneSection").then((m) => m.DangerZoneSection),
+  { ssr: false }
+)
+
+const ProfileAvatarPreviewModal = dynamic(
+  () => import("./components/ProfileAvatarPreviewModal").then((m) => m.ProfileAvatarPreviewModal),
+  { ssr: false }
+)
 
 type ProfileTab = "general" | "security" | "danger"
 type StoredUser = Record<string, unknown>
@@ -833,12 +846,14 @@ function ProfileSettings({
           )}
       </div>
 
-      <ProfileAvatarPreviewModal
-        isOpen={isAvatarPreviewOpen}
-        onClose={() => setIsAvatarPreviewOpen(false)}
-        avatarUrl={form.avatar_url}
-        name={form.full_name}
-      />
+      {isAvatarPreviewOpen && (
+        <ProfileAvatarPreviewModal
+          isOpen={isAvatarPreviewOpen}
+          onClose={() => setIsAvatarPreviewOpen(false)}
+          avatarUrl={form.avatar_url}
+          name={form.full_name}
+        />
+      )}
     </main>
   )
 }

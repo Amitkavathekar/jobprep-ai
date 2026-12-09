@@ -15,6 +15,7 @@ import { sendResetPasswordOtp } from "../../user/auth/forgot-password.service";
 import { MailService } from "../../../services/mail.service";
 import { createWebsiteNotificationService } from "../../user/notifications/user-notification.service";
 import { logUserActivity } from "../../user/users/user-activity.service";
+import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
 
 export interface AdminUserResponse {
   id: string;
@@ -39,21 +40,105 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Fetch all registered candidates directly from MongoDB, mapped to AdminUser
- */
-export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
-  const users = await UserModel.find().sort({ createdAt: -1 }).lean();
+const ADMIN_USER_PROJECTION =
+  "fullName name email plan planExpiry planAssignedAt status isDeleted deletionStatus retentionUntil deletedAt createdAt phoneNo phone location";
 
-  // Load subscriptions sorted newest first
-  let subscriptions: any[] = [];
-  try {
-    subscriptions = await SubscriptionModel.find()
-      .populate("membershipPlanId")
-      .sort({ startDate: -1, createdAt: -1 })
-      .lean();
-  } catch (err) {
-    console.warn("Could not query subscriptions:", err);
+/**
+ * Shared loader/mapper for admin user records (supports all users or a single userId)
+ */
+async function loadMappedAdminUsers(targetUserId?: string): Promise<AdminUserResponse[]> {
+  const hasTarget = Boolean(targetUserId && Types.ObjectId.isValid(targetUserId));
+  if (targetUserId && !hasTarget) {
+    return [];
+  }
+  const targetObjectId = hasTarget ? new Types.ObjectId(targetUserId!) : null;
+  const userQuery = targetObjectId ? { _id: targetObjectId } : {};
+  const userSubQuery = targetObjectId ? { userId: targetObjectId } : {};
+
+  const usersPromise = UserModel.find(userQuery)
+    .select(ADMIN_USER_PROJECTION)
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const subsPromise = SubscriptionModel.find(userSubQuery)
+    .select("userId subscriptionId membershipPlanId startDate expiryDate createdAt")
+    .populate("membershipPlanId", "name")
+    .sort({ startDate: -1, createdAt: -1 })
+    .lean()
+    .catch((err) => {
+      console.warn("Could not query subscriptions:", err);
+      return [] as any[];
+    });
+
+  const paymentsPromise = PaymentModel.find(userSubQuery)
+    .select("userId subscriptionId paidAt createdAt")
+    .populate({
+      path: "subscriptionId",
+      select: "membershipPlanId expiryDate",
+      populate: { path: "membershipPlanId", select: "name" },
+    })
+    .sort({ paidAt: -1, createdAt: -1 })
+    .lean()
+    .catch((err) => {
+      console.warn("Could not query payments:", err);
+      return [] as any[];
+    });
+
+  // For single user detail, also match transactions by email after loading user
+  const txnsPromise = targetObjectId
+    ? Promise.resolve([] as any[])
+    : TransactionModel.find({ status: "Success" })
+        .select("userId userEmail amount planId planName completedAt createdAt")
+        .populate("planId", "name")
+        .sort({ completedAt: -1, createdAt: -1 })
+        .lean()
+        .catch((err) => {
+          console.warn("Could not query transactions:", err);
+          return [] as any[];
+        });
+
+  const mockAggPromise = MockInterviewsReport.aggregate([
+    ...(targetObjectId ? [{ $match: { user_id: targetObjectId } }] : []),
+    { $group: { _id: "$user_id", count: { $sum: 1 } } },
+  ]).catch((err) => {
+    console.warn("Could not aggregate mock interview reports:", err);
+    return [] as any[];
+  });
+
+  const atsAggPromise = AtsAnalysesCombinedReport.aggregate([
+    ...(targetObjectId ? [{ $match: { user_id: targetObjectId } }] : []),
+    { $group: { _id: "$user_id", count: { $sum: 1 } } },
+  ]).catch((err) => {
+    console.warn("Could not aggregate ATS reports:", err);
+    return [] as any[];
+  });
+
+  const [users, subscriptions, payments, initialTxns, mockAgg, atsAgg] = await Promise.all([
+    usersPromise,
+    subsPromise,
+    paymentsPromise,
+    txnsPromise,
+    mockAggPromise,
+    atsAggPromise,
+  ]);
+
+  let transactions = initialTxns;
+  if (targetObjectId && users.length > 0) {
+    const email = (users[0] as any).email?.toLowerCase()?.trim();
+    transactions = await TransactionModel.find({
+      status: "Success",
+      ...(email
+        ? { $or: [{ userId: targetObjectId }, { userEmail: new RegExp(`^${escapeRegex(email)}$`, "i") }] }
+        : { userId: targetObjectId }),
+    })
+      .select("userId userEmail amount planId planName completedAt createdAt")
+      .populate("planId", "name")
+      .sort({ completedAt: -1, createdAt: -1 })
+      .lean()
+      .catch((err) => {
+        console.warn("Could not query transactions:", err);
+        return [] as any[];
+      });
   }
 
   const subMap = new Map<string, any>();
@@ -79,41 +164,18 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
     string,
     { planName: string; paidAt?: Date; expiryDate?: Date }
   >();
-  try {
-    const payments = await PaymentModel.find()
-      .populate({
-        path: "subscriptionId",
-        populate: { path: "membershipPlanId" },
-      })
-      .sort({ paidAt: -1, createdAt: -1 })
-      .lean();
-
-    for (const pay of payments as any[]) {
-      const uid = pay.userId ? pay.userId.toString() : "";
-      if (!uid || purchasedPaymentMap.has(uid)) continue;
-      const subDoc = pay.subscriptionId;
-      const planName = subDoc?.membershipPlanId?.name;
-      if (planName) {
-        purchasedPaymentMap.set(uid, {
-          planName,
-          paidAt: pay.paidAt || pay.createdAt,
-          expiryDate: subDoc?.expiryDate,
-        });
-      }
+  for (const pay of payments as any[]) {
+    const uid = pay.userId ? pay.userId.toString() : "";
+    if (!uid || purchasedPaymentMap.has(uid)) continue;
+    const subDoc = pay.subscriptionId;
+    const planName = subDoc?.membershipPlanId?.name;
+    if (planName) {
+      purchasedPaymentMap.set(uid, {
+        planName,
+        paidAt: pay.paidAt || pay.createdAt,
+        expiryDate: subDoc?.expiryDate,
+      });
     }
-  } catch (err) {
-    console.warn("Could not query payments:", err);
-  }
-
-  // Load successful transactions sorted newest first to calculate spent & fallback purchased plan
-  let transactions: any[] = [];
-  try {
-    transactions = await TransactionModel.find({ status: "Success" })
-      .populate("planId")
-      .sort({ completedAt: -1, createdAt: -1 })
-      .lean();
-  } catch (err) {
-    console.warn("Could not query transactions:", err);
   }
 
   const spentMap = new Map<string, number>();
@@ -144,34 +206,18 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
     }
   }
 
-  // Aggregate mock interview counts per candidate
   const mockCountMap = new Map<string, number>();
-  try {
-    const mockAgg = await MockInterviewsReport.aggregate([
-      { $group: { _id: "$user_id", count: { $sum: 1 } } },
-    ]);
-    for (const item of mockAgg) {
-      if (item._id) {
-        mockCountMap.set(item._id.toString(), item.count);
-      }
+  for (const item of mockAgg) {
+    if (item._id) {
+      mockCountMap.set(item._id.toString(), item.count);
     }
-  } catch (err) {
-    console.warn("Could not aggregate mock interview reports:", err);
   }
 
-  // Aggregate ATS analysis reports per candidate
   const atsCountMap = new Map<string, number>();
-  try {
-    const atsAgg = await AtsAnalysesCombinedReport.aggregate([
-      { $group: { _id: "$user_id", count: { $sum: 1 } } },
-    ]);
-    for (const item of atsAgg) {
-      if (item._id) {
-        atsCountMap.set(item._id.toString(), item.count);
-      }
+  for (const item of atsAgg) {
+    if (item._id) {
+      atsCountMap.set(item._id.toString(), item.count);
     }
-  } catch (err) {
-    console.warn("Could not aggregate ATS reports:", err);
   }
 
   return users.map((u: any) => {
@@ -279,11 +325,18 @@ export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
 }
 
 /**
+ * Fetch all registered candidates directly from MongoDB, mapped to AdminUser
+ */
+export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
+  return loadMappedAdminUsers();
+}
+
+/**
  * Fetch a single candidate's details by ID
  */
 export async function getAdminUserDetailService(id: string): Promise<AdminUserResponse | null> {
-  const users = await getAdminUsersService();
-  return users.find((u) => u.id === id) || null;
+  const users = await loadMappedAdminUsers(id);
+  return users[0] || null;
 }
 
 /**
@@ -306,6 +359,7 @@ export async function suspendAdminUserService(id: string): Promise<AdminUserResp
     { $set: { status: newStatus } },
     { new: true }
   );
+  invalidateAuthUserCache(id);
 
   await logAdminActivity(
     `${newStatus === "Suspended" ? "Suspended" : "Reactivated"} candidate account ${user.email}`,
@@ -373,6 +427,7 @@ export async function changeAdminUserPlanService(
     },
     { new: true }
   );
+  invalidateAuthUserCache(id);
 
   if (isNonePlan) {
     try {
@@ -590,6 +645,7 @@ export async function confirmDeletionRequestService(
     },
     { new: true }
   );
+  invalidateAuthUserCache(String(request.userId));
 
   // Expire active subscriptions cleanly while retaining all records for 5 years
   await SubscriptionModel.updateMany(
@@ -691,6 +747,7 @@ export async function rejectDeletionRequestService(
     },
     { new: true }
   );
+  invalidateAuthUserCache(String(request.userId));
 
   request.status = "Rejected";
   request.reviewedAt = now;

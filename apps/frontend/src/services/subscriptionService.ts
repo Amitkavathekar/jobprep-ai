@@ -1,8 +1,20 @@
-import api from "@/lib/axios";
+import api, { REQUEST_CACHE_KEYS } from "@/lib/axios";
+import { fetchWithTokenCache, invalidateRequestCache } from "@/lib/requestCache";
 import type {
   PlanFeaturePermissions,
   PlanUsageLimits,
 } from "@/components/admin/PlanModal";
+
+const SUBSCRIPTION_CACHE_TTL_MS = 20_000;
+
+export function clearSubscriptionCache(): void {
+  invalidateRequestCache(REQUEST_CACHE_KEYS.SUBSCRIPTION_MY);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("subscription-updated", clearSubscriptionCache);
+  window.addEventListener("subscription-usage-updated", clearSubscriptionCache);
+}
 
 export interface FeatureUsageItem {
   used: number;
@@ -49,13 +61,21 @@ export interface UserSubscriptionInfo {
   expiryDate?: string;
 }
 
-export async function fetchMySubscriptionApi(): Promise<UserSubscriptionInfo | null> {
+export async function fetchMySubscriptionApi(options?: {
+  force?: boolean;
+}): Promise<UserSubscriptionInfo | null> {
   try {
-    const res = await api.get("/subscriptions/my-subscription");
-    if (res.data?.success && res.data.data) {
-      return res.data.data;
-    }
-    return null;
+    return await fetchWithTokenCache<UserSubscriptionInfo | null>(
+      REQUEST_CACHE_KEYS.SUBSCRIPTION_MY,
+      async () => {
+        const res = await api.get("/subscriptions/my-subscription");
+        if (res.data?.success && res.data.data) {
+          return res.data.data as UserSubscriptionInfo;
+        }
+        return null;
+      },
+      { force: options?.force, ttlMs: SUBSCRIPTION_CACHE_TTL_MS }
+    );
   } catch (err) {
     console.warn("Could not fetch my subscription:", err);
     return null;
@@ -101,6 +121,7 @@ export async function consumeFeatureLimitApi(
 }> {
   try {
     const res = await api.post("/subscriptions/consume-limit", { feature, metadata });
+    clearSubscriptionCache();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("subscription-usage-updated"));
     }

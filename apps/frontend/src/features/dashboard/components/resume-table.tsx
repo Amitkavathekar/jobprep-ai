@@ -17,15 +17,11 @@ import {
   Trash2,
   X,
 } from "lucide-react"
-import { useEffect, useRef, useState, useMemo } from "react"
+import { useEffect, useRef, useState, useMemo, useDeferredValue, memo } from "react"
 import { toast } from "sonner"
 import api from "@/lib/axios"
-import {
-  buildDocxBlob,
-  buildPdfBlob,
-  triggerBlobDownload,
-  type ExportSection,
-} from "@/utils/resumeExport"
+import { fetchUserResumesApi } from "@/services/resumeService"
+import type { ExportSection } from "@/utils/resumeExport"
 import { validateModalResumeFields } from "@/utils/resumeValidation"
 import { Button } from "@/components/ui/button"
 import {
@@ -135,12 +131,8 @@ export function ResumeTable() {
   const fetchResumes = async () => {
     try {
       setLoading(true)
-      const res = await api.get("/resume")
-      if (res.data?.success && Array.isArray(res.data.data)) {
-        setResumes(res.data.data)
-      } else {
-        setResumes([])
-      }
+      const list = await fetchUserResumesApi<ResumeData>()
+      setResumes(list)
     } catch (err) {
       console.error("Failed to fetch resumes:", err)
       setResumes([])
@@ -160,10 +152,12 @@ export function ResumeTable() {
     }
   }, [])
 
+  const deferredSearchQuery = useDeferredValue(searchQuery)
+
   // Filtered resumes based on search query
   const filteredResumes = useMemo(() => {
-    if (!searchQuery.trim()) return resumes
-    const query = searchQuery.toLowerCase().trim()
+    if (!deferredSearchQuery.trim()) return resumes
+    const query = deferredSearchQuery.toLowerCase().trim()
     return resumes.filter((r) => {
       const title = (r.resume_title || "").toLowerCase()
       const job = (r.job_title || "").toLowerCase()
@@ -178,7 +172,7 @@ export function ResumeTable() {
         skillsStr.includes(query)
       )
     })
-  }, [resumes, searchQuery])
+  }, [resumes, deferredSearchQuery])
 
   const totalPages = Math.ceil(filteredResumes.length / itemsPerPage)
   const page = Math.min(currentPage, Math.max(totalPages, 1))
@@ -237,7 +231,7 @@ export function ResumeTable() {
     }
   }
 
-  const exportResume = (
+  const exportResume = async (
     resume: ResumeData,
     format: "pdf" | "docx" | "txt" = "txt"
   ) => {
@@ -317,6 +311,7 @@ export function ResumeTable() {
         })
       }
 
+      const { triggerBlobDownload } = await import("@/utils/resumeExport")
       const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" })
       triggerBlobDownload(blob, `${safeTitle}.txt`)
       toast.success(`Exported "${resume.resume_title}" as TXT`)
@@ -420,12 +415,14 @@ export function ResumeTable() {
     }
 
     if (format === "docx") {
+      const { buildDocxBlob, triggerBlobDownload } = await import("@/utils/resumeExport")
       const blob = buildDocxBlob(exportSections)
       triggerBlobDownload(blob, `${safeTitle}.docx`)
       toast.success(`Exported "${resume.resume_title}" as DOCX`)
       return
     }
 
+    const { buildPdfBlob, triggerBlobDownload } = await import("@/utils/resumeExport")
     const blob = buildPdfBlob(exportSections)
     triggerBlobDownload(blob, `${safeTitle}.pdf`)
     toast.success(`Exported "${resume.resume_title}" as PDF`)
@@ -884,7 +881,7 @@ function renderContactItem(part: string, idx: number) {
   )
 }
 
-function ResumePreviewEditModal({
+const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
   initialData,
   initialEditing,
   onClose,
@@ -2069,4 +2066,4 @@ function ResumePreviewEditModal({
       </section>
     </div>
   )
-}
+})

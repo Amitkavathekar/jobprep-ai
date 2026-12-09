@@ -173,4 +173,7 @@ const UserSchema = new Schema({
   }
 );
 
+UserSchema.index({ status: 1, isDeleted: 1 });
+UserSchema.index({ createdAt: -1 });
+
 export const UserModel = model("User", UserSchema);

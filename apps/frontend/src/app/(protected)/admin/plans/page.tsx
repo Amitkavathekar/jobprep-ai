@@ -1,9 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import AdminMembershipScreen from "@/components/admin/AdminMembershipScreen";
-import PlanModal, { PlanData } from "@/components/admin/PlanModal";
+import type { PlanData } from "@/components/admin/PlanModal";
+
+const PlanModal = dynamic(
+  () => import("@/components/admin/PlanModal"),
+  { ssr: false }
+);
 import { ConfirmModal } from "@/components/common";
 import { SquareSpin } from "@/components/ui/loader";
 import { Coupon } from "@/types";

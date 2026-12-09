@@ -4,6 +4,57 @@ import { verifyToken } from "../shared/utils/jwt.utils";
 import { HTTP_STATUS } from "../constants/http-status";
 import { UserModel } from "../modules/user/users/user.model";
 
+const AUTH_STATUS_CACHE_TTL_MS = 20_000;
+const AUTH_STATUS_CACHE_MAX_SIZE = 5_000;
+
+interface CachedAuthUserState {
+  exists: boolean;
+  status: string;
+  isDeleted: boolean;
+  expiresAt: number;
+}
+
+const authUserStateCache = new Map<string, CachedAuthUserState>();
+
+export function invalidateAuthUserCache(userId?: string): void {
+  if (userId) {
+    authUserStateCache.delete(String(userId));
+    return;
+  }
+  authUserStateCache.clear();
+}
+
+async function getAuthUserState(userId: string): Promise<CachedAuthUserState> {
+  const key = String(userId);
+  const now = Date.now();
+  const cached = authUserStateCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached;
+  }
+
+  const dbUser = await UserModel.findById(key).select("status isDeleted").lean();
+  const state: CachedAuthUserState = dbUser
+    ? {
+        exists: true,
+        status: dbUser.status || "Active",
+        isDeleted: Boolean((dbUser as any).isDeleted),
+        expiresAt: now + AUTH_STATUS_CACHE_TTL_MS,
+      }
+    : {
+        exists: false,
+        status: "Deleted",
+        isDeleted: true,
+        expiresAt: now + AUTH_STATUS_CACHE_TTL_MS,
+      };
+
+  if (authUserStateCache.size >= AUTH_STATUS_CACHE_MAX_SIZE) {
+    const firstKey = authUserStateCache.keys().next().value;
+    if (firstKey) authUserStateCache.delete(firstKey);
+  }
+  authUserStateCache.set(key, state);
+  return state;
+}
+
 // Required authentication (verifies token & blocks deleted/suspended accounts)
 export const authenticate = async (
   req: Request,
@@ -29,18 +80,16 @@ export const authenticate = async (
 
     const userId = user?.id || user?._id;
     if (userId) {
-      const dbUser = await UserModel.findById(userId)
-        .select("status isDeleted")
-        .lean();
+      const dbUser = await getAuthUserState(String(userId));
 
-      if (!dbUser) {
+      if (!dbUser.exists) {
         return res.status(HTTP_STATUS.UNAUTHORIZED).json({
           success: false,
           message: "Account not found",
         });
       }
 
-      if ((dbUser as any).isDeleted || dbUser.status === "Deleted") {
+      if (dbUser.isDeleted || dbUser.status === "Deleted") {
         return res.status(HTTP_STATUS.FORBIDDEN).json({
           success: false,
           accountDeleted: true,
@@ -82,17 +131,15 @@ export const requireActiveAccount = async (
 
   let status = (req as any).userStatus as string | undefined;
   if (!status && (user?.id || user?._id)) {
-    const dbUser = await UserModel.findById(user.id || user._id)
-      .select("status isDeleted")
-      .lean();
-    if (dbUser?.isDeleted || dbUser?.status === "Deleted") {
+    const dbUser = await getAuthUserState(String(user.id || user._id));
+    if (!dbUser.exists || dbUser.isDeleted || dbUser.status === "Deleted") {
       return res.status(HTTP_STATUS.FORBIDDEN).json({
         success: false,
         accountDeleted: true,
         message: "Your account has been deleted and can no longer be accessed.",
       });
     }
-    status = dbUser?.status;
+    status = dbUser.status;
   }
 
   if (status === "Deactivated") {

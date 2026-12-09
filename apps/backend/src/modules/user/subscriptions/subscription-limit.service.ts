@@ -99,7 +99,18 @@ function escapeRegex(value: string): string {
 
 async function resolveSubscriptionContext(userId: string) {
   const userObjectId = new Types.ObjectId(userId);
-  const user = await UserModel.findById(userObjectId);
+  const [user, latestSubscription] = await Promise.all([
+    UserModel.findById(userObjectId)
+      .select("plan planExpiry status createdAt")
+      .lean(),
+    SubscriptionModel.findOne({
+      userId: userObjectId,
+    })
+      .populate("membershipPlanId")
+      .sort({ expiryDate: -1, createdAt: -1 })
+      .lean(),
+  ]);
+
   if (!user) {
     throw new Error("User not found");
   }
@@ -114,13 +125,6 @@ async function resolveSubscriptionContext(userId: string) {
 
   // 1. Check if user's subscription has expired
   const isUserExpiryPassed = Boolean(user.planExpiry && new Date(user.planExpiry) <= now);
-
-  // 2. Query the latest subscription
-  const latestSubscription = await SubscriptionModel.findOne({
-    userId: userObjectId,
-  })
-    .populate("membershipPlanId")
-    .sort({ expiryDate: -1, createdAt: -1 });
 
   const isSubExpired = Boolean(
     latestSubscription &&
@@ -141,17 +145,15 @@ async function resolveSubscriptionContext(userId: string) {
     !isExplicitFreeOrNone &&
     (Boolean(latestSubscription && !isSubExpired) || hasPaidPlanString);
 
-  // 3. Dynamically fetch the plan definition from the Admin panel / database
+  // 2. Use populated plan definition directly, falling back to name lookup only if needed
   let planDoc: any = null;
   const popPlan = latestSubscription?.membershipPlanId as any;
   const popPlanMatchesUserPlan =
     !hasPaidPlanString ||
     (popPlan?.name && popPlan.name.trim().toLowerCase() === userPlanName.toLowerCase());
 
-  if (hasActiveSubscription && latestSubscription?.membershipPlanId && popPlanMatchesUserPlan) {
-    if (popPlan && (popPlan._id || popPlan.id)) {
-      planDoc = await MembershipPlanModel.findById(popPlan._id || popPlan.id).lean();
-    }
+  if (hasActiveSubscription && popPlan && popPlanMatchesUserPlan && (popPlan._id || popPlan.id)) {
+    planDoc = popPlan;
   }
 
   if (!planDoc && hasActiveSubscription && hasPaidPlanString) {

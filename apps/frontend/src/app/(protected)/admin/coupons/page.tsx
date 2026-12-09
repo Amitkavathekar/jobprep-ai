@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Coupon } from "@/types";
-import CouponModal from "@/components/admin/CouponModal";
+
+const CouponModal = dynamic(
+  () => import("@/components/admin/CouponModal"),
+  { ssr: false }
+);
 import {
   Tooltip,
   TooltipContent,
@@ -523,15 +528,17 @@ export default function AdminCouponsPage() {
       </div>
 
       {/* Coupon Modal */}
-      <CouponModal
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingCoupon(null);
-        }}
-        onSave={handleSaveCoupon}
-        initialData={editingCoupon}
-      />
+      {isModalOpen && (
+        <CouponModal
+          isOpen={isModalOpen}
+          onClose={() => {
+            setIsModalOpen(false);
+            setEditingCoupon(null);
+          }}
+          onSave={handleSaveCoupon}
+          initialData={editingCoupon}
+        />
+      )}
 
       {/* Delete Coupon Confirmation Popup */}
       <ConfirmModal

@@ -1,11 +1,15 @@
-import api from "@/lib/axios";
+import api, { REQUEST_CACHE_KEYS } from "@/lib/axios";
+import {
+  fetchWithTokenCache,
+  getCachedRequestValue,
+  invalidateRequestCache,
+  setCachedRequestValue,
+} from "@/lib/requestCache";
 import type { AccountDeletionRequestItem, UserProfile } from "@/types";
 
 export type { UserProfile };
 
-// In-memory cache for live MongoDB profile data (never persisted to localStorage)
-let cachedUser: UserProfile | null = null;
-let inflightFetch: Promise<UserProfile | null> | null = null;
+const USER_CACHE_TTL_MS = 20_000;
 
 /**
  * Extracts only non-profile session/auth metadata for localStorage so auth,
@@ -45,17 +49,21 @@ function notifyUserProfileUpdated() {
   } catch {}
 }
 
-export async function fetchCurrentUserApi(): Promise<UserProfile | null> {
+export async function fetchCurrentUserApi(options?: {
+  force?: boolean;
+}): Promise<UserProfile | null> {
   const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
   if (!token) return null;
 
-  if (inflightFetch) return inflightFetch;
-
-  inflightFetch = (async () => {
-    try {
-      const res = await api.get("/users/me");
-      if (res.data?.success && res.data.data) {
-        cachedUser = {
+  try {
+    const user = await fetchWithTokenCache<UserProfile | null>(
+      REQUEST_CACHE_KEYS.USER_ME,
+      async () => {
+        const res = await api.get("/users/me");
+        if (!res.data?.success || !res.data.data) {
+          throw new Error("Invalid user response");
+        }
+        const liveUser: UserProfile = {
           ...res.data.data,
           id: res.data.data._id || res.data.data.id,
         };
@@ -63,24 +71,21 @@ export async function fetchCurrentUserApi(): Promise<UserProfile | null> {
           try {
             localStorage.setItem(
               "user",
-              JSON.stringify(buildSessionUserStub(cachedUser as Record<string, any>))
+              JSON.stringify(buildSessionUserStub(liveUser as Record<string, any>))
             );
-            syncSessionCookies(cachedUser as Record<string, any>);
+            syncSessionCookies(liveUser as Record<string, any>);
           } catch {}
           notifyUserProfileUpdated();
         }
-        return cachedUser;
-      }
-    } catch (err) {
-      console.warn("Could not fetch user profile from database:", err);
-    } finally {
-      inflightFetch = null;
-    }
-
-    return cachedUser;
-  })();
-
-  return inflightFetch;
+        return liveUser;
+      },
+      { force: options?.force, ttlMs: USER_CACHE_TTL_MS }
+    );
+    return user;
+  } catch (err) {
+    console.warn("Could not fetch user profile from database:", err);
+    return getCachedRequestValue<UserProfile>(REQUEST_CACHE_KEYS.USER_ME);
+  }
 }
 
 export async function updateUserProfileApi(data: Record<string, any>): Promise<any> {
@@ -91,7 +96,7 @@ export async function updateUserProfileApi(data: Record<string, any>): Promise<a
         ...res.data.data,
         id: res.data.data._id || res.data.data.id,
       };
-      cachedUser = updated;
+      setCachedRequestValue(REQUEST_CACHE_KEYS.USER_ME, updated);
       if (typeof window !== "undefined") {
         try {
           localStorage.setItem(
@@ -117,8 +122,9 @@ export async function changeUserPasswordApi(payload: {
   confirmPassword: string;
 }): Promise<{ success: boolean; message: string; data?: { hasPassword?: boolean } }> {
   const res = await api.put("/users/change-password", payload);
+  const cachedUser = getCachedRequestValue<UserProfile>(REQUEST_CACHE_KEYS.USER_ME);
   if (res.data?.success && cachedUser) {
-    cachedUser = { ...cachedUser, hasPassword: true };
+    setCachedRequestValue(REQUEST_CACHE_KEYS.USER_ME, { ...cachedUser, hasPassword: true });
     notifyUserProfileUpdated();
   }
   return res.data;
@@ -139,7 +145,10 @@ export async function toggleAccountStatusApi(
   const res = await api.post("/users/account/toggle-status", action ? { action } : {});
   if (res.data?.success && res.data.data) {
     const newStatus = res.data.data.status;
-    cachedUser = cachedUser ? { ...cachedUser, status: newStatus } : cachedUser;
+    const cachedUser = getCachedRequestValue<UserProfile>(REQUEST_CACHE_KEYS.USER_ME);
+    if (cachedUser) {
+      setCachedRequestValue(REQUEST_CACHE_KEYS.USER_ME, { ...cachedUser, status: newStatus });
+    }
     if (typeof window !== "undefined") {
       try {
         const storedRaw = localStorage.getItem("user");
@@ -153,7 +162,7 @@ export async function toggleAccountStatusApi(
       } catch {}
       notifyUserProfileUpdated();
     }
-    await fetchCurrentUserApi();
+    await fetchCurrentUserApi({ force: true });
   }
   return res.data;
 }
@@ -169,7 +178,7 @@ export async function requestAccountDeletionApi(reason = ""): Promise<{
 }> {
   const res = await api.post("/users/account/deletion-request", { reason });
   if (res.data?.success) {
-    await fetchCurrentUserApi();
+    await fetchCurrentUserApi({ force: true });
   }
   return res.data;
 }
@@ -193,14 +202,14 @@ export async function deleteUserAccountApi(reason = ""): Promise<{
   message: string;
 }> {
   const res = await api.delete("/users/account", { data: { reason } });
-  await fetchCurrentUserApi();
+  await fetchCurrentUserApi({ force: true });
   return res.data;
 }
 
 export function clearCachedUser(): void {
-  cachedUser = null;
+  invalidateRequestCache(REQUEST_CACHE_KEYS.USER_ME);
 }
 
 export function getCachedUser(): UserProfile | null {
-  return cachedUser;
+  return getCachedRequestValue<UserProfile>(REQUEST_CACHE_KEYS.USER_ME);
 }

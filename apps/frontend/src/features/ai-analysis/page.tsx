@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import api from "@/lib/axios";
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService";
 import { Screen, AIAnalysisProps, ResumeSection, AnalysisData } from "./types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import { LoadingSpinner } from "@/components/common";
@@ -551,8 +552,8 @@ export default function AIAnalysis({
         } catch { }
 
         // 1. Fetch saved analysis from backend
-        const res = await api.get("/ai-analysis/latest").catch(() => null);
-        const backendData = res?.data?.data || null;
+        const result = await fetchLatestAiAnalysisApi().catch(() => null);
+        const backendData = result?.data || null;
         const backendSections = backendData?.resumeSections || [];
 
         // 2. Load analysis data for this signed-in user or fallback key

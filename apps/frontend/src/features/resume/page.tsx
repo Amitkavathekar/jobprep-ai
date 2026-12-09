@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -16,10 +17,16 @@ import {
   Upload,
 } from "lucide-react"
 import api from "@/lib/axios"
-import {
-  ParsedResumePreviewModal,
-  type ParsedResumeRecord,
-} from "@/components/ParsedResumePreviewModal"
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService"
+import type { ParsedResumeRecord } from "@/components/ParsedResumePreviewModal"
+
+const ParsedResumePreviewModal = dynamic(
+  () =>
+    import("@/components/ParsedResumePreviewModal").then(
+      (m) => m.ParsedResumePreviewModal
+    ),
+  { ssr: false }
+)
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -196,11 +203,11 @@ export default function ResumePage() {
     } else {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (token) {
-        api.get("/ai-analysis/latest")
-          .then((res) => {
+        fetchLatestAiAnalysisApi()
+          .then((result) => {
             if (clearedRef.current) return
-            if (res.data?.success && res.data?.data) {
-              const d = res.data.data
+            if (result?.data) {
+              const d = result.data
               if (!savedJd && d.jobDescription) {
                 setJobDescription(d.jobDescription)
               }

@@ -20,7 +20,8 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
-import api from "@/lib/axios"
+import { clearAllRequestCaches } from "@/lib/requestCache"
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService"
 import { fetchCurrentUserApi, getCachedUser } from "@/services/userService"
 
 import {
@@ -407,11 +408,12 @@ export function AppSidebar() {
 
     let cancelled = false
 
-    api.get("/ai-analysis/latest")
-      .then((res) => {
-        if (res?.data?.success && res.data.data) {
+    fetchLatestAiAnalysisApi()
+      .then((result) => {
+        if (cancelled || !result) return
+        if (result.data) {
           localStorage.setItem(`jobprep_analysis_unlocked_${currentUserId}`, "true")
-          localStorage.setItem(`jobprep_latest_analysis_${currentUserId}`, JSON.stringify(res.data.data))
+          localStorage.setItem(`jobprep_latest_analysis_${currentUserId}`, JSON.stringify(result.data))
           window.dispatchEvent(new Event("jobprep_unlocked"))
         } else {
           localStorage.removeItem(`jobprep_analysis_unlocked_${currentUserId}`)
@@ -421,14 +423,8 @@ export function AppSidebar() {
           window.dispatchEvent(new Event("jobprep_unlocked"))
         }
       })
-      .catch((err) => {
-        if (err?.response?.status === 404) {
-          localStorage.removeItem(`jobprep_analysis_unlocked_${currentUserId}`)
-          localStorage.removeItem(`jobprep_latest_analysis_${currentUserId}`)
-          localStorage.removeItem("jobprep_analysis_unlocked")
-          localStorage.removeItem("jobprep_latest_analysis")
-          window.dispatchEvent(new Event("jobprep_unlocked"))
-        }
+      .catch(() => {
+        // Keep existing localStorage unlock state intact on transient network/server errors
       })
       .finally(() => {
         if (!cancelled) setCheckedUserId(currentUserId)
@@ -467,6 +463,7 @@ export function AppSidebar() {
     try {
       localStorage.clear()
       sessionStorage.clear()
+      clearAllRequestCaches()
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
       document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
     } catch (e) {

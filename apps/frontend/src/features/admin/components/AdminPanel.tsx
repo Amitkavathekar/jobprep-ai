@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
@@ -20,9 +21,14 @@ import { fetchDashboardStatsApi, DashboardStats } from "@/services/dashboardServ
 import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
 import EmptyState from "./EmptyState";
-import KpiDrilldownModal, { KpiModalType } from "./KpiDrilldownModal";
+import type { KpiModalType } from "./KpiDrilldownModal";
 import { SquareSpin } from "@/components/ui/loader";
 import { DatePicker } from "@/components/common";
+
+const KpiDrilldownModal = dynamic(
+  () => import("./KpiDrilldownModal"),
+  { ssr: false }
+);
 
 export interface AdminPanelProps {
   onLogout?: () => void;

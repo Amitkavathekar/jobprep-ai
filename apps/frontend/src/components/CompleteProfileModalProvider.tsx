@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import CompleteProfileModal from "@/features/profile/components/CompleteProfileModal";
 import type { UserProfile, Education } from "@/types";
+
+const CompleteProfileModal = dynamic(
+  () => import("@/features/profile/components/CompleteProfileModal"),
+  { ssr: false }
+);
 import {
   fetchCurrentUserApi,
   getCachedUser,
@@ -169,6 +174,8 @@ export default function CompleteProfileModalProvider() {
       throw e;
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <CompleteProfileModal

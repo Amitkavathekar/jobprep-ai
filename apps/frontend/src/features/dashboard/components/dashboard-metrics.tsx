@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react"
 import api from "@/lib/axios"
 import { SquareSpin } from "@/components/ui/loader"
+import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService"
+import { fetchUserResumesApi } from "@/services/resumeService"
 import {
   fetchMySubscriptionApi,
   UserSubscriptionInfo,
@@ -66,13 +68,11 @@ export function DashboardMetrics() {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (!token) return
       try {
-        const res = await api.get("/ai-analysis/latest")
-        if (res.data?.success && res.data?.data) {
-          const data = res.data.data
-          if (typeof data.score === "number" && data.score > 0) {
-            setAtsScore(data.score)
-            setTargetRole(data.matchLevel || "Latest scan")
-          }
+        const result = await fetchLatestAiAnalysisApi()
+        const data = result?.data
+        if (data && typeof data.score === "number" && data.score > 0) {
+          setAtsScore(data.score)
+          setTargetRole(data.matchLevel || "Latest scan")
         }
       } catch {}
     }
@@ -135,10 +135,8 @@ export function DashboardMetrics() {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (!token) return
       try {
-        const res = await api.get("/resume")
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          setResumesCount(res.data.data.length)
-        }
+        const list = await fetchUserResumesApi()
+        setResumesCount(list.length)
       } catch {}
     }
 

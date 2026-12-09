@@ -41,6 +41,8 @@ const SubscriptionSchema = new Schema(
   }
 );
 
+SubscriptionSchema.index({ userId: 1, expiryDate: -1, createdAt: -1 });
+
 export const SubscriptionModel = model(
   "Subscription",
   SubscriptionSchema

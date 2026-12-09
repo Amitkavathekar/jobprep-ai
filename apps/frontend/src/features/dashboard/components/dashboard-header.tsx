@@ -1,13 +1,18 @@
 "use client"
 
 import { useState, useSyncExternalStore } from "react"
+import dynamic from "next/dynamic"
 import { ArrowUpRight, ScanSearch, UserRound } from "lucide-react"
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
 import UserNotificationBell from "@/components/UserNotificationBell"
-import { AtsScannerModal } from "./ats-scanner-modal"
 import type { DashboardUser } from "../types"
+
+const AtsScannerModal = dynamic(
+  () => import("./ats-scanner-modal").then((m) => m.AtsScannerModal),
+  { ssr: false }
+)
 
 interface DashboardHeaderProps {
   user: DashboardUser | null
@@ -86,12 +91,14 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
           <ArrowUpRight data-icon="inline-end" />
         </Button>
       </div>
-      <AtsScannerModal
-        key={user?.professionalTitle || "Senior Frontend Engineer"}
-        initialJobRole={user?.professionalTitle || "Senior Frontend Engineer"}
-        onOpenChange={setShowAtsModal}
-        open={showAtsModal}
-      />
+      {showAtsModal && (
+        <AtsScannerModal
+          key={user?.professionalTitle || "Senior Frontend Engineer"}
+          initialJobRole={user?.professionalTitle || "Senior Frontend Engineer"}
+          onOpenChange={setShowAtsModal}
+          open={showAtsModal}
+        />
+      )}
     </header>
   )
 }

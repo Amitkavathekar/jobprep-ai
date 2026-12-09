@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import routes from './routes';
@@ -8,6 +9,7 @@ dotenv.config();
 
 const app = express();
 
+app.use(compression());
 app.use(cors());
 app.use(
   express.json({
