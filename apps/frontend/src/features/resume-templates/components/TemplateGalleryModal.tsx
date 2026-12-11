@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react"; 
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -94,30 +94,30 @@ export function TemplateGalleryPanel({
         inline
           ? "flex h-full min-h-0 flex-col overflow-hidden"
           : fullWorkspace
-          ? "flex h-full w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-violet-500/35 bg-[#0b0b20]/95 text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,0.65)]"
-          : "flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-violet-500/40 bg-[#0b0b20] text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,0.9),0_0_40px_rgba(124,58,237,0.25)]"
+            ? "flex h-full w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-violet-500/35 bg-[#0b0b20]/95 text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,0.65)]"
+            : "flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-violet-500/40 bg-[#0b0b20] text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,0.9),0_0_40px_rgba(124,58,237,0.25)]"
       }
       style={
         inline || fullWorkspace
           ? {
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%",
-              minHeight: 0,
-              overflow: "hidden",
-              backgroundColor: fullWorkspace ? "#0b0b20" : undefined,
-            }
+            display: "flex",
+            flexDirection: "column",
+            width: "100%",
+            height: "100%",
+            minHeight: 0,
+            overflow: "hidden",
+            backgroundColor: fullWorkspace ? "#0b0b20" : undefined,
+          }
           : {
-              width: "100%",
-              maxWidth: "1180px",
-              height: "88vh",
-              maxHeight: "860px",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              backgroundColor: "#0b0b20",
-            }
+            width: "100%",
+            maxWidth: "1180px",
+            height: "88vh",
+            maxHeight: "860px",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            backgroundColor: "#0b0b20",
+          }
       }
     >
       {/* Header (modal mode only; inline mode uses Resume Preview's own header) */}
@@ -138,7 +138,7 @@ export function TemplateGalleryPanel({
                     {TEMPLATES.length} Templates
                   </span>
                 </h2>
-                
+
               </div>
             </div>
           </div>
@@ -300,9 +300,8 @@ export function TemplateGalleryPanel({
       ) : (
         /* Template Grid */
         <div
-          className={`template-gallery-scrollbar min-h-0 flex-1 overflow-y-scroll ${
-            inline ? "p-3.5 sm:p-4" : "p-4 sm:p-6"
-          }`}
+          className={`template-gallery-scrollbar min-h-0 flex-1 overflow-y-scroll ${inline ? "p-3.5 sm:p-4" : "p-4 sm:p-6"
+            }`}
           style={{ flex: "1 1 0%", minHeight: 0, overflowY: "scroll", overflowX: "hidden" }}
         >
           <div
@@ -313,68 +312,67 @@ export function TemplateGalleryPanel({
             }
           >
             {ORDERED_TEMPLATES.map((tpl) => {
-                  const isSelected = selectedTemplateId === tpl.id;
-                  const isSaving = savingTemplateId === tpl.id;
-                  return (
-                    <div
-                      key={tpl.id}
-                      className={`group flex flex-col overflow-hidden rounded-xl border transition ${
-                        isSelected
-                          ? "border-violet-400 bg-[#18163a] ring-1 ring-violet-400/70"
-                          : "border-white/10 bg-[#12122c] hover:border-violet-400/60 hover:bg-[#171738]"
-                      }`}
-                    >
-                      {/* Thumbnail */}
-                      <div className="relative aspect-[210/297] w-full overflow-hidden bg-white">
-                        <img
-                          src={`/img/templates/thumb/${tpl.id}.webp`}
-                          alt={`${tpl.name} resume template`}
-                          loading="lazy"
-                          className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
-                        />
+              const isSelected = selectedTemplateId === tpl.id;
+              const isSaving = savingTemplateId === tpl.id;
+              return (
+                <div
+                  key={tpl.id}
+                  className={`group flex flex-col overflow-hidden rounded-xl border transition ${isSelected
+                      ? "border-violet-400 bg-[#18163a] ring-1 ring-violet-400/70"
+                      : "border-white/10 bg-[#12122c] hover:border-violet-400/60 hover:bg-[#171738]"
+                    }`}
+                >
+                  {/* Thumbnail */}
+                  <div className="relative aspect-[210/297] w-full overflow-hidden bg-white">
+                    <img
+                      src={`/img/templates/thumb/${tpl.id}.webp`}
+                      alt={`${tpl.name} resume template`}
+                      loading="lazy"
+                      className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                    />
 
-                        {isSelected && (
-                          <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
-                            <Check className="h-3 w-3" />
-                            Active
-                          </div>
+                    {isSelected && (
+                      <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+                        <Check className="h-3 w-3" />
+                        Active
+                      </div>
+                    )}
+
+                    {/* Hover overlay actions */}
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/65 p-3 opacity-0 backdrop-blur-[2px] transition duration-200 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => handlePreviewClick(tpl.id)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/25"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Preview My Resume
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => handleUseTemplate(tpl.id)}
+                        className="btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-xs font-bold"
+                      >
+                        {isSaving ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
                         )}
-
-                        {/* Hover overlay actions */}
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/65 p-3 opacity-0 backdrop-blur-[2px] transition duration-200 group-hover:opacity-100">
-                          <button
-                            type="button"
-                            onClick={() => handlePreviewClick(tpl.id)}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/25"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Preview My Resume
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isSaving}
-                            onClick={() => handleUseTemplate(tpl.id)}
-                            className="btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-xs font-bold"
-                          >
-                            {isSaving ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Check className="h-3.5 w-3.5" />
-                            )}
-                            {isSelected ? "Selected" : "Select Template"}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Card Footer — name only */}
-                      <div className="px-2.5 py-2">
-                        <h3 className="truncate text-center text-xs font-bold text-white sm:text-sm">
-                          {tpl.name}
-                        </h3>
-                      </div>
+                        {isSelected ? "Selected" : "Select Template"}
+                      </button>
                     </div>
-                  );
-                })}
+                  </div>
+
+                  {/* Card Footer — name only */}
+                  <div className="px-2.5 py-2">
+                    <h3 className="truncate text-center text-xs font-bold text-white sm:text-sm">
+                      {tpl.name}
+                    </h3>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
