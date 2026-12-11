@@ -67,6 +67,17 @@ export function DangerZoneSection({
   const isDeactivated = accountStatus === "Deactivated"
   const hasPendingDeletion = latestRequest?.status === "Pending"
 
+  useEffect(() => {
+    if (!hasPendingDeletion) return
+    const handleFocus = () => {
+      loadAccountAndDeletionState()
+    }
+    window.addEventListener("focus", handleFocus)
+    return () => {
+      window.removeEventListener("focus", handleFocus)
+    }
+  }, [hasPendingDeletion, loadAccountAndDeletionState])
+
   const handleToggleAccountStatus = async () => {
     try {
       setIsTogglingStatus(true)
@@ -129,20 +140,7 @@ export function DangerZoneSection({
           <h2 className="text-base font-semibold text-red-400">Danger Zone</h2>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-            isDeactivated
-              ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-              : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-          }`}
-        >
-          <span
-            className={`size-2 rounded-full ${
-              isDeactivated ? "bg-amber-400" : "bg-emerald-400"
-            }`}
-          />
-          Account Status: {accountStatus}
-        </span>
+        
       </div>
 
       {/* Account Activation / Deactivation (Single toggle button) */}

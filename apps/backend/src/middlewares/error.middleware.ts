@@ -1,11 +1,13 @@
-import { Response } from "express";
+import { NextFunction, Request, Response } from "express";
 import { ApiError } from "../errors/ApiError";
 import { HTTP_STATUS } from "../constants/http-status";
 
 
 export const errorHandler = (
   err: any,
+  _req: Request,
   res: Response,
+  _next: NextFunction,
 ) => {
   if (err instanceof SyntaxError && "body" in err) {
     return res.status(HTTP_STATUS.BAD_REQUEST).json({

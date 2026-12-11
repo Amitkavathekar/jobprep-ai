@@ -653,19 +653,24 @@ export async function confirmDeletionRequestService(
     { $set: { status: "Expired" } }
   ).catch((err) => console.warn("[DeletionConfirm] Subscription expire failed:", err));
 
+  const recipientEmail = (user?.email || request.userEmail || "").trim();
   let confirmationEmailSent = false;
-  try {
-    await MailService.sendAccountDeletionConfirmedEmail({
-      to: request.userEmail,
-      candidateName: user?.fullName || request.userName || "Candidate",
-      requestId: request.requestId,
-      deletedAt: now,
-      retentionUntil,
-      adminNote: cleanNote,
-    });
-    confirmationEmailSent = true;
-  } catch (err) {
-    console.warn("[DeletionConfirm] Failed confirmation email:", err);
+  if (recipientEmail) {
+    try {
+      const mailResult = await MailService.sendAccountDeletionConfirmedEmail({
+        to: recipientEmail,
+        candidateName: user?.fullName || request.userName || "Candidate",
+        requestId: request.requestId,
+        deletedAt: now,
+        retentionUntil,
+        adminNote: cleanNote,
+      });
+      confirmationEmailSent = Boolean(
+        mailResult?.success && mailResult?.messageId !== "mock-message-id"
+      );
+    } catch (err) {
+      console.warn("[DeletionConfirm] Failed confirmation email:", err);
+    }
   }
 
   request.status = "Confirmed";
@@ -711,7 +716,9 @@ export async function confirmDeletionRequestService(
       userId: String(request.userId),
     },
     confirmationEmailSent,
-    message: `Account deletion confirmed for ${request.userEmail}. Data securely retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`,
+    message: confirmationEmailSent
+      ? `Account deleted for ${recipientEmail}. Confirmation email sent to the user and data retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`
+      : `Account deleted for ${recipientEmail}, but the confirmation email could not be delivered. Data retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`,
   };
 }
 

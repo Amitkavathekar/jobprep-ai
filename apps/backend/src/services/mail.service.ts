@@ -538,14 +538,14 @@ export class MailService {
 
     const html = `
       <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
-        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Account Deletion Confirmed</h1>
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Your Account Has Been Deleted</h1>
         <p style="margin: 0 0 16px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
         <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">
-          Your account deletion request (<strong>${safeReqId}</strong>) has been confirmed by our administrator on <strong>${this.escapeHtml(deletedDateStr)}</strong>.
+          Your JobPrep AI account has been deleted after administrator approval of your account deletion request (<strong>${safeReqId}</strong>) on <strong>${this.escapeHtml(deletedDateStr)}</strong>.
         </p>
         <div style="background: rgba(244,63,94,0.08); border: 1px solid rgba(244,63,94,0.25); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
           <p style="margin: 0 0 8px; font-size: 13px; color: #fda4af;">
-            Your account is now marked as deleted and login access has been permanently disabled.
+            Your account is now deleted and login access has been permanently disabled.
           </p>
           <p style="margin: 0; font-size: 12.5px; color: #cbd5e1;">
             In compliance with our data retention and protection policy, your account records will be securely retained in archived form for 5 years until <strong>${this.escapeHtml(retentionDateStr)}</strong>.
@@ -558,8 +558,8 @@ export class MailService {
 
     return this.sendMail({
       to: options.to,
-      subject: `Account Deletion Confirmed (${options.requestId}) - JobPrep AI`,
-      text: `Hi ${options.candidateName || "Candidate"}, your account deletion request (${options.requestId}) has been confirmed on ${deletedDateStr}. Login access is disabled, and your account data is securely retained until ${retentionDateStr} under our 5-year retention policy.`,
+      subject: `Your JobPrep AI Account Has Been Deleted (${options.requestId})`,
+      text: `Hi ${options.candidateName || "Candidate"}, your JobPrep AI account has been deleted following admin approval of request (${options.requestId}) on ${deletedDateStr}. Login access is disabled, and your account data is securely retained until ${retentionDateStr} under our 5-year retention policy.`,
       html,
     });
   }

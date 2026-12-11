@@ -41,10 +41,17 @@ export default function DeletionRequestsSection({
       setIsSubmitting(true);
       if (mode === "confirm") {
         const res = await confirmDeletionRequestApi(request.requestId, adminNote.trim());
-        toast.success(
-          res?.message ||
-            `Confirmed deletion for ${request.userEmail} with 5-year data retention.`
-        );
+        if (res?.data?.confirmationEmailSent === false) {
+          toast.warning(
+            res?.message ||
+              `Deleted account for ${request.userEmail}, but confirmation email could not be sent.`
+          );
+        } else {
+          toast.success(
+            res?.message ||
+              `Account deleted for ${request.userEmail} and confirmation email sent.`
+          );
+        }
       } else {
         const res = await rejectDeletionRequestApi(request.requestId, adminNote.trim());
         toast.success(
@@ -73,10 +80,7 @@ export default function DeletionRequestsSection({
           <h3 className="text-base font-bold text-white">
             Account Deletion Requests &amp; 5-Year Retention History
           </h3>
-          <p className="mt-1 text-xs text-slate-400">
-            Review pending deletion requests. Confirming applies soft deletion, disables login,
-            notifies the user by email, and retains data securely for 5 years.
-          </p>
+          
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -144,8 +148,7 @@ export default function DeletionRequestsSection({
                     Requested: {new Date(reqItem.requestedAt).toLocaleString()}
                     {reqItem.reviewedAt &&
                       ` · Reviewed: ${new Date(reqItem.reviewedAt).toLocaleString()}`}
-                    {reqItem.retentionExpiresAt &&
-                      ` · Retained Until: ${new Date(reqItem.retentionExpiresAt).toLocaleDateString()}`}
+                    
                   </p>
 
                   {reqItem.reason && (
@@ -195,27 +198,7 @@ export default function DeletionRequestsSection({
                 )}
               </div>
 
-              {Array.isArray(reqItem.history) && reqItem.history.length > 0 && (
-                <div className="mt-3 border-t border-white/[0.06] pt-2.5">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Audit &amp; Confirmation History
-                  </div>
-                  <ul className="space-y-1 text-[11px] text-slate-300">
-                    {reqItem.history.map((entry, idx) => (
-                      <li key={idx} className="flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          <span className="font-semibold text-white">{entry.status}</span> —{" "}
-                          {entry.action}
-                          {entry.actorLabel ? ` (${entry.actorLabel})` : ""}
-                        </span>
-                        <span className="text-slate-400">
-                          {new Date(entry.timestamp).toLocaleString()}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              
             </div>
           ))}
         </div>
@@ -266,61 +249,6 @@ export default function DeletionRequestsSection({
               </button>
             </div>
 
-            <form onSubmit={handleReviewSubmit} className="mt-4 space-y-4">
-              <p className="text-xs leading-relaxed text-slate-300">
-                {selectedAction.mode === "confirm"
-                  ? "This will soft-delete the user's account, block future sign-ins, send a confirmation email to their registered address, and securely retain their records in the database for 5 years."
-                  : "This will reject the deletion request, keep the user's account active, and notify the user immediately via website notification and email."}
-              </p>
-
-              <div>
-                <label
-                  htmlFor="admin-deletion-note"
-                  className="mb-1.5 block text-xs font-medium text-slate-300"
-                >
-                  Admin Note (optional)
-                </label>
-                <textarea
-                  id="admin-deletion-note"
-                  rows={3}
-                  maxLength={500}
-                  value={adminNote}
-                  onChange={(e) => setAdminNote(e.target.value)}
-                  placeholder={
-                    selectedAction.mode === "confirm"
-                      ? "e.g., Confirmed per user GDPR / privacy request..."
-                      : "e.g., Account retained as requested..."
-                  }
-                  className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-pink-400 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => setSelectedAction(null)}
-                  className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-60 ${
-                    selectedAction.mode === "confirm"
-                      ? "bg-rose-600 hover:bg-rose-500"
-                      : "bg-emerald-600 hover:bg-emerald-500"
-                  }`}
-                >
-                  {isSubmitting
-                    ? "Processing..."
-                    : selectedAction.mode === "confirm"
-                    ? "Confirm Soft Deletion"
-                    : "Reject & Keep Active"}
-                </button>
-              </div>
-            </form>
           </section>
         </div>
       )}

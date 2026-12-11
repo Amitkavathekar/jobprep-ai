@@ -12,7 +12,7 @@ export interface ProblemItem {
 }
 
 export interface CoreFeatureItem {
-  id: string;
+  id: string; 
   title: string;
   description: string;
   href: string;

@@ -3,22 +3,26 @@
 import { Power, ShieldAlert } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { logoutUser } from "@/lib/auth"
+import { isAuthenticated, logoutUser, syncAuthSessionFromStorage } from "@/lib/auth"
 import { fetchCurrentUserApi, getCachedUser } from "@/services/userService"
 
-function readStoredStatus(): string {
-  const cached = getCachedUser()
-  if (cached?.status) return cached.status
+function readStoredUserField(field: "status" | "deletionStatus", fallback: string): string {
+  const cached = getCachedUser() as Record<string, unknown> | null
+  if (cached && typeof cached[field] === "string") return cached[field] as string
   if (typeof window !== "undefined") {
     try {
       const raw = localStorage.getItem("user")
       if (raw) {
         const parsed = JSON.parse(raw)
-        if (typeof parsed?.status === "string") return parsed.status
+        if (typeof parsed?.[field] === "string") return parsed[field]
       }
     } catch {}
   }
-  return "Active"
+  return fallback
+}
+
+function readStoredStatus(): string {
+  return readStoredUserField("status", "Active")
 }
 
 export function AccountStatusGate({ children }: { children: React.ReactNode }) {
@@ -27,23 +31,40 @@ export function AccountStatusGate({ children }: { children: React.ReactNode }) {
   const [accountStatus, setAccountStatus] = useState<string>(() => readStoredStatus())
 
   useEffect(() => {
+    if (!isAuthenticated()) {
+      logoutUser("/login")
+      return
+    }
+    syncAuthSessionFromStorage()
+
     let active = true
-    const sync = async () => {
-      const profile = await fetchCurrentUserApi()
+    const sync = async (forceRefresh = false) => {
+      const isPendingDeletion = readStoredUserField("deletionStatus", "None") === "Pending"
+      const profile = await fetchCurrentUserApi(
+        forceRefresh || isPendingDeletion ? { force: true } : undefined
+      )
       if (active && profile?.status) {
         setAccountStatus(profile.status)
       }
     }
     sync()
 
+    const handleFocus = () => {
+      if (readStoredUserField("deletionStatus", "None") === "Pending") {
+        sync(true)
+      }
+    }
+
     const handleProfileUpdated = () => {
       if (active) {
         setAccountStatus(readStoredStatus())
       }
     }
+    window.addEventListener("focus", handleFocus)
     window.addEventListener("user-profile-updated", handleProfileUpdated)
     return () => {
       active = false
+      window.removeEventListener("focus", handleFocus)
       window.removeEventListener("user-profile-updated", handleProfileUpdated)
     }
   }, [pathname])

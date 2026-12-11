@@ -5,6 +5,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { PricingPlan } from "@/components/landing/PricingCard";
 import api from "@/lib/axios";
+import {
+  clearAuthSession,
+  isAuthenticated as checkIsAuthenticated,
+  syncAuthSessionFromStorage,
+} from "@/lib/auth";
 import { LandingNavbar } from "./components/LandingNavbar";
 import { HeroSection } from "./components/HeroSection";
 import { ProblemsSection } from "./components/ProblemsSection";
@@ -30,11 +35,7 @@ function subscribeAuthStorage(onStoreChange: () => void) {
 }
 
 function getAuthSnapshot() {
-  try {
-    return Boolean(window.localStorage.getItem("token"));
-  } catch {
-    return false;
-  }
+  return checkIsAuthenticated();
 }
 
 function extractVisiblePlans(raw: unknown): PricingPlan[] {
@@ -115,35 +116,13 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
-    const token =
-      typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    const userStr =
-      typeof window !== "undefined" ? localStorage.getItem("user") : null;
-    let role: string | null = null;
-    if (userStr) {
-      try {
-        const parsed = JSON.parse(userStr);
-        role = parsed?.role ?? null;
-      } catch {
-        role = null;
-      }
-    }
-    if (token && role) {
-      document.cookie = `user_role=${encodeURIComponent(
-        role === "admin" ? "admin" : "user"
-      )}; path=/; SameSite=Lax`;
-    }
+    syncAuthSessionFromStorage();
   }, []);
 
   const handleSignOut = () => {
     try {
       localStorage.clear();
-      sessionStorage.clear();
-      document.cookie =
-        "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      document.cookie =
-        "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      window.dispatchEvent(new Event("auth-state-changed"));
+      clearAuthSession();
     } catch (err) {
       console.error("Sign out error:", err);
     }

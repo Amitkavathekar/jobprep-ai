@@ -1,5 +1,6 @@
 import axios from "axios";
-import { clearAllRequestCaches, invalidateRequestCache } from "@/lib/requestCache";
+import { clearAuthSession, getValidStoredToken } from "@/lib/auth";
+import { invalidateRequestCache } from "@/lib/requestCache";
 
 export const REQUEST_CACHE_KEYS = {
   USER_ME: "user:me",
@@ -28,7 +29,7 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   config.baseURL = getApiBaseUrl();
   if (typeof window !== "undefined") {
-    const token = localStorage.getItem("token");
+    const token = getValidStoredToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -63,17 +64,36 @@ api.interceptors.response.use(
   (error) => {
     if (typeof window !== "undefined") {
       const data = error.response?.data;
+      const requestUrl = error.config?.url || "";
+      const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
+
+      if (
+        error.response?.status === 401 &&
+        !requestUrl.includes("/auth/") &&
+        hadAuthHeader
+      ) {
+        clearAuthSession();
+        const pathname = window.location.pathname;
+        const isPublicPage =
+          pathname === "/" ||
+          pathname.startsWith("/landing-page") ||
+          pathname.startsWith("/about") ||
+          pathname.startsWith("/pricing") ||
+          pathname.startsWith("/login") ||
+          pathname.startsWith("/register") ||
+          pathname.startsWith("/forgot-password") ||
+          pathname.startsWith("/callback");
+        if (!isPublicPage) {
+          window.location.assign("/login");
+        }
+        return Promise.reject(error);
+      }
+
       if (error.response?.status === 403 && data?.accountDeleted) {
         const msg =
           data?.message ||
           "Your account has been deleted and can no longer be accessed.";
-        try {
-          localStorage.removeItem("token");
-          localStorage.removeItem("user");
-          document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-          document.cookie = "user_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-        } catch {}
-        clearAllRequestCaches();
+        clearAuthSession();
         if (!window.location.pathname.startsWith("/login")) {
           window.location.assign(`/login?error=${encodeURIComponent(msg)}`);
         }

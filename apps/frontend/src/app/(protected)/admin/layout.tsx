@@ -4,9 +4,12 @@ import React, { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { toast } from "sonner";
 import AdminSidebar from "@/components/admin-sidebar";
+import AdminNotificationBell from "@/features/admin/components/AdminNotificationBell";
+import AdminNotificationsWidget from "@/features/admin/components/AdminNotificationsWidget";
 import { ConfirmModal } from "@/components/common";
 import { usePathname, useRouter } from "next/navigation";
 import { AdminScreen } from "@/types";
+import { clearAuthSession, isAuthenticated, logoutUser, syncAuthSessionFromStorage } from "@/lib/auth";
 import { fetchDeletionRequestsApi } from "@/services/adminUserService";
 
 export default function AdminLayout({
@@ -20,6 +23,12 @@ export default function AdminLayout({
   const router = useRouter();
 
   useEffect(() => {
+    if (!isAuthenticated()) {
+      logoutUser("/login");
+      return;
+    }
+    syncAuthSessionFromStorage();
+
     let active = true;
     const syncDeletionCount = async () => {
       const data = await fetchDeletionRequestsApi();
@@ -30,9 +39,11 @@ export default function AdminLayout({
     syncDeletionCount();
     const handler = () => syncDeletionCount();
     window.addEventListener("admin-deletion-requests-updated", handler);
+    window.addEventListener("focus", handler);
     return () => {
       active = false;
       window.removeEventListener("admin-deletion-requests-updated", handler);
+      window.removeEventListener("focus", handler);
     };
   }, [pathname]);
 
@@ -68,9 +79,7 @@ export default function AdminLayout({
     setMobileMenuOpen(false);
     try {
       localStorage.clear();
-      sessionStorage.clear();
-      document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      clearAuthSession();
     } catch (e) {
       console.error("Sign out error:", e);
     }
@@ -119,7 +128,7 @@ export default function AdminLayout({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Mobile / Tablet Header with Hamburger */}
+        {/* Mobile / Tablet Header with Hamburger & Notification Bell */}
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0a1c]/90 px-4 backdrop-blur-xl lg:hidden">
           <div className="flex items-center gap-3">
             <button
@@ -138,12 +147,16 @@ export default function AdminLayout({
               <span className="text-sm font-extrabold text-white">Admin Portal</span>
             </div>
           </div>
+
+          <AdminNotificationBell />
         </header>
 
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           {children}
         </main>
       </div>
+
+      <AdminNotificationsWidget />
 
       <ConfirmModal
         isOpen={isLogoutConfirmOpen}

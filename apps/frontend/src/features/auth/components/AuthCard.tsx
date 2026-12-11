@@ -1,6 +1,13 @@
 "use client";
 
 import api, { getApiBaseUrl } from "@/lib/axios";
+import {
+  getSafeRedirectPath,
+  getStoredUser,
+  isAuthenticated,
+  persistAuthSession,
+  syncAuthSessionFromStorage,
+} from "@/lib/auth";
 import { buildSessionUserStub, clearCachedUser } from "@/services/userService";
 
 import { Button } from "@/components/ui/button";
@@ -83,6 +90,18 @@ function SearchParamsHandler({ onError }: { onError: (error: string) => void }) 
     const errorParam = searchParams.get("error");
     if (errorParam) {
       onError(errorParam);
+      return;
+    }
+
+    if (isAuthenticated()) {
+      syncAuthSessionFromStorage();
+      const storedUser = getStoredUser<{ status?: string }>();
+      const safeRedirect = getSafeRedirectPath(searchParams.get("redirect"));
+      const destination =
+        storedUser?.status === "Deactivated"
+          ? "/profile/danger-zone"
+          : safeRedirect || "/dashboard";
+      window.location.replace(destination);
     }
   }, [searchParams, onError]);
 
@@ -148,17 +167,17 @@ export default function AuthCard({ type }: AuthCardProps) {
         console.warn("Storage reset on login skipped:", e);
       }
 
+      const userStub = user ? buildSessionUserStub(user) : null;
       if (token) {
-        localStorage.setItem("token", token);
-        document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
+        persistAuthSession({ token, role, userStub });
       }
-      if (user) {
-        localStorage.setItem("user", JSON.stringify(buildSessionUserStub(user)));
-      }
-      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
       if (role !== "admin" && !user?.profile_completed) {
         localStorage.setItem("show_complete_profile_modal", "true");
       }
+
+      const redirectTarget = getSafeRedirectPath(
+        new URLSearchParams(window.location.search).get("redirect")
+      );
 
       if (role === "admin") {
         toast.success("Welcome back, Admin!");
@@ -168,7 +187,7 @@ export default function AuthCard({ type }: AuthCardProps) {
         window.location.assign("/profile/danger-zone");
       } else {
         toast.success("Signed in successfully!");
-        window.location.assign("/dashboard");
+        window.location.assign(redirectTarget || "/dashboard");
       }
     } catch (error: any) {
     console.error("login error:", error);

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import type { AccountDeletionRequestItem } from '@/types';
 import { AdminUser } from '../../types';
 import { PlanData } from './PlanModal';
 import { fetchPlansApi } from '@/services/planService';
@@ -10,6 +11,8 @@ import { FilterDropdown } from '@/components/common';
 interface UserDirectoryProps {
   users: AdminUser[];
   plans?: PlanData[];
+  deletionRequests?: AccountDeletionRequestItem[];
+  onDeletionUpdated?: () => void | Promise<void>;
   onSuspendUser: (user: AdminUser) => void;
   onIssueRefund?: (user: AdminUser, amount: string) => void;
   onResetPassword?: (user: AdminUser) => void;
@@ -18,6 +21,8 @@ interface UserDirectoryProps {
 export default function UserDirectory({
   users,
   plans,
+  deletionRequests,
+  onDeletionUpdated,
   onSuspendUser,
   onIssueRefund = () => { },
   onResetPassword = () => { },
@@ -194,6 +199,8 @@ export default function UserDirectory({
     return (
       <UserDetailView
         user={selectedUserDetail}
+        deletionRequests={deletionRequests}
+        onDeletionUpdated={onDeletionUpdated}
         onBack={() => setSelectedUserDetail(null)}
         onSuspend={onSuspendUser}
         onIssueRefund={onIssueRefund}

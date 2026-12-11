@@ -2,14 +2,12 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
 import {
   fetchAdminUsersApi,
-  fetchDeletionRequestsApi,
   suspendUserApi,
   issueUserRefundApi,
   resetUserPasswordApi,
@@ -20,6 +18,7 @@ import { logAdminActivity } from "@/services/activityLogService";
 import { fetchDashboardStatsApi, DashboardStats } from "@/services/dashboardService";
 import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
+import AdminNotificationBell from "./AdminNotificationBell";
 import EmptyState from "./EmptyState";
 import type { KpiModalType } from "./KpiDrilldownModal";
 import { SquareSpin } from "@/components/ui/loader";
@@ -92,14 +91,22 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     });
   };
 
-  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
+  const refreshDeletionAndUsers = async () => {
+    try {
+      const loadedUsers = await fetchAdminUsersApi();
+      setUsers(loadedUsers || []);
+      setSelectedUserDetail((prev) =>
+        prev ? loadedUsers.find((u) => u.id === prev.id) || prev : null
+      );
+    } catch {}
+  };
 
   // Load real data from MongoDB, no dummy data fallback
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [statsData, loadedUsers, loadedPlans, loadedCoupons, delData] = await Promise.all([
+        const [statsData, loadedUsers, loadedPlans, loadedCoupons] = await Promise.all([
           fetchDashboardStatsApi({
             period: dashboardDateFilter,
             startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
@@ -109,9 +116,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           fetchAdminUsersApi(),
           fetchPlansApi(),
           fetchCouponsApi(),
-          fetchDeletionRequestsApi(),
         ]);
-        setPendingDeletionCount(delData?.pendingCount || 0);
         if (statsData) {
           setDashboardStats(statsData);
         }
@@ -451,6 +456,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
               user={selectedUserDetail}
+              onDeletionUpdated={refreshDeletionAndUsers}
               onBack={() => setSelectedUserDetail(null)}
               onSuspend={promptSuspendUser}
               onIssueRefund={async (usr, amt) => {
@@ -497,43 +503,37 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         />
       )}
 
-      {/* TOP HEADER & TIMEFRAME / USER STATUS SELECTOR BAR */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-        <div className="min-w-0">
-          <h1
-            style={{
-              margin: 0,
-              fontSize: 22,
-              fontWeight: 800,
-              color: "#ffffff",
-              letterSpacing: "-0.01em",
-            }}
-          >
-            JobPrepAI Admin Module
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Real-time subscription &amp; candidate activity data
-          </p>
+      {/* TOP HEADER & SINGLE-LINE FILTER TOOLBAR */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-baseline gap-3">
+            <h1 className="whitespace-nowrap text-2xl font-extrabold tracking-tight text-white">
+              Admin Module
+            </h1>
+            <span className="hidden text-xs text-slate-400 sm:inline">
+              Real-time subscription &amp; candidate activity
+            </span>
+          </div>
+          <div>
+            <AdminNotificationBell />
+
+          </div>
         </div>
 
-        {/* FILTER CAPSULES (User Status & Timeframe) */}
-        <div className="flex min-w-0 flex-col items-end gap-2">
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
-            {/* USER STATUS Filter Capsule */}
-            <div
-              className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap"
-            >
-              <div
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]"
-              >
-                <span>👤</span>
+        {/* Single-line glass toolbar: Notification Bell + USERS + TIMEFRAME + Custom Date Range */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[rgba(16,16,38,0.85)] px-2.5 py-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.2)] xl:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+
+            <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-white/[0.03] px-1.5 py-1">
+              <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
+                <span aria-hidden="true">👤</span>
                 <span>USERS:</span>
-              </div>
+              </span>
 
               {([
-                { value: "All", label: "All Users" },
-                { value: "Active", label: "Active Users" },
-                { value: "Suspended", label: "Suspended Users" },
+                { value: "All", label: "All" },
+                { value: "Active", label: "Active" },
+                { value: "Suspended", label: "Suspended" },
               ] as const).map((option) => {
                 const isActive = userStatusFilter === option.value;
                 return (
@@ -545,7 +545,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                       setDashboardTablePage(1);
                       setCardTableFilter("all");
                     }}
-                    className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-all"
                     style={{
                       fontWeight: isActive ? 700 : 500,
                       border: "none",
@@ -564,7 +564,6 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                           ? "0 2px 10px rgba(16, 185, 129, 0.35)"
                           : "0 2px 10px rgba(217, 70, 239, 0.4)"
                         : "none",
-                      cursor: "pointer",
                     }}
                   >
                     {option.label}
@@ -572,114 +571,107 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 );
               })}
             </div>
+          </div>
 
-            {/* TIMEFRAME Filter Capsule (Right-aligned, single row on sm+) */}
-            <div
-              className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap"
-            >
-              <div
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]"
-              >
-                <span>📅</span>
+          <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-white/[0.03] px-1.5 py-1 sm:flex-nowrap">
+              <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
+                <span aria-hidden="true">📅</span>
                 <span>TIMEFRAME:</span>
-              </div>
+              </span>
 
-              {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
-                const isActive = dashboardDateFilter === filter;
+              {([
+                { value: "1 Week", label: "1W" },
+                { value: "1 Month", label: "1M" },
+                { value: "6 Months", label: "6M" },
+                { value: "1 Year", label: "1Y" },
+                { value: "All Time", label: "All" },
+                { value: "Custom", label: "Custom" },
+              ] as const).map((filter) => {
+                const isActive = dashboardDateFilter === filter.value;
                 return (
                   <button
-                    key={filter}
+                    key={filter.value}
+                    type="button"
+                    title={filter.value}
                     onClick={() => {
-                      setDashboardDateFilter(filter);
+                      setDashboardDateFilter(filter.value);
                       setDashboardTablePage(1);
                       setCardTableFilter("all");
                     }}
-                    className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-all"
                     style={{
                       fontWeight: isActive ? 700 : 500,
                       border: "none",
-                      background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
+                      background: isActive
+                        ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                        : "transparent",
                       color: isActive ? "#ffffff" : "#cbd5e1",
                       boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
-                      cursor: "pointer",
                     }}
                   >
-                    {filter}
+                    {filter.label}
                   </button>
                 );
               })}
             </div>
-          </div>
 
-          {/* Optional Custom Date Inputs when Custom is selected */}
-          {dashboardDateFilter === "Custom" && (
-            <div
-              className="ml-auto flex w-full flex-wrap items-center justify-end gap-3 self-end rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 sm:w-fit"
-            >
-              <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
-              <DatePicker
-                value={customStartDate}
-                maxDate={customEndDate ? shiftDateString(customEndDate, -1) : undefined}
-                onChange={(val) => {
-                  if (val && customEndDate && val >= customEndDate) {
-                    toast.error("Start date must be earlier than end date.");
-                    return;
-                  }
-                  setCustomStartDate(val);
-                  setDashboardTablePage(1);
-                }}
-                aria-label="Custom start date"
-                style={{
-                  padding: "4px 10px",
-                  fontSize: 12,
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  borderRadius: 6,
-                  color: "white",
-                }}
-              />
-              <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
-              <DatePicker
-                value={customEndDate}
-                minDate={customStartDate ? shiftDateString(customStartDate, 1) : undefined}
-                onChange={(val) => {
-                  if (val && customStartDate && val <= customStartDate) {
-                    toast.error("End date must be later than start date.");
-                    return;
-                  }
-                  setCustomEndDate(val);
-                  setDashboardTablePage(1);
-                }}
-                align="end"
-                aria-label="Custom end date"
-                style={{
-                  padding: "4px 10px",
-                  fontSize: 12,
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  borderRadius: 6,
-                  color: "white",
-                }}
-              />
-            </div>
-          )}
+            {dashboardDateFilter === "Custom" && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1 sm:flex-nowrap">
+                <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                  From:
+                </label>
+                <DatePicker
+                  value={customStartDate}
+                  maxDate={customEndDate ? shiftDateString(customEndDate, -1) : undefined}
+                  onChange={(val) => {
+                    if (val && customEndDate && val >= customEndDate) {
+                      toast.error("Start date must be earlier than end date.");
+                      return;
+                    }
+                    setCustomStartDate(val);
+                    setDashboardTablePage(1);
+                  }}
+                  aria-label="Custom start date"
+                  style={{
+                    padding: "3px 8px",
+                    fontSize: 11,
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 6,
+                    color: "white",
+                  }}
+                />
+                <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                  To:
+                </label>
+                <DatePicker
+                  value={customEndDate}
+                  minDate={customStartDate ? shiftDateString(customStartDate, 1) : undefined}
+                  onChange={(val) => {
+                    if (val && customStartDate && val <= customStartDate) {
+                      toast.error("End date must be later than start date.");
+                      return;
+                    }
+                    setCustomEndDate(val);
+                    setDashboardTablePage(1);
+                  }}
+                  align="end"
+                  aria-label="Custom end date"
+                  style={{
+                    padding: "3px 8px",
+                    fontSize: 11,
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 6,
+                    color: "white",
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
-
-      {pendingDeletionCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <span>
-            <strong>{pendingDeletionCount}</strong> pending account deletion request
-            {pendingDeletionCount === 1 ? " requires" : "s require"} Admin confirmation or rejection.
-          </span>
-          <Link
-            href="/users?tab=deletion-requests"
-            className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
-          >
-            Review Requests
-          </Link>
-        </div>
-      )}
 
       {isLoading ? (
         <div

@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import type { AccountDeletionRequestItem } from '@/types';
 import { AdminUser } from '../../types';
+import {
+  confirmDeletionRequestApi,
+  fetchDeletionRequestsApi,
+  rejectDeletionRequestApi,
+} from '@/services/adminUserService';
 
 interface UserDetailViewProps {
   user: AdminUser;
@@ -7,14 +14,80 @@ interface UserDetailViewProps {
   onSuspend: (user: AdminUser) => void;
   onIssueRefund?: (user: AdminUser, amount: string) => void;
   onResetPassword?: (user: AdminUser) => void;
+  deletionRequests?: AccountDeletionRequestItem[];
+  onDeletionUpdated?: () => void | Promise<void>;
 }
 
 export default function UserDetailView({
   user,
   onBack,
   onSuspend,
+  deletionRequests,
+  onDeletionUpdated,
 }: UserDetailViewProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [localRequests, setLocalRequests] = useState<AccountDeletionRequestItem[]>(
+    deletionRequests || []
+  );
+  const [adminNote, setAdminNote] = useState('');
+  const [isProcessingDeletion, setIsProcessingDeletion] = useState(false);
+
+  useEffect(() => {
+    if (deletionRequests) {
+      setLocalRequests(deletionRequests);
+      return;
+    }
+    if (user.deletionStatus && user.deletionStatus !== 'None') {
+      fetchDeletionRequestsApi()
+        .then((res) => setLocalRequests(res.requests || []))
+        .catch(() => {});
+    }
+  }, [deletionRequests, user.id, user.deletionStatus]);
+
+  const userDeletionRequest = localRequests.find(
+    (r) =>
+      (r.userId === user.id || r.userEmail?.toLowerCase() === user.email?.toLowerCase()) &&
+      r.status === 'Pending'
+  );
+
+  const handleDeletionAction = async (mode: 'confirm' | 'reject') => {
+    if (!userDeletionRequest) return;
+    try {
+      setIsProcessingDeletion(true);
+      if (mode === 'confirm') {
+        const res = await confirmDeletionRequestApi(userDeletionRequest.requestId, adminNote.trim());
+        if (res?.data?.confirmationEmailSent === false) {
+          toast.warning(
+            res?.message ||
+              `Deleted account for ${user.email}, but confirmation email could not be sent.`
+          );
+        } else {
+          toast.success(
+            res?.message || `Account deleted for ${user.email} and confirmation email sent.`
+          );
+        }
+      } else {
+        const res = await rejectDeletionRequestApi(userDeletionRequest.requestId, adminNote.trim());
+        toast.success(
+          res?.message || `Rejected deletion request for ${user.email}; account kept active.`
+        );
+      }
+      setAdminNote('');
+      if (!deletionRequests) {
+        const refreshed = await fetchDeletionRequestsApi();
+        setLocalRequests(refreshed.requests || []);
+      }
+      await onDeletionUpdated?.();
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to process account deletion request.'
+      );
+    } finally {
+      setIsProcessingDeletion(false);
+    }
+  };
 
   const handleToggleSuspend = () => {
     setIsSubmitting(true);
@@ -331,6 +404,84 @@ export default function UserDetailView({
                   : '⚠ Suspend Candidate Account'}
               </button>
             </div>
+
+            {userDeletionRequest && (
+              <div
+                style={{
+                  background: 'rgba(244, 63, 94, 0.08)',
+                  padding: 14,
+                  borderRadius: 8,
+                  border: '1px solid rgba(244, 63, 94, 0.35)',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#fda4af', marginBottom: 6 }}>
+                  Pending Account Deletion Request ({userDeletionRequest.requestId})
+                </div>
+                <p style={{ margin: '0 0 8px', fontSize: 12, color: '#cbd5e1', lineHeight: 1.5 }}>
+                  Requested on {new Date(userDeletionRequest.requestedAt).toLocaleString()}.
+                  {userDeletionRequest.reason ? ` Reason: "${userDeletionRequest.reason}"` : ''}
+                </p>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={adminNote}
+                  onChange={(e) => setAdminNote(e.target.value)}
+                  placeholder="Optional admin note for audit log and user email..."
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    fontSize: 12,
+                    borderRadius: 6,
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    color: 'white',
+                    marginBottom: 10,
+                  }}
+                />
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    disabled={isProcessingDeletion}
+                    onClick={() => handleDeletionAction('confirm')}
+                    style={{
+                      flex: 1,
+                      minWidth: 140,
+                      padding: '8px 12px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                      background: 'rgba(225, 29, 72, 0.85)',
+                      border: '1px solid rgba(244, 63, 94, 0.6)',
+                      color: 'white',
+                      cursor: isProcessingDeletion ? 'not-allowed' : 'pointer',
+                      opacity: isProcessingDeletion ? 0.6 : 1,
+                    }}
+                  >
+                    {isProcessingDeletion ? 'Processing...' : 'Approve & Delete Account'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessingDeletion}
+                    onClick={() => handleDeletionAction('reject')}
+                    style={{
+                      flex: 1,
+                      minWidth: 140,
+                      padding: '8px 12px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                      background: 'rgba(16, 185, 129, 0.2)',
+                      border: '1px solid rgba(16, 185, 129, 0.45)',
+                      color: '#34d399',
+                      cursor: isProcessingDeletion ? 'not-allowed' : 'pointer',
+                      opacity: isProcessingDeletion ? 0.6 : 1,
+                    }}
+                  >
+                    Reject &amp; Keep Active
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

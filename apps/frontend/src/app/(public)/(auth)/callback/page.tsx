@@ -3,6 +3,8 @@
 import { useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { SquareSpin } from "@/components/ui/loader";
+import { persistAuthSession } from "@/lib/auth";
+import { clearCachedUser } from "@/services/userService";
 
 function CallbackContent() {
   const router = useRouter();
@@ -19,11 +21,13 @@ function CallbackContent() {
     }
 
     if (token) {
-      // Store token in localStorage & cookies
-      localStorage.setItem("token", token);
+      clearCachedUser();
+      localStorage.removeItem("user");
+      persistAuthSession({
+        token,
+        role: role === "admin" ? "admin" : "user",
+      });
       localStorage.setItem("show_complete_profile_modal", "true");
-      document.cookie = `token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
-      document.cookie = `user_role=${encodeURIComponent(role === "admin" ? "admin" : "user")}; path=/; SameSite=Lax`;
 
       window.location.assign("/dashboard");
     } else {

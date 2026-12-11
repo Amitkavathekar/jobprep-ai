@@ -174,6 +174,34 @@ function buildUserAudienceFilter(userId: string) {
 
 const DUAL_CHANNEL_RULE_IDS = new Set(["notif-mon-1", "notif-sup-1"]);
 
+export async function getActiveMaintenanceAlertService() {
+  const rule = await NotificationSettingModel.findOne({
+    notificationId: "notif-sys-1",
+  })
+    .select("enabled")
+    .lean();
+
+  if (rule && !rule.enabled) {
+    return null;
+  }
+
+  const now = new Date();
+  return UserNotificationModel.findOne({
+    ruleId: "notif-sys-1",
+    type: "maintenance",
+    audience: "all",
+    createdAt: { $lte: now },
+    $or: [
+      { expiresAt: null },
+      { expiresAt: { $exists: false } },
+      { expiresAt: { $gt: now } },
+    ],
+  })
+    .sort({ createdAt: -1 })
+    .select("message")
+    .lean();
+}
+
 export async function getUserNotificationsService(userId: string) {
   await ensureDefaultNotificationSettings();
   await syncActiveCouponWebsiteNotifications();
