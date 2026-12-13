@@ -99,4 +99,7 @@ const AiAnalysisSchema = new Schema(
   }
 );
 
+AiAnalysisSchema.index({ user_id: 1, is_cleared: 1, created_at: -1 });
+AiAnalysisSchema.index({ job_resume_id: 1, created_at: -1 });
+
 export const AiAnalysis = model("AiAnalysis", AiAnalysisSchema);

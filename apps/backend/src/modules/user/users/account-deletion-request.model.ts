@@ -104,6 +104,9 @@ const AccountDeletionRequestSchema = new Schema(
   }
 );
 
+AccountDeletionRequestSchema.index({ userId: 1, status: 1 });
+AccountDeletionRequestSchema.index({ requestedAt: -1, createdAt: -1 });
+
 export const AccountDeletionRequestModel = model(
   "AccountDeletionRequest",
   AccountDeletionRequestSchema

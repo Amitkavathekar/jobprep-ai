@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 
-import { importDocx } from '@platejs/docx-io';
 import { KEYS } from 'platejs';
 import { Plate, usePlateEditor } from 'platejs/react';
 import { toast } from 'sonner';
@@ -178,6 +177,7 @@ export function ResumePlateToolbarHeader({
             return;
           }
           if (type === 'docx' && payload instanceof ArrayBuffer) {
+            const { importDocx } = await import('@platejs/docx-io');
             const result = await importDocx(editor, payload);
             const plain = (result.nodes || [])
               .map((n: any) =>

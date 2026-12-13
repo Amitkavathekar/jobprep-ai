@@ -117,24 +117,31 @@ function repairTruncatedJSON(jsonStr: string): string {
 export async function getExistingInterviewPrep(
   userId: string,
   expectedJobDescription?: string,
-  jobResumeId?: string
+  jobResumeId?: string,
+  knownHasActiveSubscription?: boolean
 ): Promise<InterviewPrepData | null> {
   const userObjectId = Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : null;
   if (!userObjectId) return null;
 
   // 1. Find user's latest JobResume with a job description
+  const resumeSelect = "_id job_description_raw job_title";
   let latestJobResume: any = null;
   if (jobResumeId && Types.ObjectId.isValid(jobResumeId)) {
     latestJobResume = await JobResume.findOne({
       _id: new Types.ObjectId(jobResumeId),
       user_id: userObjectId,
-    });
+    })
+      .select(resumeSelect)
+      .lean();
   }
   if (!latestJobResume || !latestJobResume.job_description_raw) {
     latestJobResume = await JobResume.findOne({
       user_id: userObjectId,
       job_description_raw: { $exists: true, $ne: "" },
-    }).sort({ updatedAt: -1, createdAt: -1 });
+    })
+      .select(resumeSelect)
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .lean();
   }
   if (!latestJobResume || !latestJobResume.job_description_raw) {
     return null;
@@ -149,42 +156,53 @@ export async function getExistingInterviewPrep(
     return null;
   }
 
-  // 2. Check if user has an active subscription
-  let hasActiveSubscription = false;
-  try {
-    const activeSub = await SubscriptionModel.findOne({
-      userId: userObjectId,
-      expiryDate: { $gte: new Date() },
-    });
-    const userDoc = await UserModel.findById(userObjectId);
-    const hasPaidPlan = Boolean(
-      userDoc?.plan &&
-      userDoc.plan !== "None" &&
-      userDoc.plan !== "Free" &&
-      (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date())
-    );
-    hasActiveSubscription = Boolean(activeSub || hasPaidPlan);
-  } catch (err) {
-    console.warn("Could not check subscription status:", err);
-  }
+  // 2. Check if user has an active subscription (skip if caller already resolved it)
+  let hasActiveSubscription = Boolean(knownHasActiveSubscription);
+  const subCheckPromise =
+    typeof knownHasActiveSubscription === "boolean"
+      ? Promise.resolve(knownHasActiveSubscription)
+      : Promise.all([
+          SubscriptionModel.findOne({
+            userId: userObjectId,
+            expiryDate: { $gte: new Date() },
+          })
+            .select("_id")
+            .lean(),
+          UserModel.findById(userObjectId).select("plan planExpiry").lean(),
+        ])
+          .then(([activeSub, userDoc]: any) =>
+            Boolean(
+              activeSub ||
+                (userDoc?.plan &&
+                  userDoc.plan !== "None" &&
+                  userDoc.plan !== "Free" &&
+                  (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date()))
+            )
+          )
+          .catch((err) => {
+            console.warn("Could not check subscription status:", err);
+            return false;
+          });
 
-  // 3. Check if QuestionCategories exist in MongoDB
-  const existingCategories = await QuestionCategory.find({
-    job_resume_id: latestJobResume._id,
-  });
+  // 3. Check if QuestionCategories exist in MongoDB (in parallel with subscription check)
+  const [resolvedSubActive, existingCategories] = await Promise.all([
+    subCheckPromise,
+    QuestionCategory.find({ job_resume_id: latestJobResume._id }).lean(),
+  ]);
+  hasActiveSubscription = resolvedSubActive;
 
   if (existingCategories.length === 0) {
     return null;
   }
 
   const categoryIds = existingCategories.map((c) => c._id);
-  const allQuestions = await Question.find({ category_id: { $in: categoryIds } });
+  const [allQuestions, existingStudyPlan] = await Promise.all([
+    Question.find({ category_id: { $in: categoryIds } }).lean(),
+    StudyPlan.find({ job_resume_id: latestJobResume._id }).sort({ day: 1 }).lean(),
+  ]);
   if (allQuestions.length === 0) {
     return null;
   }
-  const existingStudyPlan = await StudyPlan.find({ job_resume_id: latestJobResume._id }).sort({
-    day: 1,
-  });
 
   const descPrefix = "Tailored interview questions for ";
   const firstDesc = existingCategories[0]?.category_description || "";
@@ -233,23 +251,27 @@ export async function getExistingInterviewPrep(
     );
 
     await StudyPlan.deleteMany({ job_resume_id: latestJobResume._id });
-    for (const sp of generatedPlan) {
-      const createdSp = await StudyPlan.create({
-        user_id: userObjectId,
-        job_resume_id: latestJobResume._id,
-        question_bank_id: sp.questionBankId ? new Types.ObjectId(sp.questionBankId) : undefined,
-        day: sp.day,
-        topic: sp.focus,
-        focus: sp.focus,
-        total_questions: sp.items,
-        items: sp.items,
-        status: sp.status,
-        category_title: sp.categoryTitle,
-        category_icon: sp.categoryIcon,
-        category_color: sp.categoryColor,
-        key_questions: sp.keyQuestions || [],
-      });
-      sp.id = createdSp._id.toString();
+    if (generatedPlan.length > 0) {
+      const createdDocs = await StudyPlan.insertMany(
+        generatedPlan.map((sp) => ({
+          user_id: userObjectId,
+          job_resume_id: latestJobResume._id,
+          question_bank_id: sp.questionBankId ? new Types.ObjectId(sp.questionBankId) : undefined,
+          day: sp.day,
+          topic: sp.focus,
+          focus: sp.focus,
+          total_questions: sp.items,
+          items: sp.items,
+          status: sp.status,
+          category_title: sp.categoryTitle,
+          category_icon: sp.categoryIcon,
+          category_color: sp.categoryColor,
+          key_questions: sp.keyQuestions || [],
+        }))
+      );
+      for (let i = 0; i < generatedPlan.length; i++) {
+        generatedPlan[i].id = createdDocs[i]?._id?.toString() || generatedPlan[i].id;
+      }
     }
     studyPlan = generatedPlan;
   } else {
@@ -280,7 +302,11 @@ export async function getExistingInterviewPrep(
 
 export async function generateInterviewPrep(
   userId: string,
-  options?: { jobDescription?: string; jobResumeId?: string }
+  options?: {
+    jobDescription?: string;
+    jobResumeId?: string;
+    knownHasActiveSubscription?: boolean;
+  }
 ): Promise<InterviewPrepData | null> {
   const userObjectId = Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : null;
   if (!userObjectId) return null;
@@ -292,40 +318,50 @@ export async function generateInterviewPrep(
       : undefined;
 
   // 1. Resolve target JobResume and Job Description
+  const resumeSelect = "_id job_description_raw job_title";
   let latestJobResume: any = null;
   if (providedResumeId) {
     latestJobResume = await JobResume.findOne({
       _id: new Types.ObjectId(providedResumeId),
       user_id: userObjectId,
-    });
+    })
+      .select(resumeSelect)
+      .lean();
   }
 
   if (providedJd.length >= 10) {
     if (!latestJobResume) {
-      latestJobResume = await JobResume.findOne({ user_id: userObjectId }).sort({
-        updatedAt: -1,
-        createdAt: -1,
-      });
+      latestJobResume = await JobResume.findOne({ user_id: userObjectId })
+        .select(resumeSelect)
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .lean();
     }
     if (latestJobResume) {
       if (latestJobResume.job_description_raw?.trim() !== providedJd) {
         latestJobResume.job_description_raw = providedJd;
-        await latestJobResume.save();
+        await JobResume.updateOne(
+          { _id: latestJobResume._id },
+          { $set: { job_description_raw: providedJd } }
+        );
       }
     } else {
-      latestJobResume = await JobResume.create({
+      const created = await JobResume.create({
         user_id: userObjectId,
         resume_title: extractRoleFromJd(providedJd) || "Target Job Description",
         job_title: extractRoleFromJd(providedJd) || "",
         job_description_raw: providedJd,
       });
+      latestJobResume = created.toObject();
     }
   } else {
     if (!latestJobResume || !latestJobResume.job_description_raw) {
       latestJobResume = await JobResume.findOne({
         user_id: userObjectId,
         job_description_raw: { $exists: true, $ne: "" },
-      }).sort({ updatedAt: -1, createdAt: -1 });
+      })
+        .select(resumeSelect)
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .lean();
     }
     if (!latestJobResume || !latestJobResume.job_description_raw) {
       const latestAnalysis: any = await AiAnalysis.findOne({
@@ -333,20 +369,25 @@ export async function generateInterviewPrep(
         is_cleared: { $ne: true },
         job_description: { $exists: true, $ne: "" },
       })
+        .select("job_description")
         .sort({ created_at: -1 })
         .lean();
 
       if (latestAnalysis?.job_description) {
         if (latestJobResume) {
           latestJobResume.job_description_raw = latestAnalysis.job_description;
-          await latestJobResume.save();
+          await JobResume.updateOne(
+            { _id: latestJobResume._id },
+            { $set: { job_description_raw: latestAnalysis.job_description } }
+          );
         } else {
-          latestJobResume = await JobResume.create({
+          const created = await JobResume.create({
             user_id: userObjectId,
             resume_title: extractRoleFromJd(latestAnalysis.job_description) || "Target Job Description",
             job_title: extractRoleFromJd(latestAnalysis.job_description) || "",
             job_description_raw: latestAnalysis.job_description,
           });
+          latestJobResume = created.toObject();
         }
       }
     }
@@ -365,22 +406,28 @@ export async function generateInterviewPrep(
 
   const generationPromise = (async (): Promise<InterviewPrepData | null> => {
     // 2. Check if user has an active subscription
-    let hasActiveSubscription = false;
-    try {
-      const activeSub = await SubscriptionModel.findOne({
-        userId: userObjectId,
-        expiryDate: { $gte: new Date() },
-      });
-      const userDoc = await UserModel.findById(userObjectId);
-      const hasPaidPlan = Boolean(
-        userDoc?.plan &&
-        userDoc.plan !== "None" &&
-        userDoc.plan !== "Free" &&
-        (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date())
-      );
-      hasActiveSubscription = Boolean(activeSub || hasPaidPlan);
-    } catch (err) {
-      console.warn("Could not check subscription status:", err);
+    let hasActiveSubscription = Boolean(options?.knownHasActiveSubscription);
+    if (typeof options?.knownHasActiveSubscription !== "boolean") {
+      try {
+        const [activeSub, userDoc]: any = await Promise.all([
+          SubscriptionModel.findOne({
+            userId: userObjectId,
+            expiryDate: { $gte: new Date() },
+          })
+            .select("_id")
+            .lean(),
+          UserModel.findById(userObjectId).select("plan planExpiry").lean(),
+        ]);
+        const hasPaidPlan = Boolean(
+          userDoc?.plan &&
+          userDoc.plan !== "None" &&
+          userDoc.plan !== "Free" &&
+          (!userDoc.planExpiry || new Date(userDoc.planExpiry) >= new Date())
+        );
+        hasActiveSubscription = Boolean(activeSub || hasPaidPlan);
+      } catch (err) {
+        console.warn("Could not check subscription status:", err);
+      }
     }
 
     // 3. Generate with Groq strictly based on the pasted Job Description
@@ -494,101 +541,104 @@ No markdown code fences, pure valid JSON.
         : fallbackJdRole;
 
     // 4. Clean up any existing records for this job resume before creating new ones
-    const oldCategories = await QuestionCategory.find({ job_resume_id: latestJobResume._id });
+    const oldCategories = await QuestionCategory.find({ job_resume_id: latestJobResume._id })
+      .select("_id")
+      .lean();
     const oldCatIds = oldCategories.map((c) => c._id);
-    await Question.deleteMany({ category_id: { $in: oldCatIds } });
-    await QuestionCategory.deleteMany({ job_resume_id: latestJobResume._id });
-    await StudyPlan.deleteMany({ job_resume_id: latestJobResume._id });
+    await Promise.all([
+      oldCatIds.length > 0 ? Question.deleteMany({ category_id: { $in: oldCatIds } }) : Promise.resolve(),
+      QuestionCategory.deleteMany({ job_resume_id: latestJobResume._id }),
+      StudyPlan.deleteMany({ job_resume_id: latestJobResume._id }),
+    ]);
 
-    // 6. Persist to MongoDB
-    const formattedQuestionBanks: QuestionBankCategory[] = [];
-    const createdCatDocs: any[] = [];
+    // 6. Persist to MongoDB using bulk insertMany
+    const categoryPayloads = parsed.categories.map((cat: any, catIdx: number) => ({
+      user_id: userObjectId,
+      job_resume_id: latestJobResume._id,
+      category_title: String(cat.category || `Category ${catIdx + 1}`),
+      category_description: `Tailored interview questions for ${resolvedJobTitle}`,
+      icon: String(cat.icon || ["◷", "◈", "◎", "◉"][catIdx % 4]),
+      color: String(cat.color || ["#7c3aed", "#06b6d4", "#10b981", "#f59e0b"][catIdx % 4]),
+      count: typeof cat.count === "number" ? cat.count : 14,
+    }));
 
+    const createdCatDocs: any[] =
+      categoryPayloads.length > 0 ? await QuestionCategory.insertMany(categoryPayloads) : [];
+
+    const questionPayloads: any[] = [];
+    const questionCountsPerCat: number[] = [];
     for (let catIdx = 0; catIdx < parsed.categories.length; catIdx++) {
       const cat = parsed.categories[catIdx];
-      const categoryTitle = String(cat.category || `Category ${catIdx + 1}`);
-      const icon = String(cat.icon || ["◷", "◈", "◎", "◉"][catIdx % 4]);
-      const color = String(cat.color || ["#7c3aed", "#06b6d4", "#10b981", "#f59e0b"][catIdx % 4]);
-      const count = typeof cat.count === "number" ? cat.count : 14;
-
-      const catDoc = await QuestionCategory.create({
-        user_id: userObjectId,
-        job_resume_id: latestJobResume._id,
-        category_title: categoryTitle,
-        category_description: `Tailored interview questions for ${resolvedJobTitle}`,
-        icon,
-        color,
-        count,
-      });
-      createdCatDocs.push(catDoc);
-
-      const questionsList: QuestionItem[] = [];
+      const catDoc = createdCatDocs[catIdx];
       const rawQuestions = Array.isArray(cat.questions) ? cat.questions : [];
-
-      for (let qIdx = 0; qIdx < rawQuestions.length; qIdx++) {
-        const q = rawQuestions[qIdx];
-        const qText = String(q.q || "Interview Question");
-        const answerText = String(q.answer || "Model Answer");
-        const keyPoints = Array.isArray(q.keyPoints)
-          ? q.keyPoints.filter((kp: any) => typeof kp === "string")
-          : [];
-
-        const qDoc = await Question.create({
+      questionCountsPerCat.push(rawQuestions.length);
+      for (const q of rawQuestions) {
+        questionPayloads.push({
           user_id: userObjectId,
           category_id: catDoc._id,
-          question: qText,
-          answer: answerText,
-          tags: keyPoints,
-        });
-
-        questionsList.push({
-          id: qDoc._id.toString(),
-          q: qText,
-          answer: answerText,
-          keyPoints,
+          question: String(q.q || "Interview Question"),
+          answer: String(q.answer || "Model Answer"),
+          tags: Array.isArray(q.keyPoints)
+            ? q.keyPoints.filter((kp: any) => typeof kp === "string")
+            : [],
         });
       }
+    }
 
+    const createdQDocs =
+      questionPayloads.length > 0 ? await Question.insertMany(questionPayloads) : [];
+
+    const formattedQuestionBanks: QuestionBankCategory[] = [];
+    let qOffset = 0;
+    for (let catIdx = 0; catIdx < parsed.categories.length; catIdx++) {
+      const catPayload = categoryPayloads[catIdx];
+      const len = questionCountsPerCat[catIdx] || 0;
+      const slice = createdQDocs.slice(qOffset, qOffset + len);
+      qOffset += len;
       formattedQuestionBanks.push({
-        category: categoryTitle,
-        count,
-        icon,
-        color,
-        questions: questionsList,
+        category: catPayload.category_title,
+        count: catPayload.count,
+        icon: catPayload.icon,
+        color: catPayload.color,
+        questions: slice.map((qDoc: any) => ({
+          id: qDoc._id.toString(),
+          q: qDoc.question,
+          answer: qDoc.answer,
+          keyPoints: Array.isArray(qDoc.tags) ? qDoc.tags : [],
+        })),
       });
     }
 
-    // 7. Persist 7-Day Study Plan to MongoDB directly according to left-side question categories & questions
+    // 7. Persist 7-Day Study Plan to MongoDB in one batch
     const generatedStudyPlan = buildStudyPlanFromCategories(
       resolvedJobTitle,
       formattedQuestionBanks,
       createdCatDocs
     );
 
-    const formattedStudyPlan: StudyPlanItem[] = [];
+    const studyPlanPayloads = generatedStudyPlan.map((sp) => ({
+      user_id: userObjectId,
+      job_resume_id: latestJobResume._id,
+      question_bank_id: sp.questionBankId ? new Types.ObjectId(sp.questionBankId) : undefined,
+      day: sp.day,
+      topic: sp.focus,
+      focus: sp.focus,
+      total_questions: sp.items,
+      items: sp.items,
+      status: sp.status,
+      category_title: sp.categoryTitle,
+      category_icon: sp.categoryIcon,
+      category_color: sp.categoryColor,
+      key_questions: sp.keyQuestions || [],
+    }));
 
-    for (const sp of generatedStudyPlan) {
-      const createdSp = await StudyPlan.create({
-        user_id: userObjectId,
-        job_resume_id: latestJobResume._id,
-        question_bank_id: sp.questionBankId ? new Types.ObjectId(sp.questionBankId) : undefined,
-        day: sp.day,
-        topic: sp.focus,
-        focus: sp.focus,
-        total_questions: sp.items,
-        items: sp.items,
-        status: sp.status,
-        category_title: sp.categoryTitle,
-        category_icon: sp.categoryIcon,
-        category_color: sp.categoryColor,
-        key_questions: sp.keyQuestions || [],
-      });
+    const createdStudyDocs =
+      studyPlanPayloads.length > 0 ? await StudyPlan.insertMany(studyPlanPayloads) : [];
 
-      formattedStudyPlan.push({
-        ...sp,
-        id: createdSp._id.toString(),
-      });
-    }
+    const formattedStudyPlan: StudyPlanItem[] = generatedStudyPlan.map((sp, idx) => ({
+      ...sp,
+      id: createdStudyDocs[idx]?._id?.toString() || sp.id,
+    }));
 
     const totalQuestions = formattedQuestionBanks.reduce(
       (acc, b) => acc + (b.count || b.questions.length),

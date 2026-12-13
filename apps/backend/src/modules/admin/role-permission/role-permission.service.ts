@@ -56,17 +56,33 @@ export const DEFAULT_ROLES = [
   },
 ];
 
+const ROLES_CACHE_TTL_MS = 60_000;
+let cachedRolesResult: { roles: any[]; availablePermissions: typeof AVAILABLE_PERMISSIONS } | null = null;
+let cachedRolesExpiresAt = 0;
+
+export function invalidateRolesPermissionsCache(): void {
+  cachedRolesResult = null;
+  cachedRolesExpiresAt = 0;
+}
+
 export async function getRolesPermissionsService() {
-  let roles = await RolePermissionModel.find().sort({ createdAt: 1 });
+  const now = Date.now();
+  if (cachedRolesResult && cachedRolesExpiresAt > now) {
+    return cachedRolesResult;
+  }
+
+  let roles = await RolePermissionModel.find().sort({ createdAt: 1 }).lean();
 
   if (roles.length === 0) {
     roles = (await RolePermissionModel.insertMany(DEFAULT_ROLES as any)) as any;
   }
 
-  return {
+  cachedRolesResult = {
     roles,
     availablePermissions: AVAILABLE_PERMISSIONS,
   };
+  cachedRolesExpiresAt = Date.now() + ROLES_CACHE_TTL_MS;
+  return cachedRolesResult;
 }
 
 export async function updateRolePermissionsService(
@@ -85,6 +101,7 @@ export async function updateRolePermissionsService(
   if (data.description) role.description = data.description;
 
   await role.save();
+  invalidateRolesPermissionsCache();
 
   await logAdminActivity(
     `Updated permissions matrix for role "${role.name}"`,
@@ -110,6 +127,7 @@ export async function createRoleService(data: {
     usersCount: 0,
     isSystem: false,
   });
+  invalidateRolesPermissionsCache();
 
   return newRole;
 }

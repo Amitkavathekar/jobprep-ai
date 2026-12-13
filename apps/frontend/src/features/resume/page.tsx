@@ -532,10 +532,14 @@ export default function ResumePage() {
             sessionStorage.setItem(`jobprep_uploaded_resume_data_${uid}`, base64)
             sessionStorage.setItem(`jobprep_uploaded_resume_name_${uid}`, file.name)
             sessionStorage.setItem(`jobprep_uploaded_resume_type_${uid}`, file.type)
+            sessionStorage.removeItem("jobprep_uploaded_resume_data")
+            sessionStorage.removeItem("jobprep_uploaded_resume_name")
+            sessionStorage.removeItem("jobprep_uploaded_resume_type")
+          } else {
+            sessionStorage.setItem("jobprep_uploaded_resume_data", base64)
+            sessionStorage.setItem("jobprep_uploaded_resume_name", file.name)
+            sessionStorage.setItem("jobprep_uploaded_resume_type", file.type)
           }
-          sessionStorage.setItem("jobprep_uploaded_resume_data", base64)
-          sessionStorage.setItem("jobprep_uploaded_resume_name", file.name)
-          sessionStorage.setItem("jobprep_uploaded_resume_type", file.type)
         } catch (e) {
           console.warn("Could not cache file data in sessionStorage:", e)
         }

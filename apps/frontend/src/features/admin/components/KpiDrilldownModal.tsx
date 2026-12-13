@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { AdminUser } from "@/types";
 import EmptyState from "./EmptyState";
 
-export type KpiModalType = "total" | "active" | "unsubscribed" | "interviews";
+export type KpiModalType = "total" | "active" | "unsubscribed" | "suspended";
 
 export interface KpiDrilldownModalProps {
   type: KpiModalType;
@@ -27,7 +27,7 @@ const getPlanTextColor = (plan?: string) => {
 };
 
 export default function KpiDrilldownModal({
-  type,
+  type: _type,
   title,
   icon = "📋",
   filterLabel,
@@ -56,8 +56,6 @@ export default function KpiDrilldownModal({
     const start = (safePage - 1) * pageSize;
     return users.slice(start, start + pageSize);
   }, [users, safePage, pageSize]);
-
-  const showMockColumn = type === "interviews";
 
   return (
     <div
@@ -206,9 +204,6 @@ export default function KpiDrilldownModal({
                     <th style={{ padding: "10px 12px", fontWeight: 700 }}>STATUS</th>
                     <th style={{ padding: "10px 12px", fontWeight: 700 }}>JOINED DATE</th>
                     <th style={{ padding: "10px 12px", fontWeight: 700 }}>TOTAL SPENT</th>
-                    {showMockColumn && (
-                      <th style={{ padding: "10px 12px", fontWeight: 700 }}>MOCKS</th>
-                    )}
                     <th style={{ padding: "10px 12px", fontWeight: 700, textAlign: "right" }}>
                       ACTION
                     </th>
@@ -314,19 +309,6 @@ export default function KpiDrilldownModal({
                         >
                           {u.spent}
                         </td>
-
-                        {showMockColumn && (
-                          <td
-                            style={{
-                              padding: "14px 12px",
-                              color: "#ff8a00",
-                              fontWeight: 700,
-                              fontSize: 13,
-                            }}
-                          >
-                            {u.mockCount || 0}
-                          </td>
-                        )}
 
                         <td style={{ padding: "14px 12px", textAlign: "right" }}>
                           <button

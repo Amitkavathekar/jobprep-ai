@@ -1,6 +1,7 @@
 import type { UserProfile, Education } from "@/types";
 import { STORAGE_KEYS, CUSTOM_EVENTS } from "@/constants";
 import { getCachedUser } from "@/services/userService";
+import { isJwtTokenValid } from "@/lib/token";
 
 /**
  * Safely retrieve the stored user ID from local storage.
@@ -18,12 +19,14 @@ export function getStoredUserId(): string {
 }
 
 /**
- * Safely retrieve the auth token from local storage.
+ * Safely retrieve a valid auth token from local storage.
  */
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return localStorage.getItem(STORAGE_KEYS.TOKEN);
+    const token = localStorage.getItem(STORAGE_KEYS.TOKEN);
+    if (!token || !isJwtTokenValid(token)) return null;
+    return token;
   } catch {
     return null;
   }

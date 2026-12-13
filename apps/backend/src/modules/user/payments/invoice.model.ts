@@ -261,6 +261,7 @@ const InvoiceSchema = new Schema<IInvoice>(
 );
 
 InvoiceSchema.index({ userId: 1, paymentDate: -1 });
+InvoiceSchema.index({ webhookEventIds: 1 });
 
 export const InvoiceModel = model<IInvoice>("Invoice", InvoiceSchema);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { memo, useState, useEffect, useRef, useMemo, useCallback, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -785,6 +785,49 @@ export function getSectionMeta(title: string, isHeader?: boolean) {
   return { label: "Resume Section", icon: "📄", color: "#94a3b8" };
 }
 
+interface IsolatedResumeToolbarHeaderProps {
+  previewRef: RefObject<TemplateResumePreviewHandle | null>;
+  mode: PreviewEditorMode;
+  sections: ResumeSectionItem[];
+  onModeChange: (mode: PreviewEditorMode) => void;
+  onExportPdf: () => void | Promise<void>;
+  onAiCommand: () => void;
+  registerSnapshotSetter: (
+    setter: ((next: ResumePreviewToolbarSnapshot | null) => void) | null
+  ) => void;
+}
+
+const IsolatedResumeToolbarHeader = memo(function IsolatedResumeToolbarHeader({
+  previewRef,
+  mode,
+  sections,
+  onModeChange,
+  onExportPdf,
+  onAiCommand,
+  registerSnapshotSetter,
+}: IsolatedResumeToolbarHeaderProps) {
+  const [snapshot, setSnapshot] = useState<ResumePreviewToolbarSnapshot | null>(null);
+
+  useEffect(() => {
+    registerSnapshotSetter(setSnapshot);
+    return () => {
+      registerSnapshotSetter(null);
+    };
+  }, [registerSnapshotSetter]);
+
+  return (
+    <ResumePlateToolbarHeader
+      previewRef={previewRef}
+      snapshot={snapshot}
+      mode={mode}
+      sections={sections}
+      onModeChange={onModeChange}
+      onExportPdf={onExportPdf}
+      onAiCommand={onAiCommand}
+    />
+  );
+});
+
 export default function ResumeEditor({
   onNavigate,
   hasActiveSubscription = false,
@@ -824,8 +867,21 @@ export default function ResumeEditor({
   const activeTemplateDocRef = useRef<ResumeDocument | null>(null);
   const resumePreviewRef = useRef<TemplateResumePreviewHandle | null>(null);
   const suggestionsContainerRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarSnapshot, setToolbarSnapshot] =
-    useState<ResumePreviewToolbarSnapshot | null>(null);
+  const toolbarSnapshotSetterRef = useRef<
+    ((next: ResumePreviewToolbarSnapshot | null) => void) | null
+  >(null);
+  const registerToolbarSnapshotSetter = useCallback(
+    (setter: ((next: ResumePreviewToolbarSnapshot | null) => void) | null) => {
+      toolbarSnapshotSetterRef.current = setter;
+    },
+    []
+  );
+  const handleToolbarStateChange = useCallback(
+    (next: ResumePreviewToolbarSnapshot | null) => {
+      toolbarSnapshotSetterRef.current?.(next);
+    },
+    []
+  );
   const [previewEditorMode, setPreviewEditorMode] =
     useState<PreviewEditorMode>("editing");
 
@@ -1325,27 +1381,43 @@ export default function ResumeEditor({
     };
   }, []);
 
-  // Sync final edited resume to localStorage whenever editorSections changes
+  const editorSectionsSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestEditorSectionsRef = useRef<ResumeSectionItem[]>(editorSections);
+  latestEditorSectionsRef.current = editorSections;
+
+  // Debounced sync of final edited resume to localStorage to avoid blocking typing
   useEffect(() => {
     if (!editorSections || editorSections.length === 0) return;
-    try {
-      const userId = getUserId();
-      const fullText = editorSections
-        .map((sec) => `${sec.title.toUpperCase()}\n${sec.content}`)
-        .join("\n\n");
-
-      const now = String(Date.now());
-      if (userId) {
-        localStorage.setItem(`jobprep_final_resume_sections_${userId}`, JSON.stringify(editorSections));
-        localStorage.setItem(`jobprep_final_resume_text_${userId}`, fullText);
-        localStorage.setItem(`jobprep_final_resume_updated_at_${userId}`, now);
-      }
-      localStorage.setItem("jobprep_final_resume_sections", JSON.stringify(editorSections));
-      localStorage.setItem("jobprep_final_resume_text", fullText);
-      localStorage.setItem("jobprep_final_resume_updated_at", now);
-    } catch (e) {
-      console.warn("Could not sync final resume to localStorage:", e);
+    if (editorSectionsSyncTimerRef.current) {
+      clearTimeout(editorSectionsSyncTimerRef.current);
     }
+    editorSectionsSyncTimerRef.current = setTimeout(() => {
+      try {
+        const userId = getUserId();
+        const fullText = editorSections
+          .map((sec) => `${sec.title.toUpperCase()}\n${sec.content}`)
+          .join("\n\n");
+
+        const now = String(Date.now());
+        if (userId) {
+          localStorage.setItem(`jobprep_final_resume_sections_${userId}`, JSON.stringify(editorSections));
+          localStorage.setItem(`jobprep_final_resume_text_${userId}`, fullText);
+          localStorage.setItem(`jobprep_final_resume_updated_at_${userId}`, now);
+        }
+        localStorage.setItem("jobprep_final_resume_sections", JSON.stringify(editorSections));
+        localStorage.setItem("jobprep_final_resume_text", fullText);
+        localStorage.setItem("jobprep_final_resume_updated_at", now);
+      } catch (e) {
+        console.warn("Could not sync final resume to localStorage:", e);
+      }
+    }, 350);
+
+    return () => {
+      if (editorSectionsSyncTimerRef.current) {
+        clearTimeout(editorSectionsSyncTimerRef.current);
+        editorSectionsSyncTimerRef.current = null;
+      }
+    };
   }, [editorSections]);
 
   const persistSuggestionStatuses = (updatedSuggestions: Suggestion[]) => {
@@ -1673,13 +1745,20 @@ export default function ResumeEditor({
     toast.success("Edited suggestion applied to your resume!");
   };
 
-  const handleStructuredResumeChange = (updated: ParsedResumeRecord) => {
+  const parsedResumeRecordRef = useRef<ParsedResumeRecord | null>(parsedResumeRecord);
+  parsedResumeRecordRef.current = parsedResumeRecord;
+  const baseParsedResumeRef = useRef<ParsedResumeRecord | null>(baseParsedResume);
+  baseParsedResumeRef.current = baseParsedResume;
+  const sectionOrderRef = useRef<string[]>(sectionOrder);
+  sectionOrderRef.current = sectionOrder;
+
+  const handleStructuredResumeChange = useCallback((updated: ParsedResumeRecord) => {
     setParsedResumeRecord(updated);
     setBaseParsedResume(updated);
     if (updated.candidate_name) {
       setCandidateName(updated.candidate_name);
     }
-    const nextOrder = getVisibleSectionKeys(updated, sectionOrder);
+    const nextOrder = getVisibleSectionKeys(updated, sectionOrderRef.current);
     setSectionOrder(nextOrder);
     setEditorSections(buildOrderedSectionsFromRecord(updated, nextOrder));
 
@@ -1698,11 +1777,12 @@ export default function ResumeEditor({
 
     persistEditorStructuredState(updated, nextOrder, updated);
     syncStructuredResumeToMongo(updated);
-  };
+  }, []);
 
-  const handleMoveStructuredSection = (sectionKey: string, direction: "up" | "down") => {
-    if (!parsedResumeRecord) return;
-    const currentOrder = getVisibleSectionKeys(parsedResumeRecord, sectionOrder);
+  const handleMoveStructuredSection = useCallback((sectionKey: string, direction: "up" | "down") => {
+    const currentRecord = parsedResumeRecordRef.current;
+    if (!currentRecord) return;
+    const currentOrder = getVisibleSectionKeys(currentRecord, sectionOrderRef.current);
     const idx = currentOrder.indexOf(sectionKey);
     if (idx === -1) return;
     const targetIdx = direction === "up" ? idx - 1 : idx + 1;
@@ -1720,8 +1800,9 @@ export default function ResumeEditor({
       },
     });
 
-    const nextLive = attachOrder(parsedResumeRecord);
-    const nextBase = baseParsedResume ? attachOrder(baseParsedResume) : nextLive;
+    const nextLive = attachOrder(currentRecord);
+    const currentBase = baseParsedResumeRef.current;
+    const nextBase = currentBase ? attachOrder(currentBase) : nextLive;
 
     setSectionOrder(nextOrder);
     setParsedResumeRecord(nextLive);
@@ -1729,10 +1810,11 @@ export default function ResumeEditor({
     setEditorSections(buildOrderedSectionsFromRecord(nextLive, nextOrder));
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
     syncStructuredResumeToMongo(nextLive);
-  };
+  }, []);
 
-  const handleRemoveStructuredSection = (sectionKey: string, sectionTitle: string) => {
-    if (!parsedResumeRecord) return;
+  const handleRemoveStructuredSection = useCallback((sectionKey: string, sectionTitle: string) => {
+    const currentRecord = parsedResumeRecordRef.current;
+    if (!currentRecord) return;
     if (!confirm(`Remove "${sectionTitle}" section?`)) return;
 
     const stripKey = (rec: ParsedResumeRecord): ParsedResumeRecord => {
@@ -1800,11 +1882,12 @@ export default function ResumeEditor({
       return rec;
     };
 
-    const nextLiveRaw = stripKey(parsedResumeRecord);
-    const nextBaseRaw = baseParsedResume ? stripKey(baseParsedResume) : nextLiveRaw;
+    const nextLiveRaw = stripKey(currentRecord);
+    const currentBase = baseParsedResumeRef.current;
+    const nextBaseRaw = currentBase ? stripKey(currentBase) : nextLiveRaw;
     const nextOrder = getVisibleSectionKeys(
       nextLiveRaw,
-      sectionOrder.filter((k) => k !== sectionKey)
+      sectionOrderRef.current.filter((k) => k !== sectionKey)
     );
     const nextLive: ParsedResumeRecord = {
       ...nextLiveRaw,
@@ -1822,7 +1905,7 @@ export default function ResumeEditor({
     persistEditorStructuredState(nextLive, nextOrder, nextBase);
     syncStructuredResumeToMongo(nextLive);
     toast.info(`Removed "${sectionTitle}" section.`);
-  };
+  }, []);
 
   const handleAddSection = () => {
     if (!parsedResumeRecord) return;
@@ -1878,6 +1961,23 @@ export default function ResumeEditor({
   );
   const handlePreviewDocChange = useCallback((doc: ResumeDocument) => {
     activeTemplateDocRef.current = doc;
+  }, []);
+
+  const handleExportTemplatePdfRef = useRef(handleExportTemplatePdf);
+  handleExportTemplatePdfRef.current = handleExportTemplatePdf;
+
+  const handleToolbarExportPdf = useCallback(() => {
+    return handleExportTemplatePdfRef.current(
+      previewingTemplateId || selectedTemplateId || DEFAULT_TEMPLATE_ID
+    );
+  }, [previewingTemplateId, selectedTemplateId]);
+
+  const handleToolbarAiCommand = useCallback(() => {
+    suggestionsContainerRef.current?.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+    toast.info("Review or apply AI Refactor Suggestions in the left panel.");
   }, []);
 
   const handleDownload = async () => {
@@ -2604,26 +2704,14 @@ export default function ResumeEditor({
             </div>
 
             {parsedResumeRecord && (
-              <ResumePlateToolbarHeader
+              <IsolatedResumeToolbarHeader
                 previewRef={resumePreviewRef}
-                snapshot={toolbarSnapshot}
                 mode={previewEditorMode}
                 sections={editorSections}
                 onModeChange={setPreviewEditorMode}
-                onExportPdf={() =>
-                  handleExportTemplatePdf(
-                    previewingTemplateId || selectedTemplateId || DEFAULT_TEMPLATE_ID
-                  )
-                }
-                onAiCommand={() => {
-                  suggestionsContainerRef.current?.scrollTo({
-                    top: 0,
-                    behavior: "smooth",
-                  });
-                  toast.info(
-                    "Review or apply AI Refactor Suggestions in the left panel."
-                  );
-                }}
+                onExportPdf={handleToolbarExportPdf}
+                onAiCommand={handleToolbarAiCommand}
+                registerSnapshotSetter={registerToolbarSnapshotSetter}
               />
             )}
 
@@ -2689,7 +2777,7 @@ export default function ResumeEditor({
                     latestAppliedTerm={lastAppliedText}
                     onResumeChange={handleStructuredResumeChange}
                     onDocChange={handlePreviewDocChange}
-                    onToolbarStateChange={setToolbarSnapshot}
+                    onToolbarStateChange={handleToolbarStateChange}
                     onMoveSection={handleMoveStructuredSection}
                     onRemoveSection={handleRemoveStructuredSection}
                   />

@@ -52,7 +52,6 @@ export default function FloatingSupportWidget() {
         if (data) setSubInfo(data);
       });
     };
-    syncSub();
 
     const handleOpen = () => {
       syncSub();
@@ -82,6 +81,11 @@ export default function FloatingSupportWidget() {
   };
 
   useEffect(() => {
+    if (isOpen && !subInfo) {
+      fetchMySubscriptionApi().then((data) => {
+        if (data) setSubInfo(data);
+      });
+    }
     if (isOpen && activeTab === "history") {
       loadMyTickets();
     }

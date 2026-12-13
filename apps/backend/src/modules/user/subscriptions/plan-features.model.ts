@@ -30,6 +30,8 @@ const PlanFeatureSchema = new Schema(
   }
 );
 
+PlanFeatureSchema.index({ membershipPlanId: 1 });
+
 export const PlanFeatureModel = model(
   "PlanFeature",
   PlanFeatureSchema

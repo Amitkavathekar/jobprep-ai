@@ -82,6 +82,9 @@ const UserNotificationSchema = new Schema(
   }
 );
 
+UserNotificationSchema.index({ audience: 1, targetUserId: 1, createdAt: -1 });
+UserNotificationSchema.index({ expiresAt: 1 });
+
 export const UserNotificationModel = model<IUserNotification>(
   "UserNotification",
   UserNotificationSchema

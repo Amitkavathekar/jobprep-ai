@@ -13,11 +13,12 @@ export const getDashboardStats = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { period, startDate, endDate } = req.query as any;
+    const { period, startDate, endDate, status } = req.query as any;
     const stats = await getDashboardStatsService({
       period,
       startDate,
       endDate,
+      status,
     });
 
     res.status(HTTP_STATUS.OK).json({
@@ -37,11 +38,12 @@ export const getDashboardCandidates = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { period, startDate, endDate, page, limit } = req.query as any;
+    const { period, startDate, endDate, status, page, limit } = req.query as any;
     const result = await getDashboardCandidatesService({
       period,
       startDate,
       endDate,
+      status,
       page: page ? Number(page) : 1,
       limit: limit ? Number(limit) : 8,
     });
@@ -63,11 +65,12 @@ export const getDashboardDrilldown = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { type = "total", period, startDate, endDate } = req.query as any;
+    const { type = "total", period, startDate, endDate, status } = req.query as any;
     const candidates = await getDashboardDrilldownService(type, {
       period,
       startDate,
       endDate,
+      status,
     });
 
     res.status(HTTP_STATUS.OK).json({

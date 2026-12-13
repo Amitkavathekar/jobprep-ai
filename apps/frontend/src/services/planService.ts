@@ -4,6 +4,14 @@ import { logAdminActivity } from "./activityLogService";
 
 // In-memory cache for fast synchronous access fetched dynamically from MongoDB database
 let inMemoryPlans: PlanData[] = [];
+let inMemoryPlansFetchedAt = 0;
+let inflightPlansRequest: Promise<PlanData[]> | null = null;
+const PLANS_CLIENT_CACHE_TTL_MS = 15_000;
+
+function invalidateClientPlansCache(): void {
+  inMemoryPlansFetchedAt = 0;
+  inflightPlansRequest = null;
+}
 
 // Clean up any legacy localStorage entry so plans are never stored in localStorage
 if (typeof window !== "undefined") {
@@ -15,27 +23,47 @@ if (typeof window !== "undefined") {
 /**
  * Fetch all membership plans directly from the MongoDB database via backend API
  */
-export async function fetchPlansApi(): Promise<PlanData[]> {
-  try {
-    const res = await api.get("/admin/plans");
-    if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
-      inMemoryPlans = res.data.data;
-      return inMemoryPlans;
-    }
-  } catch (err) {
-    try {
-      // Fallback to subscriptions endpoint
-      const subRes = await api.get("/subscriptions/plans");
-      if (subRes.data?.success && Array.isArray(subRes.data.data) && subRes.data.data.length > 0) {
-        inMemoryPlans = subRes.data.data;
-        return inMemoryPlans;
-      }
-    } catch (fallbackErr) {
-      console.warn("Could not fetch plans from database, using cached plans:", fallbackErr);
-    }
+export async function fetchPlansApi(options?: { force?: boolean }): Promise<PlanData[]> {
+  if (
+    !options?.force &&
+    inMemoryPlans.length > 0 &&
+    Date.now() - inMemoryPlansFetchedAt < PLANS_CLIENT_CACHE_TTL_MS
+  ) {
+    return inMemoryPlans;
   }
 
-  return inMemoryPlans;
+  if (!options?.force && inflightPlansRequest) {
+    return inflightPlansRequest;
+  }
+
+  inflightPlansRequest = (async () => {
+    try {
+      const res = await api.get("/admin/plans");
+      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        inMemoryPlans = res.data.data;
+        inMemoryPlansFetchedAt = Date.now();
+        return inMemoryPlans;
+      }
+    } catch {
+      try {
+        // Fallback to subscriptions endpoint
+        const subRes = await api.get("/subscriptions/plans");
+        if (subRes.data?.success && Array.isArray(subRes.data.data) && subRes.data.data.length > 0) {
+          inMemoryPlans = subRes.data.data;
+          inMemoryPlansFetchedAt = Date.now();
+          return inMemoryPlans;
+        }
+      } catch (fallbackErr) {
+        console.warn("Could not fetch plans from database, using cached plans:", fallbackErr);
+      }
+    }
+
+    return inMemoryPlans;
+  })().finally(() => {
+    inflightPlansRequest = null;
+  });
+
+  return inflightPlansRequest;
 }
 
 /**
@@ -51,6 +79,7 @@ export async function createPlanApi(plan: PlanData): Promise<PlanData> {
 
   // Update in-memory cache (NOT localStorage)
   inMemoryPlans = [...inMemoryPlans.filter((p) => p.id !== createdPlan.id), createdPlan];
+  inMemoryPlansFetchedAt = Date.now();
 
   logAdminActivity({
     action: `Added new membership plan "${createdPlan.name}" (₹${createdPlan.priceINR} / ${createdPlan.duration})`,
@@ -78,6 +107,7 @@ export async function updatePlanApi(id: string, updates: Partial<PlanData>): Pro
 
   // Update in-memory cache (NOT localStorage)
   inMemoryPlans = inMemoryPlans.map((p) => (p.id === id ? updatedPlan : p));
+  inMemoryPlansFetchedAt = Date.now();
 
   logAdminActivity({
     action: `Updated membership plan "${updatedPlan.name || id}" (Price set to ₹${updatedPlan.priceINR})`,
@@ -117,6 +147,7 @@ export async function deletePlanApi(id: string): Promise<boolean> {
 
   const planToDelete = inMemoryPlans.find((p) => p.id === id);
   inMemoryPlans = inMemoryPlans.filter((p) => p.id !== id);
+  invalidateClientPlansCache();
 
   logAdminActivity({
     action: `Deleted membership plan "${planToDelete?.name || id}"`,

@@ -208,6 +208,10 @@ const MembershipPlanSchema = new Schema(
   }
 );
 
+MembershipPlanSchema.index({ status: 1, sellingPrice: 1 });
+MembershipPlanSchema.index({ status: 1, durationMonths: 1 });
+MembershipPlanSchema.index({ name: 1 });
+
 export const MembershipPlanModel = model<IMembershipPlan>(
   "MembershipPlan",
   MembershipPlanSchema

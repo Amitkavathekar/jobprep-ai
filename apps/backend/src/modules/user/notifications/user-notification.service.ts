@@ -1,8 +1,19 @@
 import { Types } from "mongoose";
 import { UserNotificationModel } from "./user-notification.model";
 import { NotificationSettingModel } from "../../admin/notification-setting/notification-setting.model";
-import { ensureDefaultNotificationSettings } from "../../admin/notification-setting/notification-setting.service";
+import {
+  ensureDefaultNotificationSettings,
+  getNotificationSettingsService,
+} from "../../admin/notification-setting/notification-setting.service";
 import { CouponModel } from "../../admin/coupon/coupon.model";
+
+const COUPON_SYNC_TTL_MS = 60_000;
+let lastCouponSyncAt = 0;
+let inflightCouponSync: Promise<void> | null = null;
+
+export function invalidateCouponNotificationSync(): void {
+  lastCouponSyncAt = 0;
+}
 
 export function parseCouponExpiryEnd(expiryDate?: string): Date | null {
   if (!expiryDate || typeof expiryDate !== "string") return null;
@@ -29,6 +40,7 @@ export async function upsertCouponWebsiteNotification(coupon: any): Promise<void
 
   if (coupon.status !== "Active" || isExpired) {
     await UserNotificationModel.deleteOne({ notificationId });
+    invalidateCouponNotificationSync();
     return;
   }
 
@@ -73,6 +85,7 @@ export async function upsertCouponWebsiteNotification(coupon: any): Promise<void
     },
     { upsert: true, new: true }
   );
+  invalidateCouponNotificationSync();
 }
 
 export async function removeCouponWebsiteNotification(couponOrId: any): Promise<void> {
@@ -84,42 +97,110 @@ export async function removeCouponWebsiteNotification(couponOrId: any): Promise<
       : buildCouponNotificationId(couponOrId);
 
   await UserNotificationModel.deleteOne({ notificationId });
+  invalidateCouponNotificationSync();
 }
 
-export async function syncActiveCouponWebsiteNotifications(): Promise<void> {
-  const couponRule = await NotificationSettingModel.findOne({
-    notificationId: "notif-mon-3",
-  }).lean();
-
-  if (!couponRule || !couponRule.enabled || couponRule.channel !== "website") {
+export async function syncActiveCouponWebsiteNotifications(settingsList?: any[]): Promise<void> {
+  if (Date.now() - lastCouponSyncAt < COUPON_SYNC_TTL_MS) {
     return;
   }
+  if (inflightCouponSync) {
+    return inflightCouponSync;
+  }
 
-  const coupons = await CouponModel.find({ status: "Active" }).lean();
-  const activeNotifIds = new Set<string>();
+  inflightCouponSync = (async () => {
+    const couponRule = settingsList
+      ? settingsList.find((s) => s.notificationId === "notif-mon-3")
+      : await NotificationSettingModel.findOne({
+          notificationId: "notif-mon-3",
+        }).lean();
 
-  for (const coupon of coupons) {
-    const expiresAt = parseCouponExpiryEnd(coupon.expiryDate);
-    if (!expiresAt || expiresAt > new Date()) {
-      activeNotifIds.add(buildCouponNotificationId(coupon));
-      await upsertCouponWebsiteNotification(coupon);
+    if (!couponRule || !couponRule.enabled || couponRule.channel !== "website") {
+      lastCouponSyncAt = Date.now();
+      return;
     }
-  }
 
-  const existingCouponNotifs = await UserNotificationModel.find({
-    ruleId: "notif-mon-3",
-    type: "coupon",
-  })
-    .select("notificationId")
-    .lean();
+    const now = new Date();
+    const [coupons, existingCouponNotifs] = await Promise.all([
+      CouponModel.find({ status: "Active" }).lean(),
+      UserNotificationModel.find({
+        ruleId: "notif-mon-3",
+        type: "coupon",
+      })
+        .select("notificationId")
+        .lean(),
+    ]);
 
-  const staleIds = existingCouponNotifs
-    .map((item) => item.notificationId)
-    .filter((id) => !activeNotifIds.has(id));
+    const activeNotifIds = new Set<string>();
+    const bulkOps: any[] = [];
 
-  if (staleIds.length > 0) {
-    await UserNotificationModel.deleteMany({ notificationId: { $in: staleIds } });
-  }
+    for (const coupon of coupons) {
+      const expiresAt = parseCouponExpiryEnd(coupon.expiryDate);
+      if (!expiresAt || expiresAt > now) {
+        const notificationId = buildCouponNotificationId(coupon);
+        activeNotifIds.add(notificationId);
+        const discountLabel =
+          coupon.discountType === "Percentage"
+            ? `${coupon.discountValue}% OFF`
+            : `₹${coupon.discountValue} OFF`;
+        const plansLabel =
+          Array.isArray(coupon.applicablePlans) && coupon.applicablePlans.length > 0
+            ? coupon.applicablePlans.join(", ")
+            : "All Plans";
+        const title = `Exclusive Coupon: ${coupon.code} (${discountLabel})`;
+        const message = `Use promo code ${coupon.code} to get ${discountLabel} on ${plansLabel}${
+          coupon.expiryDate ? `. Valid until ${coupon.expiryDate}` : ""
+        }.`;
+
+        bulkOps.push({
+          updateOne: {
+            filter: { notificationId },
+            update: {
+              $set: {
+                ruleId: "notif-mon-3",
+                type: "coupon",
+                title,
+                message,
+                audience: "all",
+                targetUserId: null,
+                metadata: {
+                  couponCode: coupon.code,
+                  discountType: coupon.discountType,
+                  discountValue: coupon.discountValue,
+                  applicablePlans: coupon.applicablePlans || ["All Plans"],
+                  expiryDate: coupon.expiryDate || "",
+                },
+                expiresAt,
+              },
+              $setOnInsert: {
+                notificationId,
+                readBy: [],
+                dismissedBy: [],
+              },
+            },
+            upsert: true,
+          },
+        });
+      }
+    }
+
+    const staleIds = existingCouponNotifs
+      .map((item) => item.notificationId)
+      .filter((id) => !activeNotifIds.has(id));
+
+    await Promise.all([
+      bulkOps.length > 0 ? UserNotificationModel.bulkWrite(bulkOps) : Promise.resolve(),
+      staleIds.length > 0
+        ? UserNotificationModel.deleteMany({ notificationId: { $in: staleIds } })
+        : Promise.resolve(),
+    ]);
+
+    lastCouponSyncAt = Date.now();
+  })().finally(() => {
+    inflightCouponSync = null;
+  });
+
+  return inflightCouponSync;
 }
 
 export async function createWebsiteNotificationService(params: {
@@ -172,11 +253,41 @@ function buildUserAudienceFilter(userId: string) {
   return audienceConditions;
 }
 
+const DUAL_CHANNEL_RULE_IDS = new Set(["notif-mon-1", "notif-sup-1"]);
+
+export async function getActiveMaintenanceAlertService() {
+  const rule = await NotificationSettingModel.findOne({
+    notificationId: "notif-sys-1",
+  })
+    .select("enabled")
+    .lean();
+
+  if (rule && !rule.enabled) {
+    return null;
+  }
+
+  const now = new Date();
+  return UserNotificationModel.findOne({
+    ruleId: "notif-sys-1",
+    type: "maintenance",
+    audience: "all",
+    createdAt: { $lte: now },
+    $or: [
+      { expiresAt: null },
+      { expiresAt: { $exists: false } },
+      { expiresAt: { $gt: now } },
+    ],
+  })
+    .sort({ createdAt: -1 })
+    .select("message")
+    .lean();
+}
+
 export async function getUserNotificationsService(userId: string) {
   await ensureDefaultNotificationSettings();
-  await syncActiveCouponWebsiteNotifications();
+  const settings = await getNotificationSettingsService();
+  await syncActiveCouponWebsiteNotifications(settings);
 
-  const settings = await NotificationSettingModel.find().lean();
   const settingsMap = new Map<string, { enabled: boolean; channel: string }>();
   for (const s of settings) {
     settingsMap.set(s.notificationId, { enabled: s.enabled, channel: s.channel });
@@ -204,7 +315,9 @@ export async function getUserNotificationsService(userId: string) {
     .filter((doc) => {
       const rule = settingsMap.get(doc.ruleId);
       if (!rule) return true;
-      return Boolean(rule.enabled && rule.channel === "website");
+      if (!rule.enabled) return false;
+      if (DUAL_CHANNEL_RULE_IDS.has(doc.ruleId)) return true;
+      return rule.channel === "website";
     })
     .map((doc) => ({
       id: doc.notificationId || String(doc._id),

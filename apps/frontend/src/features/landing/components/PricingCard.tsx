@@ -25,13 +25,15 @@ export interface PricingPlan {
 export interface PricingCardProps {
   plan: PricingPlan;
   className?: string;
+  compact?: boolean;
 }
 
-export function PricingCard({ plan, className }: PricingCardProps) {
+export function PricingCard({ plan, className, compact = false }: PricingCardProps) {
   return (
     <div
       className={cn(
-        "relative flex flex-col justify-between rounded-3xl border p-7 text-left transition-transform duration-300 hover:-translate-y-1.5",
+        "relative flex flex-col justify-between rounded-3xl border text-left transition-transform duration-300 hover:-translate-y-1.5",
+        compact ? "p-5" : "p-7",
         plan.bgBorder || "border-white/10",
         !plan.popular && !plan.isElite ? "bg-white/5" : "",
         className
@@ -41,7 +43,7 @@ export function PricingCard({ plan, className }: PricingCardProps) {
         {plan.tag && (
           <div
             className={cn(
-              "absolute -top-3.5 right-5 rounded-full px-3 py-1 text-[10px] font-extrabold text-white shadow-lg tracking-wider",
+              "absolute -top-3 right-5 rounded-full px-3 py-0.5 text-[10px] font-extrabold text-white shadow-lg tracking-wider",
               plan.popular
                 ? "bg-gradient-to-br from-violet-600 to-pink-500"
                 : "bg-gradient-to-br from-amber-500 to-amber-700"
@@ -51,11 +53,13 @@ export function PricingCard({ plan, className }: PricingCardProps) {
           </div>
         )}
 
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-[22px] font-extrabold text-white">{plan.name}</h3>
+        <div className={cn("flex items-center justify-between", compact ? "mb-2" : "mb-3")}>
+          <h3 className={cn("font-extrabold text-white", compact ? "text-lg" : "text-[22px]")}>
+            {plan.name}
+          </h3>
           <span
             className={cn(
-              "rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold",
+              "rounded-lg border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold",
               plan.color
             )}
           >
@@ -64,23 +68,23 @@ export function PricingCard({ plan, className }: PricingCardProps) {
         </div>
 
         {plan.description && (
-          <p className="mb-3 text-xs leading-relaxed text-slate-400">
+          <p className={cn("text-xs leading-relaxed text-slate-400", compact ? "mb-2 line-clamp-2" : "mb-3")}>
             {plan.description}
           </p>
         )}
 
         <div className="mb-1 flex items-baseline gap-1.5">
-          <span className="font-mono text-3xl font-extrabold text-white">
+          <span className={cn("font-mono font-extrabold text-white", compact ? "text-2xl" : "text-3xl")}>
             ₹{plan.priceINR.toLocaleString("en-IN")}
           </span>
-          <span className="text-[13px] text-slate-400">{plan.period}</span>
+          <span className="text-xs text-slate-400">{plan.period}</span>
         </div>
-        <div className="mb-5 text-xs font-semibold text-cyan-500">
+        <div className={cn("text-xs font-semibold text-cyan-500", compact ? "mb-3" : "mb-5")}>
           Equivalent to ~{plan.moEquivalent}
         </div>
 
-        <div className="mb-5 rounded-xl border border-white/5 bg-black/25 p-3 text-xs text-slate-200">
-          <div className="flex flex-col gap-1.5">
+        <div className={cn("rounded-xl border border-white/5 bg-black/25 text-slate-200", compact ? "mb-3 p-2.5 text-[11px]" : "mb-5 p-3 text-xs")}>
+          <div className="flex flex-col gap-1">
             <div>
               🎤 <strong className="font-semibold text-white">Mock:</strong> {plan.mockLimit}
             </div>
@@ -90,13 +94,16 @@ export function PricingCard({ plan, className }: PricingCardProps) {
           </div>
         </div>
 
-        <hr className="mb-5 border-white/10" />
+        <hr className={cn("border-white/10", compact ? "mb-3" : "mb-5")} />
 
-        <ul className="mb-7 flex flex-col gap-3">
+        <ul className={cn("flex flex-col", compact ? "mb-4 gap-1.5" : "mb-7 gap-3")}>
           {plan.features.map((feat, fIdx) => (
             <li
               key={fIdx}
-              className="flex items-start gap-2.5 text-[13px] leading-tight text-slate-300"
+              className={cn(
+                "flex items-start gap-2 leading-snug text-slate-300",
+                compact ? "text-xs" : "text-[13px] leading-tight"
+              )}
             >
               <span className={cn("font-extrabold", plan.color)}>✓</span>
               <span>{feat}</span>
@@ -105,11 +112,12 @@ export function PricingCard({ plan, className }: PricingCardProps) {
         </ul>
       </div>
 
-      <Link href={plan.href || "/register"} className="w-full block">
+      <Link href={plan.href || "/login"} className="w-full block">
         <Button
-          size="lg"
+          size={compact ? "default" : "lg"}
           className={cn(
-            "min-h-[44px] w-full rounded-xl py-3 text-center text-sm font-bold transition-all hover:scale-[1.02] h-auto cursor-pointer",
+            "w-full rounded-xl text-center font-bold transition-all hover:scale-[1.02] h-auto cursor-pointer",
+            compact ? "min-h-[38px] py-2 text-xs" : "min-h-[44px] py-3 text-sm",
             plan.popular
               ? "bg-gradient-to-br from-violet-600 to-cyan-500 text-white shadow-[0_0_20px_rgba(124,58,237,0.4)] hover:opacity-95"
               : plan.isElite

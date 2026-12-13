@@ -286,6 +286,7 @@ export async function generateScorecardController(
       userId,
     });
 
+    let userSubscriptionData: any = null;
     if (userId) {
       const score = (data as any)?.overallScore || (data as any)?.score || 0;
       try {
@@ -300,21 +301,17 @@ export async function generateScorecardController(
 
       // Automatically record successful mock interview usage (failed operations do not reach here)
       try {
-        await incrementFeatureUsage(userId, "mock_interview", {
+        userSubscriptionData = await incrementFeatureUsage(userId, "mock_interview", {
           interviewType,
           score,
           roleTitle,
         });
       } catch (usageErr) {
         console.error("Failed to update Mock Interview feature usage:", usageErr);
+        try {
+          userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+        } catch {}
       }
-    }
-
-    let userSubscriptionData: any = null;
-    if (userId) {
-      try {
-        userSubscriptionData = await getUserSubscriptionAndUsage(userId);
-      } catch {}
     }
 
     res.status(HTTP_STATUS.OK).json({
@@ -349,6 +346,35 @@ export async function getMockInterviewsController(
     }
 
     const userObjectId = new Types.ObjectId(userId);
+    const countOnly = req.query?.countOnly === "1" || req.query?.summary === "1";
+
+    if (countOnly) {
+      const [reportsCount, activitiesCount, latestUsage] = await Promise.all([
+        MockInterviewsReport.countDocuments({ user_id: userObjectId }),
+        UserActivity.countDocuments({
+          user_id: userObjectId,
+          type: "mock_interview",
+        }),
+        SubscriptionUsageModel.findOne({ userId: userObjectId })
+          .sort({ createdAt: -1 })
+          .select("mockInterviewsUsed")
+          .lean(),
+      ]);
+
+      const count = Math.max(
+        reportsCount,
+        activitiesCount,
+        latestUsage?.mockInterviewsUsed || 0
+      );
+
+      res.status(HTTP_STATUS.OK).json({
+        success: true,
+        data: [],
+        count,
+      });
+      return;
+    }
+
     const [reports, activitiesCount, latestUsage] = await Promise.all([
       MockInterviewsReport.find({ user_id: userObjectId })
         .sort({ created_at: -1, createdAt: -1 })

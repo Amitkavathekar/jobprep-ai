@@ -1,15 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
 import { PlanData } from "./PlanModal";
 import { ActivityLogItem } from "@/types";
 import {
   fetchAdminUsersApi,
-  fetchDeletionRequestsApi,
   suspendUserApi,
   issueUserRefundApi,
   resetUserPasswordApi,
@@ -20,6 +18,7 @@ import { logAdminActivity } from "@/services/activityLogService";
 import { fetchDashboardStatsApi, DashboardStats } from "@/services/dashboardService";
 import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
+import AdminNotificationBell from "./AdminNotificationBell";
 import EmptyState from "./EmptyState";
 import type { KpiModalType } from "./KpiDrilldownModal";
 import { SquareSpin } from "@/components/ui/loader";
@@ -36,6 +35,7 @@ export interface AdminPanelProps {
 }
 
 type TimeframeOption = "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom";
+type UserStatusFilterOption = "All" | "Active" | "Suspended";
 
 function shiftDateString(dateStr: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
@@ -61,8 +61,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     return new Date().toISOString().split("T")[0];
   });
 
-  // Global Dashboard Timeframe Filter State
+  // Global Dashboard Timeframe & User Status Filter States
   const [dashboardDateFilter, setDashboardDateFilter] = useState<TimeframeOption>("All Time");
+  const [userStatusFilter, setUserStatusFilter] = useState<UserStatusFilterOption>("All");
   const [dashboardTablePage, setDashboardTablePage] = useState(1);
   const [cardTableFilter, setCardTableFilter] = useState<"all" | "active" | "non-plan">("all");
 
@@ -90,25 +91,32 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     });
   };
 
-  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
+  const refreshDeletionAndUsers = async () => {
+    try {
+      const loadedUsers = await fetchAdminUsersApi();
+      setUsers(loadedUsers || []);
+      setSelectedUserDetail((prev) =>
+        prev ? loadedUsers.find((u) => u.id === prev.id) || prev : null
+      );
+    } catch {}
+  };
 
   // Load real data from MongoDB, no dummy data fallback
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [statsData, loadedUsers, loadedPlans, loadedCoupons, delData] = await Promise.all([
+        const [statsData, loadedUsers, loadedPlans, loadedCoupons] = await Promise.all([
           fetchDashboardStatsApi({
             period: dashboardDateFilter,
             startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
             endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
+            status: userStatusFilter,
           }),
           fetchAdminUsersApi(),
           fetchPlansApi(),
           fetchCouponsApi(),
-          fetchDeletionRequestsApi(),
         ]);
-        setPendingDeletionCount(delData?.pendingCount || 0);
         if (statsData) {
           setDashboardStats(statsData);
         }
@@ -128,8 +136,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     loadData();
   }, []);
 
-  // Refresh stats whenever filter changes
+  const hasMountedStatsFilterRef = useRef(false);
+
+  // Refresh stats whenever filter changes (skip initial mount already fetched above)
   useEffect(() => {
+    if (!hasMountedStatsFilterRef.current) {
+      hasMountedStatsFilterRef.current = true;
+      return;
+    }
     if (
       dashboardDateFilter === "Custom" &&
       (!customStartDate || !customEndDate || customStartDate >= customEndDate)
@@ -137,14 +151,16 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       return;
     }
 
+    let cancelled = false;
     async function refreshStats() {
       try {
         const statsData = await fetchDashboardStatsApi({
           period: dashboardDateFilter,
           startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
           endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
+          status: userStatusFilter,
         });
-        if (statsData) {
+        if (!cancelled && statsData) {
           setDashboardStats(statsData);
         }
       } catch (err) {
@@ -152,37 +168,48 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       }
     }
     refreshStats();
-  }, [dashboardDateFilter, customStartDate, customEndDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [dashboardDateFilter, customStartDate, customEndDate, userStatusFilter]);
 
-  // Filter Users based on Global Date Range
+  // Filter Users based on Global Date Range & User Status
   const dashboardFilteredUsers = useMemo(() => {
-    if (dashboardDateFilter === "All Time") return users;
+    let dateFiltered = users;
 
     if (dashboardDateFilter === "Custom") {
       const start = new Date(customStartDate);
       const end = new Date(customEndDate);
       end.setHours(23, 59, 59, 999);
-      return users.filter((u) => {
+      dateFiltered = users.filter((u) => {
         if (!u.joined || u.joined === "N/A") return true;
         const jDate = new Date(u.joined);
         return jDate >= start && jDate <= end;
       });
+    } else if (dashboardDateFilter !== "All Time") {
+      let cutoffDays = 365;
+      if (dashboardDateFilter === "1 Week") cutoffDays = 7;
+      else if (dashboardDateFilter === "1 Month") cutoffDays = 30;
+      else if (dashboardDateFilter === "6 Months") cutoffDays = 180;
+      else if (dashboardDateFilter === "1 Year") cutoffDays = 365;
+
+      const cutoffTime = Date.now() - cutoffDays * 24 * 60 * 60 * 1000;
+
+      dateFiltered = users.filter((u) => {
+        if (!u.joined || u.joined === "N/A") return true;
+        const joinedDate = new Date(u.joined);
+        return joinedDate.getTime() >= cutoffTime;
+      });
     }
 
-    let cutoffDays = 365;
-    if (dashboardDateFilter === "1 Week") cutoffDays = 7;
-    else if (dashboardDateFilter === "1 Month") cutoffDays = 30;
-    else if (dashboardDateFilter === "6 Months") cutoffDays = 180;
-    else if (dashboardDateFilter === "1 Year") cutoffDays = 365;
-
-    const cutoffTime = Date.now() - cutoffDays * 24 * 60 * 60 * 1000;
-
-    return users.filter((u) => {
-      if (!u.joined || u.joined === "N/A") return true;
-      const joinedDate = new Date(u.joined);
-      return joinedDate.getTime() >= cutoffTime;
-    });
-  }, [users, dashboardDateFilter, customStartDate, customEndDate]);
+    if (userStatusFilter === "Active") {
+      return dateFiltered.filter((u) => u.status === "Active");
+    }
+    if (userStatusFilter === "Suspended") {
+      return dateFiltered.filter((u) => u.status === "Suspended");
+    }
+    return dateFiltered;
+  }, [users, dashboardDateFilter, customStartDate, customEndDate, userStatusFilter]);
 
   // Aggregate Metrics for KPI Cards (Real Data)
   const totalUsersCount = dashboardStats?.totalUsers ?? dashboardFilteredUsers.length;
@@ -192,9 +219,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   const nonPlanMembersCount =
     dashboardStats?.freeOrExpiredUsers ??
     dashboardFilteredUsers.filter((u) => u.plan === "None" || u.status === "Expired").length;
-  const mockInterviewsCount =
-    dashboardStats?.mocksCompleted ??
-    dashboardFilteredUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
+  const suspendedUsersCount =
+    dashboardStats?.suspendedUsers ??
+    dashboardFilteredUsers.filter((u) => u.status === "Suspended").length;
 
   // Plan Distribution Breakdown (Real Data)
   const planDistribution = useMemo(() => {
@@ -305,9 +332,10 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   const pageSize = 5;
   const totalTablePages = Math.ceil(directoryCandidates.length / pageSize) || 1;
+  const safeTablePage = Math.min(dashboardTablePage, totalTablePages);
   const paginatedCandidates = directoryCandidates.slice(
-    (dashboardTablePage - 1) * pageSize,
-    dashboardTablePage * pageSize
+    (safeTablePage - 1) * pageSize,
+    safeTablePage * pageSize
   );
 
   // Drilldown items for modal
@@ -318,8 +346,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       return dashboardFilteredUsers.filter((u) => Boolean(u.plan && u.plan !== "None" && u.status === "Active"));
     if (activeKpiModal.type === "unsubscribed")
       return dashboardFilteredUsers.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
-    if (activeKpiModal.type === "interviews")
-      return dashboardFilteredUsers.filter((u) => (u.mockCount || 0) > 0);
+    if (activeKpiModal.type === "suspended")
+      return dashboardFilteredUsers.filter((u) => u.status === "Suspended");
     return dashboardFilteredUsers;
   }, [activeKpiModal, dashboardFilteredUsers]);
 
@@ -331,6 +359,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
+      fetchDashboardStatsApi({
+        period: dashboardDateFilter,
+        startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
+        endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
+        status: userStatusFilter,
+      }).then((statsData) => {
+        if (statsData) setDashboardStats(statsData);
+      });
       toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
@@ -426,6 +462,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
               user={selectedUserDetail}
+              onDeletionUpdated={refreshDeletionAndUsers}
               onBack={() => setSelectedUserDetail(null)}
               onSuspend={promptSuspendUser}
               onIssueRefund={async (usr, amt) => {
@@ -454,15 +491,15 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       {/* KPI Drilldown Modal */}
       {activeKpiModal && (
         <KpiDrilldownModal
-          key={`${activeKpiModal.type}-${dashboardDateFilter}-${customStartDate}-${customEndDate}`}
+          key={`${activeKpiModal.type}-${dashboardDateFilter}-${customStartDate}-${customEndDate}-${userStatusFilter}`}
           type={activeKpiModal.type}
           title={activeKpiModal.title}
           icon={activeKpiModal.icon}
-          filterLabel={
+          filterLabel={`${
             dashboardDateFilter === "Custom"
               ? `${customStartDate} to ${customEndDate}`
               : dashboardDateFilter
-          }
+          }${userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""}`}
           users={drilldownUsers}
           onClose={() => setActiveKpiModal(null)}
           onManageUser={(u) => {
@@ -472,132 +509,175 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         />
       )}
 
-      {/* TOP HEADER & TIMEFRAME SELECTOR BAR */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-        <div className="min-w-0">
-          <h1
-            style={{
-              margin: 0,
-              fontSize: 22,
-              fontWeight: 800,
-              color: "#ffffff",
-              letterSpacing: "-0.01em",
-            }}
-          >
-            JobPrepAI Admin Module
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Real-time subscription &amp; candidate activity data
-          </p>
+      {/* TOP HEADER & SINGLE-LINE FILTER TOOLBAR */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-baseline gap-3">
+            <h1 className="whitespace-nowrap text-2xl font-extrabold tracking-tight text-white">
+              Admin Module
+            </h1>
+            <span className="hidden text-xs text-slate-400 sm:inline">
+              Real-time subscription &amp; candidate activity
+            </span>
+          </div>
+          <div>
+            <AdminNotificationBell />
+
+          </div>
         </div>
 
-        {/* TIMEFRAME Filter Capsule (Right-aligned, single row on sm+) */}
-        <div className="flex flex-col items-end gap-2 xl:shrink-0">
-          <div
-            className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap"
-          >
-            <div
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]"
-            >
-              <span>📅</span>
-              <span>TIMEFRAME:</span>
-            </div>
+        {/* Single-line glass toolbar: Notification Bell + USERS + TIMEFRAME + Custom Date Range */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[rgba(16,16,38,0.85)] px-2.5 py-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.2)] xl:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
 
-            {(["1 Week", "1 Month", "6 Months", "1 Year", "All Time", "Custom"] as const).map((filter) => {
-              const isActive = dashboardDateFilter === filter;
-              return (
-                <button
-                  key={filter}
-                  onClick={() => {
-                    setDashboardDateFilter(filter);
-                    setDashboardTablePage(1);
-                    setCardTableFilter("all");
-                  }}
-                  className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-all"
-                  style={{
-                    fontWeight: isActive ? 700 : 500,
-                    border: "none",
-                    background: isActive ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)" : "transparent",
-                    color: isActive ? "#ffffff" : "#cbd5e1",
-                    boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
-                    cursor: "pointer",
-                  }}
-                >
-                  {filter}
-                </button>
-              );
-            })}
+            <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-white/[0.03] px-1.5 py-1">
+              <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
+                <span aria-hidden="true">👤</span>
+                <span>USERS:</span>
+              </span>
+
+              {([
+                { value: "All", label: "All" },
+                { value: "Active", label: "Active" },
+                { value: "Suspended", label: "Suspended" },
+              ] as const).map((option) => {
+                const isActive = userStatusFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => {
+                      setUserStatusFilter(option.value);
+                      setDashboardTablePage(1);
+                      setCardTableFilter("all");
+                    }}
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-all"
+                    style={{
+                      fontWeight: isActive ? 700 : 500,
+                      border: "none",
+                      background: isActive
+                        ? option.value === "Suspended"
+                          ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
+                          : option.value === "Active"
+                          ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                          : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                        : "transparent",
+                      color: isActive ? "#ffffff" : "#cbd5e1",
+                      boxShadow: isActive
+                        ? option.value === "Suspended"
+                          ? "0 2px 10px rgba(239, 68, 68, 0.4)"
+                          : option.value === "Active"
+                          ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                          : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                        : "none",
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Optional Custom Date Inputs when Custom is selected */}
-          {dashboardDateFilter === "Custom" && (
-            <div
-              className="ml-auto flex w-full flex-wrap items-center justify-end gap-3 self-end rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 sm:w-fit"
-            >
-              <label style={{ fontSize: 12, color: "#94a3b8" }}>From:</label>
-              <DatePicker
-                value={customStartDate}
-                maxDate={customEndDate ? shiftDateString(customEndDate, -1) : undefined}
-                onChange={(val) => {
-                  if (val && customEndDate && val >= customEndDate) {
-                    toast.error("Start date must be earlier than end date.");
-                    return;
-                  }
-                  setCustomStartDate(val);
-                  setDashboardTablePage(1);
-                }}
-                aria-label="Custom start date"
-                style={{
-                  padding: "4px 10px",
-                  fontSize: 12,
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  borderRadius: 6,
-                  color: "white",
-                }}
-              />
-              <label style={{ fontSize: 12, color: "#94a3b8" }}>To:</label>
-              <DatePicker
-                value={customEndDate}
-                minDate={customStartDate ? shiftDateString(customStartDate, 1) : undefined}
-                onChange={(val) => {
-                  if (val && customStartDate && val <= customStartDate) {
-                    toast.error("End date must be later than start date.");
-                    return;
-                  }
-                  setCustomEndDate(val);
-                  setDashboardTablePage(1);
-                }}
-                align="end"
-                aria-label="Custom end date"
-                style={{
-                  padding: "4px 10px",
-                  fontSize: 12,
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  borderRadius: 6,
-                  color: "white",
-                }}
-              />
+          <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-white/[0.03] px-1.5 py-1 sm:flex-nowrap">
+              <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
+                <span aria-hidden="true">📅</span>
+                <span>TIMEFRAME:</span>
+              </span>
+
+              {([
+                { value: "1 Week", label: "1W" },
+                { value: "1 Month", label: "1M" },
+                { value: "6 Months", label: "6M" },
+                { value: "1 Year", label: "1Y" },
+                { value: "All Time", label: "All" },
+                { value: "Custom", label: "Custom" },
+              ] as const).map((filter) => {
+                const isActive = dashboardDateFilter === filter.value;
+                return (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    title={filter.value}
+                    onClick={() => {
+                      setDashboardDateFilter(filter.value);
+                      setDashboardTablePage(1);
+                      setCardTableFilter("all");
+                    }}
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-all"
+                    style={{
+                      fontWeight: isActive ? 700 : 500,
+                      border: "none",
+                      background: isActive
+                        ? "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                        : "transparent",
+                      color: isActive ? "#ffffff" : "#cbd5e1",
+                      boxShadow: isActive ? "0 2px 10px rgba(217, 70, 239, 0.4)" : "none",
+                    }}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            {dashboardDateFilter === "Custom" && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1 sm:flex-nowrap">
+                <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                  From:
+                </label>
+                <DatePicker
+                  value={customStartDate}
+                  maxDate={customEndDate ? shiftDateString(customEndDate, -1) : undefined}
+                  onChange={(val) => {
+                    if (val && customEndDate && val >= customEndDate) {
+                      toast.error("Start date must be earlier than end date.");
+                      return;
+                    }
+                    setCustomStartDate(val);
+                    setDashboardTablePage(1);
+                  }}
+                  aria-label="Custom start date"
+                  style={{
+                    padding: "3px 8px",
+                    fontSize: 11,
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 6,
+                    color: "white",
+                  }}
+                />
+                <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                  To:
+                </label>
+                <DatePicker
+                  value={customEndDate}
+                  minDate={customStartDate ? shiftDateString(customStartDate, 1) : undefined}
+                  onChange={(val) => {
+                    if (val && customStartDate && val <= customStartDate) {
+                      toast.error("End date must be later than start date.");
+                      return;
+                    }
+                    setCustomEndDate(val);
+                    setDashboardTablePage(1);
+                  }}
+                  align="end"
+                  aria-label="Custom end date"
+                  style={{
+                    padding: "3px 8px",
+                    fontSize: 11,
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 6,
+                    color: "white",
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
-
-      {pendingDeletionCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <span>
-            <strong>{pendingDeletionCount}</strong> pending account deletion request
-            {pendingDeletionCount === 1 ? " requires" : "s require"} Admin confirmation or rejection.
-          </span>
-          <Link
-            href="/users?tab=deletion-requests"
-            className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
-          >
-            Review Requests
-          </Link>
-        </div>
-      )}
 
       {isLoading ? (
         <div
@@ -612,9 +692,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         </div>
       ) : (
         <>
-          {/* FOUR KPI STAT CARDS */}
+          {/* KPI STAT CARDS */}
           <div
-            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4"
+            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${
+              userStatusFilter === "All" ? "lg:grid-cols-4" : "lg:grid-cols-3"
+            }`}
           >
         {/* Card 1: TOTAL USERS */}
         <div
@@ -706,7 +788,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             {totalUsersCount}
           </div>
           <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Registered candidates ({dashboardDateFilter})
+            Registered candidates ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter}` : ""})
           </div>
         </div>
 
@@ -898,20 +980,21 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           </div>
         </div>
 
-        {/* Card 4: COMPLETED MOCK INTERVIEWS */}
+        {/* Card 4: SUSPENDED USERS (shown only under All Users filter) */}
+        {userStatusFilter === "All" && (
         <div
           role="button"
           tabIndex={0}
-          onClick={() => openKpiModal("interviews", "Mock Interview Logs", "👁")}
+          onClick={() => openKpiModal("suspended", "Suspended Users Directory", "🚫")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              openKpiModal("interviews", "Mock Interview Logs", "👁");
+              openKpiModal("suspended", "Suspended Users Directory", "🚫");
             }
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.borderColor = "rgba(255, 138, 0, 0.35)";
+            e.currentTarget.style.borderColor = "rgba(239, 68, 68, 0.35)";
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.transform = "none";
@@ -936,7 +1019,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               top: 0,
               bottom: 0,
               width: 4,
-              background: "#ff8a00",
+              background: "#ef4444",
             }}
           />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -945,26 +1028,23 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 fontFamily: "JetBrains Mono, monospace",
                 fontSize: 11,
                 fontWeight: 700,
-                color: "#ff8a00",
+                color: "#f87171",
                 letterSpacing: "0.05em",
               }}
             >
-              COMPLETED MOCK INTERVIEWS
+              SUSPENDED USERS
             </span>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                openKpiModal("interviews", "Mock Interview Logs", "👁");
+                openKpiModal("suspended", "Suspended Users Directory", "🚫");
               }}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 5,
-                background: "rgba(255, 138, 0, 0.1)",
-                // border: "1px solid rgba(255, 138, 0, 0.35)",
-                // color: "#ff8a00",
-                // padding: "3px 10px",
+                background: "rgba(239, 68, 68, 0.1)",
                 borderRadius: 6,
                 fontSize: 11,
                 fontWeight: 700,
@@ -972,25 +1052,24 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 transition: "all 0.2s ease",
               }}
             >
-              {/* <span>👁</span>
-              <span>VIEW LOGS</span> */}
             </button>
           </div>
           <div
             style={{
               fontSize: 34,
               fontWeight: 800,
-              color: "#ff8a00",
+              color: "#f87171",
               marginTop: 10,
               lineHeight: 1,
             }}
           >
-            {mockInterviewsCount}
+            {suspendedUsersCount}
           </div>
           <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            AI Mock sessions ({dashboardDateFilter})
+            Suspended candidates ({dashboardDateFilter})
           </div>
         </div>
+        )}
       </div>
 
       {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
@@ -1009,7 +1088,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 <span style={{ fontSize: 15, fontWeight: 700, color: "white" }}>Revenue Growth (₹)</span>
               </div>
               <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-                Revenue performance for selected timeframe ({dashboardDateFilter})
+                Revenue performance for selected timeframe ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""})
               </p>
             </div>
             <div
@@ -1298,6 +1377,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           Active Subscribers: <span style={{ color: "#00c2ff", fontWeight: 700 }}>{activePlanMembersCount}</span>
         </div>
         <div>
+          User Filter: <span style={{ color: userStatusFilter === "Suspended" ? "#f87171" : userStatusFilter === "Active" ? "#10b981" : "#cbd5e1", fontWeight: 700 }}>{userStatusFilter === "All" ? "All Users" : `${userStatusFilter} Users`}</span>
+        </div>
+        <div>
           Timeframe: <span style={{ color: "#ec4899", fontWeight: 700 }}>{dashboardDateFilter}</span>
         </div>
       </div>
@@ -1317,7 +1399,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span>👥</span>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
-              Candidates Directory ({dashboardDateFilter})
+              Candidates Directory ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""})
             </h2>
           </div>
           <p style={{ margin: "4px 0 0", fontSize: 12, color: "#ec4899" }}>
@@ -1372,7 +1454,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                     <EmptyState
                       icon="👥"
                       title="No candidates found"
-                      description="No registered candidates found for the selected timeframe."
+                      description="No registered candidates found for the selected filters."
                     />
                   </td>
                 </tr>
@@ -1480,12 +1562,12 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
         >
           <span style={{ fontSize: 12, color: "#64748b" }}>
-            Showing Page {directoryCandidates.length === 0 ? 0 : dashboardTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
+            Showing Page {directoryCandidates.length === 0 ? 0 : safeTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
           </span>
 
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              disabled={dashboardTablePage === 1}
+              disabled={safeTablePage <= 1}
               onClick={() => setDashboardTablePage((p) => Math.max(1, p - 1))}
               style={{
                 padding: "6px 16px",
@@ -1493,15 +1575,15 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 background: "rgba(255, 255, 255, 0.03)",
                 border: "1px solid rgba(255, 255, 255, 0.06)",
                 borderRadius: 6,
-                color: dashboardTablePage === 1 ? "#475569" : "white",
-                cursor: dashboardTablePage === 1 ? "not-allowed" : "pointer",
-                opacity: dashboardTablePage === 1 ? 0.5 : 1,
+                color: safeTablePage <= 1 ? "#475569" : "white",
+                cursor: safeTablePage <= 1 ? "not-allowed" : "pointer",
+                opacity: safeTablePage <= 1 ? 0.5 : 1,
               }}
             >
               Previous
             </button>
             <button
-              disabled={dashboardTablePage >= totalTablePages}
+              disabled={safeTablePage >= totalTablePages}
               onClick={() => setDashboardTablePage((p) => Math.min(totalTablePages, p + 1))}
               style={{
                 padding: "6px 16px",
@@ -1511,8 +1593,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 border: "1px solid rgba(255, 255, 255, 0.15)",
                 borderRadius: 6,
                 color: "white",
-                cursor: dashboardTablePage >= totalTablePages ? "not-allowed" : "pointer",
-                opacity: dashboardTablePage >= totalTablePages ? 0.5 : 1,
+                cursor: safeTablePage >= totalTablePages ? "not-allowed" : "pointer",
+                opacity: safeTablePage >= totalTablePages ? 0.5 : 1,
               }}
             >
               Next

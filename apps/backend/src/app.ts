@@ -9,7 +9,21 @@ dotenv.config();
 
 const app = express();
 
-app.use(compression());
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      const contentType = res.getHeader('Content-Type');
+      if (
+        typeof contentType === 'string' &&
+        (contentType.includes('application/pdf') || contentType.includes('image/'))
+      ) {
+        return false;
+      }
+      return compression.filter(req, res);
+    },
+  })
+);
 app.use(cors());
 app.use(
   express.json({

@@ -80,34 +80,55 @@ export const DEFAULT_INTERVIEW_TYPES = [
   },
 ];
 
+const CONFIG_CACHE_TTL_MS = 60_000;
+let cachedAtsConfig: { actionVerbs: string[]; softSkills: string[]; industryTerms: string[] } | null = null;
+let cachedAtsConfigExpiresAt = 0;
+let cachedInterviewTypes: any[] | null = null;
+let cachedInterviewTypesExpiresAt = 0;
+
 export async function getAtsConfigService() {
-  let dict = await AtsRulesDictionaryModel.findOne({ dictionaryId: "ats-rules-global" });
+  const now = Date.now();
+  if (cachedAtsConfig && cachedAtsConfigExpiresAt > now) {
+    return cachedAtsConfig;
+  }
+
+  let dict: any = await AtsRulesDictionaryModel.findOne({
+    dictionaryId: "ats-rules-global",
+  }).lean();
 
   if (!dict) {
-    dict = await AtsRulesDictionaryModel.create({
+    const created = await AtsRulesDictionaryModel.create({
       dictionaryId: "ats-rules-global",
       actionVerbs: DEFAULT_ACTION_VERBS,
       softSkills: DEFAULT_SOFT_SKILLS,
       industryTerms: DEFAULT_INDUSTRY_TERMS,
     });
+    dict = created.toObject();
   }
 
-  return {
-    actionVerbs: dict.actionVerbs,
-    softSkills: dict.softSkills,
-    industryTerms: dict.industryTerms,
+  cachedAtsConfig = {
+    actionVerbs: dict.actionVerbs || DEFAULT_ACTION_VERBS,
+    softSkills: dict.softSkills || DEFAULT_SOFT_SKILLS,
+    industryTerms: dict.industryTerms || DEFAULT_INDUSTRY_TERMS,
   };
+  cachedAtsConfigExpiresAt = Date.now() + CONFIG_CACHE_TTL_MS;
+  return cachedAtsConfig;
 }
 
 export async function getInterviewTypesService() {
-  let types = await InterviewTypeCatalogModel.find().sort({ createdAt: 1 });
+  const now = Date.now();
+  if (cachedInterviewTypes && cachedInterviewTypesExpiresAt > now) {
+    return cachedInterviewTypes;
+  }
+
+  let types = await InterviewTypeCatalogModel.find().sort({ createdAt: 1 }).lean();
 
   if (types.length === 0) {
     types = (await InterviewTypeCatalogModel.insertMany(DEFAULT_INTERVIEW_TYPES as any)) as any;
   }
 
-  return types.map((t) => ({
-    id: t.typeId || (t as any).id || (t._id ? t._id.toString() : ""),
+  cachedInterviewTypes = types.map((t: any) => ({
+    id: t.typeId || t.id || (t._id ? t._id.toString() : ""),
     title: t.title,
     badge: t.badge,
     icon: t.icon,
@@ -115,4 +136,6 @@ export async function getInterviewTypesService() {
     desc: t.desc,
     questionsCount: t.questionsCount,
   }));
+  cachedInterviewTypesExpiresAt = Date.now() + CONFIG_CACHE_TTL_MS;
+  return cachedInterviewTypes;
 }

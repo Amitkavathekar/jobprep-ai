@@ -190,34 +190,43 @@ async function resolveActiveUserContext(userId?: string, localJd?: string, resum
   if (userId && Types.ObjectId.isValid(userId)) {
     const userObjectId = new Types.ObjectId(userId);
     try {
+      const resumeSelect = "_id job_description_raw job_title";
       if (resumeId && Types.ObjectId.isValid(resumeId)) {
         targetResume = await JobResume.findOne({
           _id: new Types.ObjectId(resumeId),
           user_id: userObjectId,
-        });
+        })
+          .select(resumeSelect)
+          .lean();
       }
 
       if (!targetResume) {
         targetResume = await JobResume.findOne({
           user_id: userObjectId,
           job_description_raw: { $exists: true, $ne: "" },
-        }).sort({ updatedAt: -1, createdAt: -1 });
+        })
+          .select(resumeSelect)
+          .sort({ updatedAt: -1, createdAt: -1 })
+          .lean();
       }
 
       if (!targetResume) {
-        targetResume = await JobResume.findOne({ user_id: userObjectId }).sort({
-          updatedAt: -1,
-          createdAt: -1,
-        });
+        targetResume = await JobResume.findOne({ user_id: userObjectId })
+          .select(resumeSelect)
+          .sort({ updatedAt: -1, createdAt: -1 })
+          .lean();
       }
 
-      latestAiAnalysis = await AiAnalysis.findOne({
-        user_id: userObjectId,
-        is_cleared: { $ne: true },
-        job_description: { $exists: true, $ne: "" },
-      })
-        .sort({ created_at: -1 })
-        .lean();
+      if (trimmedLocalJd.length < 10 && !targetResume?.job_description_raw?.trim()) {
+        latestAiAnalysis = await AiAnalysis.findOne({
+          user_id: userObjectId,
+          is_cleared: { $ne: true },
+          job_description: { $exists: true, $ne: "" },
+        })
+          .select("job_description")
+          .sort({ created_at: -1 })
+          .lean();
+      }
     } catch (err) {
       console.error("Error resolving active user context:", err);
     }
@@ -235,14 +244,20 @@ async function resolveActiveUserContext(userId?: string, localJd?: string, resum
     targetResume.job_description_raw?.trim() !== trimmedLocalJd
   ) {
     targetResume.job_description_raw = trimmedLocalJd;
-    await targetResume.save().catch(() => {});
+    await JobResume.updateOne(
+      { _id: targetResume._id },
+      { $set: { job_description_raw: trimmedLocalJd } }
+    ).catch(() => {});
   } else if (
     targetResume &&
     aiAnalysisJd.length >= 10 &&
     (!targetResume.job_description_raw || targetResume.job_description_raw.trim().length < 10)
   ) {
     targetResume.job_description_raw = aiAnalysisJd;
-    await targetResume.save().catch(() => {});
+    await JobResume.updateOne(
+      { _id: targetResume._id },
+      { $set: { job_description_raw: aiAnalysisJd } }
+    ).catch(() => {});
   }
 
   return {
@@ -445,6 +460,7 @@ export async function evaluateAnswerWithGroq(params: {
   difficulty?: string;
   roleTitle?: string;
   localJd?: string;
+  skipContextLookup?: boolean;
 }): Promise<QuestionEvaluationResult> {
   const {
     userId,
@@ -456,9 +472,12 @@ export async function evaluateAnswerWithGroq(params: {
     difficulty = "Medium",
     roleTitle,
     localJd,
+    skipContextLookup = false,
   } = params;
 
-  const { effectiveJd } = await resolveActiveUserContext(userId, localJd);
+  const effectiveJd = skipContextLookup
+    ? (typeof localJd === "string" ? localJd.trim() : "")
+    : (await resolveActiveUserContext(userId, localJd)).effectiveJd;
   const resolvedRole =
     roleTitle?.trim() ||
     (effectiveJd ? (await extractJdMetadata(effectiveJd)).jobTitle : "") ||
@@ -976,6 +995,7 @@ export async function generateMockScorecardWithGroq(params: {
             difficulty,
             roleTitle: effectiveRole,
             localJd: effectiveJd,
+            skipContextLookup: true,
           });
         } catch {
           const ansText = (answers[idx] || "").trim();
@@ -1093,10 +1113,12 @@ Return pure JSON:
   if (userId && Types.ObjectId.isValid(userId)) {
     try {
       const userObjectId = new Types.ObjectId(userId);
-      const latestResume = await JobResume.findOne({ user_id: userObjectId }).sort({
-        updatedAt: -1,
-        createdAt: -1,
-      });
+      const latestResume =
+        targetResume ||
+        (await JobResume.findOne({ user_id: userObjectId })
+          .select("_id")
+          .sort({ updatedAt: -1, createdAt: -1 })
+          .lean());
 
       const attemptedCount = answers.filter((a) => !isNonAnswer(a || "")).length;
 

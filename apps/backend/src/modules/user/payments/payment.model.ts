@@ -81,4 +81,6 @@ const PaymentSchema = new Schema(
   }
 );
 
+PaymentSchema.index({ userId: 1, paidAt: -1, createdAt: -1 });
+
 export const PaymentModel = model("Payment", PaymentSchema);

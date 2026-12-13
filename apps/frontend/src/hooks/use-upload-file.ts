@@ -39,6 +39,16 @@ export function useUploadFile({
   const [uploadingFile, setUploadingFile] = React.useState<File>();
   const [progress, setProgress] = React.useState<number>(0);
   const [isUploading, setIsUploading] = React.useState(false);
+  const objectUrlRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   async function uploadFile(file: File) {
     setIsUploading(true);
@@ -46,9 +56,17 @@ export function useUploadFile({
     setProgress(25);
 
     try {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
       const url = file.type.startsWith('image/')
         ? await readFileAsDataUrl(file)
-        : URL.createObjectURL(file);
+        : (() => {
+            const blobUrl = URL.createObjectURL(file);
+            objectUrlRef.current = blobUrl;
+            return blobUrl;
+          })();
 
       setProgress(100);
 

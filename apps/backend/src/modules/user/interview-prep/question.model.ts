@@ -37,4 +37,6 @@ const QuestionSchema = new Schema(
   }
 )
 
+QuestionSchema.index({ category_id: 1 })
+
 export const Question = model("Question", QuestionSchema)

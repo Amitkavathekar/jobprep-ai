@@ -229,8 +229,12 @@ export default function ReportsPage() {
     async function fetchUserReports() {
       setLoading(true);
       try {
-        // Fetch stats
-        const statsRes = await api.get("/reports/stats").catch(() => null);
+        const [statsRes, atsRes, intRes] = await Promise.all([
+          api.get("/reports/stats").catch(() => null),
+          api.get("/reports/ats", { params: { limit: 50 } }).catch(() => null),
+          api.get("/reports/interviews", { params: { limit: 50 } }).catch(() => null),
+        ]);
+
         if (statsRes?.data?.success && statsRes.data.data) {
           const s = statsRes.data.data;
           setSummaryStats([
@@ -255,8 +259,7 @@ export default function ReportsPage() {
           ]);
         }
 
-        // Fetch ATS reports
-        const atsRes = await api.get("/reports/ats", { params: { limit: 50 } }).catch(() => null);
+        // Process ATS reports
         if (atsRes?.data?.success && atsRes.data.data?.items?.length > 0) {
           interface RawBackendATS {
             _id: string;
@@ -333,8 +336,7 @@ export default function ReportsPage() {
           setAnalysisHistory(userAnalysis);
         }
 
-        // Fetch Interview reports
-        const intRes = await api.get("/reports/interviews", { params: { limit: 50 } }).catch(() => null);
+        // Process Interview reports
         if (intRes?.data?.success && intRes.data.data?.items?.length > 0) {
           interface RawBackendInt {
             _id: string;

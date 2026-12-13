@@ -14,6 +14,10 @@ import {
   isGenericRoleName,
 } from "../../../shared/utils/jd-parser.util";
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export interface PaginationOptions {
   page?: number;
   limit?: number;
@@ -34,7 +38,7 @@ export async function getUserATSReports(
   };
 
   if (options.search && options.search.trim()) {
-    const searchRegex = new RegExp(options.search.trim(), "i");
+    const searchRegex = new RegExp(escapeRegex(options.search.trim()), "i");
     query.$or = [
       { target_job_role: searchRegex },
       { jd_job_title: searchRegex },
@@ -150,7 +154,7 @@ export async function getUserInterviewReports(
   };
 
   if (options.search && options.search.trim()) {
-    const searchRegex = new RegExp(options.search.trim(), "i");
+    const searchRegex = new RegExp(escapeRegex(options.search.trim()), "i");
     query.$or = [
       { role: searchRegex },
       { interview_type: searchRegex },
@@ -205,38 +209,34 @@ export async function getUserInterviewReports(
 export async function getUserReportStats(userId: string) {
   const userObjectId = new Types.ObjectId(userId);
 
-  const [atsReports, interviewReports] = await Promise.all([
-    AtsAnalysesCombinedReport.find({ user_id: userObjectId })
-      .select("overall_match_score created_at")
-      .lean(),
-    MockInterviewsReport.find({ user_id: userObjectId })
-      .select("score created_at")
-      .lean(),
+  const [atsAgg, interviewAgg] = await Promise.all([
+    AtsAnalysesCombinedReport.aggregate([
+      { $match: { user_id: userObjectId } },
+      {
+        $group: {
+          _id: null,
+          totalScans: { $sum: 1 },
+          avgMatchScore: { $avg: { $ifNull: ["$overall_match_score", 0] } },
+        },
+      },
+    ]),
+    MockInterviewsReport.aggregate([
+      { $match: { user_id: userObjectId } },
+      {
+        $group: {
+          _id: null,
+          totalInterviews: { $sum: 1 },
+          avgInterviewScore: { $avg: { $ifNull: ["$score", 0] } },
+        },
+      },
+    ]),
   ]);
 
-  const totalScans = atsReports.length;
-  const avgMatchScore =
-    totalScans > 0
-      ? Math.round(
-          atsReports.reduce(
-            (acc: number, curr: Pick<IAtsAnalysesCombinedReport, "overall_match_score">) =>
-              acc + (curr.overall_match_score || 0),
-            0
-          ) / totalScans
-        )
-      : 0;
-
-  const totalInterviews = interviewReports.length;
+  const totalScans = atsAgg[0]?.totalScans || 0;
+  const avgMatchScore = totalScans > 0 ? Math.round(atsAgg[0]?.avgMatchScore || 0) : 0;
+  const totalInterviews = interviewAgg[0]?.totalInterviews || 0;
   const avgInterviewScore =
-    totalInterviews > 0
-      ? Math.round(
-          interviewReports.reduce(
-            (acc: number, curr: Pick<IMockInterviewsReport, "score">) =>
-              acc + (curr.score || 0),
-            0
-          ) / totalInterviews
-        )
-      : 0;
+    totalInterviews > 0 ? Math.round(interviewAgg[0]?.avgInterviewScore || 0) : 0;
 
   return {
     totalScans,

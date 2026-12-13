@@ -1,6 +1,8 @@
 import { UserModel } from "../users/user.model";
 import { generateToken } from "../../../shared/utils/jwt.utils";
 import { BadRequestError } from "../../../errors/BadRequestError";
+import { ForbiddenError } from "../../../errors/ForbiddenError";
+import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
 
 // Helper function to find or create OAuth user in database
 async function findOrCreateOAuthUser(data: {
@@ -10,6 +12,11 @@ async function findOrCreateOAuthUser(data: {
   provider: "google" | "linkedin";
   providerId: string;
 }) {
+  const maintenanceAlert = await getActiveMaintenanceAlertService();
+  if (maintenanceAlert) {
+    throw new ForbiddenError(maintenanceAlert.message);
+  }
+
   let user = await UserModel.findOne({
     $or: [{ email: data.email }, { providerId: data.providerId, provider: data.provider }],
   });

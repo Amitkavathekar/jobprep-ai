@@ -76,4 +76,6 @@ const StudyPlanSchema = new Schema(
   }
 )
 
+StudyPlanSchema.index({ job_resume_id: 1, day: 1 })
+
 export const StudyPlan = model("StudyPlan", StudyPlanSchema)

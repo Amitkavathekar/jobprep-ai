@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 
-import { exportToDocx } from '@platejs/docx-io';
 import { MarkdownPlugin } from '@platejs/markdown';
 import { ArrowDownToLineIcon } from 'lucide-react';
 import type { SlatePlugin } from 'platejs';
@@ -17,8 +16,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { BaseEditorKit } from '@/components/editor/editor-base-kit';
-import { DocxExportKit } from '@/components/editor/plugins/docx-export-kit';
 import { useResumeToolbarBridge } from '@/components/editor/resume-toolbar-bridge';
 
 import { EditorStatic } from './editor-static';
@@ -116,6 +113,7 @@ export function ExportToolbarButton({
       await bridge.actions.exportFile('html');
       return;
     }
+    const { BaseEditorKit } = await import('@/components/editor/editor-base-kit');
     const editorStatic = createSlateEditor({
       plugins: BaseEditorKit,
       value: editor.children,
@@ -171,6 +169,12 @@ export function ExportToolbarButton({
   };
 
   const exportToWord = async () => {
+    const [{ exportToDocx }, { BaseEditorKit }, { DocxExportKit }] =
+      await Promise.all([
+        import('@platejs/docx-io'),
+        import('@/components/editor/editor-base-kit'),
+        import('@/components/editor/plugins/docx-export-kit'),
+      ]);
     const blob = await exportToDocx(editor.children, {
       editorPlugins: [...BaseEditorKit, ...DocxExportKit] as SlatePlugin[],
     });

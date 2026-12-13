@@ -20,7 +20,7 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
-import { clearAllRequestCaches } from "@/lib/requestCache"
+import { clearAuthSession, getValidStoredToken, syncRoleCookie } from "@/lib/auth"
 import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService"
 import { fetchCurrentUserApi, getCachedUser } from "@/services/userService"
 
@@ -390,7 +390,7 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (pathname === "/dashboard" && user?.role === "admin") {
-      document.cookie = "user_role=admin; path=/; SameSite=Lax"
+      syncRoleCookie("admin")
       window.location.replace("/dashboard")
     }
   }, [pathname, user?.role])
@@ -403,7 +403,7 @@ export function AppSidebar() {
   useEffect(() => {
     const currentUserId = user?.id
     if (!currentUserId) return
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
+    const token = typeof window !== "undefined" ? getValidStoredToken() : null
     if (!token) return
 
     let cancelled = false
@@ -462,10 +462,7 @@ export function AppSidebar() {
     setIsSignOutConfirmOpen(false)
     try {
       localStorage.clear()
-      sessionStorage.clear()
-      clearAllRequestCaches()
-      document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
-      document.cookie = "user_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
+      clearAuthSession()
     } catch (e) {
       console.error("Sign out error:", e)
     }

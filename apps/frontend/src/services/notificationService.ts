@@ -101,3 +101,46 @@ export async function dismissUserNotificationApi(id: string): Promise<boolean> {
   await api.patch(`/notifications/${encodeURIComponent(id)}/dismiss`);
   return true;
 }
+
+export interface AdminInboxNotificationItem {
+  id: string;
+  type: "account_deletion" | "support_ticket";
+  referenceId: string;
+  title: string;
+  message: string;
+  userName: string;
+  userEmail: string;
+  status: string;
+  priority?: string;
+  category?: string;
+  reason?: string;
+  href: string;
+  isActionRequired: boolean;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export async function fetchAdminInboxNotificationsApi(): Promise<{
+  notifications: AdminInboxNotificationItem[];
+  unreadCount: number;
+  pendingDeletionCount: number;
+  openTicketCount: number;
+}> {
+  const res = await api.get("/admin/notifications/inbox");
+  return {
+    notifications: res.data?.data?.notifications || [],
+    unreadCount: res.data?.data?.unreadCount || 0,
+    pendingDeletionCount: res.data?.data?.pendingDeletionCount || 0,
+    openTicketCount: res.data?.data?.openTicketCount || 0,
+  };
+}
+
+export async function markAdminInboxNotificationReadApi(id: string): Promise<boolean> {
+  await api.patch(`/admin/notifications/inbox/${encodeURIComponent(id)}/read`);
+  return true;
+}
+
+export async function markAllAdminInboxNotificationsReadApi(): Promise<boolean> {
+  await api.patch("/admin/notifications/inbox/read-all");
+  return true;
+}

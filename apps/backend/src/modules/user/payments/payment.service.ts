@@ -11,6 +11,9 @@ import { UserModel } from "../users/user.model";
 import { logUserActivity } from "../users/user-activity.service";
 import { CouponModel } from "../../admin/coupon/coupon.model";
 import { logAdminActivity } from "../../admin/activity-log/activity-log.service";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
+import { invalidatePlansCache } from "../../admin/plan/plan.service";
+import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
 import { InvoiceModel } from "./invoice.model";
 import {
   createOrGetInvoiceForPayment,
@@ -406,6 +409,10 @@ async function finalizeRazorpayPayment(input: FinalizePaymentInput) {
         $inc: { subscribersCount: 1 },
       });
 
+      invalidateAuthUserCache(String(user._id));
+      invalidateAdminUsersCache();
+      invalidatePlansCache();
+
       // Log admin & user activities
       await Promise.all([
         logAdminActivity(
@@ -475,8 +482,10 @@ async function finalizeRazorpayPayment(input: FinalizePaymentInput) {
     webhookEventId,
   });
 
-  // Atomically send confirmation email with PDF attachment at most once
-  const emailResult = await sendPaymentConfirmationEmailOnce(invoice._id);
+  // Dispatch confirmation email with PDF attachment asynchronously so verify/webhook responds immediately
+  void sendPaymentConfirmationEmailOnce(invoice._id).catch((err) => {
+    console.warn("[Payment] Background confirmation email error:", err);
+  });
 
   return {
     success: true,
@@ -489,7 +498,7 @@ async function finalizeRazorpayPayment(input: FinalizePaymentInput) {
     transactionId: transaction?.transactionId,
     invoiceId: String(invoice._id),
     invoiceNumber: invoice.invoiceNumber,
-    emailSent: emailResult.sent,
+    emailSent: Boolean(invoice.emailSentAt),
   };
 }
 

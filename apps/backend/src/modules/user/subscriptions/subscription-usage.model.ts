@@ -89,6 +89,7 @@ const SubscriptionUsageSchema = new Schema<ISubscriptionUsage>(
 
 // Compound index for user + period lookup
 SubscriptionUsageSchema.index({ userId: 1, periodStart: -1 });
+SubscriptionUsageSchema.index({ userId: 1, subscriptionId: 1, createdAt: -1 });
 
 export const SubscriptionUsageModel = model<ISubscriptionUsage>(
   "SubscriptionUsage",

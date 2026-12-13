@@ -149,6 +149,7 @@ const JobResumeSchema = new Schema(
 );
 
 JobResumeSchema.index({ user_id: 1, is_pinned: -1, updatedAt: -1 });
+JobResumeSchema.index({ user_id: 1, updatedAt: -1, createdAt: -1 });
 JobResumeSchema.index({ user_id: 1, file_hash: 1 });
 JobResumeSchema.index({ user_id: 1, text_hash: 1 });
 

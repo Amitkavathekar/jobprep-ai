@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AdminUser, AdminScreen, AccountDeletionRequestItem } from "@/types";
 import {
@@ -19,11 +20,30 @@ import DeletionRequestsSection from "@/features/admin/components/DeletionRequest
 import { SquareSpin } from "@/components/ui/loader";
 
 export default function AdminUsersPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-full w-full max-w-7xl bg-[#0a0a1a] p-4 text-[#f8fafc] sm:p-6 lg:p-8 2xl:max-w-screen-2xl">
+          <div className="glass-card p-10 text-center text-slate-400">
+            <SquareSpin size="md" text="Loading candidates from MongoDB database..." />
+          </div>
+        </div>
+      }
+    >
+      <AdminUsersPageContent />
+    </Suspense>
+  );
+}
+
+function AdminUsersPageContent() {
+  const searchParams = useSearchParams();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [plans, setPlans] = useState<PlanData[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestItem[]>([]);
   const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
-  const [activeTab, setActiveTab] = useState<"directory" | "deletion-requests">("directory");
+  const [activeTab, setActiveTab] = useState<"directory" | "deletion-requests">(() =>
+    searchParams.get("tab") === "deletion-requests" ? "deletion-requests" : "directory"
+  );
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const activeAdminScreen: AdminScreen = "admin-users";
@@ -47,6 +67,9 @@ export default function AdminUsersPage() {
       setPlans(planData);
       setDeletionRequests(delData.requests || []);
       setPendingDeletionCount(delData.pendingCount || 0);
+      setSelectedUserDetail((prev) =>
+        prev ? userData.find((u) => u.id === prev.id) || prev : null
+      );
     } catch (err) {
       console.error("Error loading users & plans from database:", err);
       toast.error("Failed to load candidate directory from database.");
@@ -54,14 +77,27 @@ export default function AdminUsersPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("tab") === "deletion-requests") {
-        setActiveTab("deletion-requests");
-      }
+    if (searchParams.get("tab") === "deletion-requests") {
+      setSelectedUserDetail(null);
+      setActiveTab("deletion-requests");
     }
+  }, [searchParams]);
+
+  useEffect(() => {
     setIsLoading(true);
     loadData().finally(() => setIsLoading(false));
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      loadData();
+    };
+    window.addEventListener("focus", handleRefresh);
+    window.addEventListener("admin-deletion-requests-updated", handleRefresh);
+    return () => {
+      window.removeEventListener("focus", handleRefresh);
+      window.removeEventListener("admin-deletion-requests-updated", handleRefresh);
+    };
   }, [loadData]);
 
   const promptSuspendUser = async (user: AdminUser) => {
@@ -133,22 +169,6 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
-      {!isLoading && pendingDeletionCount > 0 && activeTab === "directory" && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <span>
-            <strong>{pendingDeletionCount}</strong> account deletion request
-            {pendingDeletionCount === 1 ? " awaits" : "s await"} Admin review and confirmation.
-          </span>
-          <button
-            type="button"
-            onClick={() => setActiveTab("deletion-requests")}
-            className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
-          >
-            Review Deletion Requests
-          </button>
-        </div>
-      )}
-
       {isLoading ? (
         <div
           className="glass-card"
@@ -173,6 +193,8 @@ export default function AdminUsersPage() {
             {selectedUserDetail ? (
               <UserDetailView
                 user={selectedUserDetail}
+                deletionRequests={deletionRequests}
+                onDeletionUpdated={loadData}
                 onBack={() => setSelectedUserDetail(null)}
                 onSuspend={promptSuspendUser}
                 onIssueRefund={async (usr, amt) => {
@@ -207,6 +229,8 @@ export default function AdminUsersPage() {
                 <UserDirectory
                   users={users}
                   plans={plans}
+                  deletionRequests={deletionRequests}
+                  onDeletionUpdated={loadData}
                   onSuspendUser={promptSuspendUser}
                   onIssueRefund={async (usr, amt) => {
                     try {

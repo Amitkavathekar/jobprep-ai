@@ -46,29 +46,35 @@ export async function analyzeResumeController(
       return;
     }
 
-    const dbUser = await UserModel.findById(userId)
-      .select("status isDeleted")
-      .lean();
+    const cachedUserStatus = (req as any).userStatus as string | undefined;
+    let resolvedStatus = cachedUserStatus;
+    if (!resolvedStatus) {
+      const dbUser = await UserModel.findById(userId)
+        .select("status isDeleted")
+        .lean();
 
-    if (!dbUser || (dbUser as any).isDeleted || dbUser.status === "Deleted") {
-      res.status(HTTP_STATUS.FORBIDDEN).json({
-        success: false,
-        accountDeleted: true,
-        message: "Your account has been deleted and can no longer be accessed.",
-      });
-      return;
+      if (!dbUser || (dbUser as any).isDeleted || dbUser.status === "Deleted") {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          accountDeleted: true,
+          message: "Your account has been deleted and can no longer be accessed.",
+        });
+        return;
+      }
+
+      if (dbUser.status === "Suspended") {
+        res.status(HTTP_STATUS.FORBIDDEN).json({
+          success: false,
+          accountSuspended: true,
+          message: "Your account has been suspended. Please contact support.",
+        });
+        return;
+      }
+
+      resolvedStatus = dbUser.status || "Active";
     }
 
-    if (dbUser.status === "Suspended") {
-      res.status(HTTP_STATUS.FORBIDDEN).json({
-        success: false,
-        accountSuspended: true,
-        message: "Your account has been suspended. Please contact support.",
-      });
-      return;
-    }
-
-    if (dbUser.status === "Deactivated") {
+    if (resolvedStatus === "Deactivated") {
       res.status(HTTP_STATUS.FORBIDDEN).json({
         success: false,
         accountDeactivated: true,
@@ -160,6 +166,7 @@ export async function analyzeResumeController(
       "Target Role Application";
 
     let savedReportId: string | undefined = undefined;
+    let userSubscriptionData: any = null;
 
     if (userId) {
       try {
@@ -195,21 +202,16 @@ export async function analyzeResumeController(
 
       // 3. Automatically record successful usage (failed operations do not reach here)
       try {
-        await incrementFeatureUsage(userId, "ats_scan", {
+        userSubscriptionData = await incrementFeatureUsage(userId, "ats_scan", {
           role: analysis.targetJobRole,
           score: analysis.score,
         });
       } catch (usageErr) {
         console.error("Failed to update ATS feature usage:", usageErr);
+        try {
+          userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+        } catch {}
       }
-    }
-
-    // Retrieve fresh usage data to return to client
-    let userSubscriptionData: any = null;
-    if (userId) {
-      try {
-        userSubscriptionData = await getUserSubscriptionAndUsage(userId);
-      } catch {}
     }
 
     res.status(HTTP_STATUS.OK).json({

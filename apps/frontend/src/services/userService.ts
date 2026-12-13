@@ -1,4 +1,5 @@
 import api, { REQUEST_CACHE_KEYS } from "@/lib/axios";
+import { getValidStoredToken, syncRoleCookie } from "@/lib/auth";
 import {
   fetchWithTokenCache,
   getCachedRequestValue,
@@ -35,11 +36,7 @@ export function buildSessionUserStub(user: Record<string, any>) {
 }
 
 function syncSessionCookies(user: Record<string, any>) {
-  if (typeof document === "undefined") return;
-  try {
-    const role = user.role === "admin" ? "admin" : "user";
-    document.cookie = `user_role=${encodeURIComponent(role)}; path=/; SameSite=Lax`;
-  } catch {}
+  syncRoleCookie(user.role);
 }
 
 function notifyUserProfileUpdated() {
@@ -52,7 +49,7 @@ function notifyUserProfileUpdated() {
 export async function fetchCurrentUserApi(options?: {
   force?: boolean;
 }): Promise<UserProfile | null> {
-  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const token = typeof window !== "undefined" ? getValidStoredToken() : null;
   if (!token) return null;
 
   try {

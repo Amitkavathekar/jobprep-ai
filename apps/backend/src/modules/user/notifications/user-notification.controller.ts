@@ -5,6 +5,7 @@ import {
   markAllUserNotificationsReadService,
   dismissUserNotificationService,
 } from "./user-notification.service";
+import { syncSubscriptionRenewalAlertForUser } from "../../admin/notification-setting/notification-dispatcher.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 
 export const getUserNotifications = async (
@@ -30,6 +31,7 @@ export const getUserNotifications = async (
       return;
     }
 
+    await syncSubscriptionRenewalAlertForUser(String(userId)).catch(() => {});
     const result = await getUserNotificationsService(String(userId));
     res.status(HTTP_STATUS.OK).json({
       success: true,

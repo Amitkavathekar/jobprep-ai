@@ -1,8 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import LiteYouTubeEmbed from 'react-lite-youtube-embed';
-import ReactPlayer from 'react-player';
+import dynamic from 'next/dynamic';
+
+const LiteYouTubeEmbed = dynamic(() => import('react-lite-youtube-embed'), {
+  ssr: false,
+});
+const ReactPlayer = dynamic(() => import('react-player'), {
+  ssr: false,
+});
 
 import type { TResizableProps, TVideoElement } from 'platejs';
 import type { PlateElementProps } from 'platejs/react';

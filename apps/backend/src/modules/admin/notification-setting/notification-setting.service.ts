@@ -40,39 +40,75 @@ const DEFAULT_CHANNEL_BY_ID = new Map<string, "email" | "website">(
   DEFAULT_NOTIFICATIONS.map((item) => [item.notificationId, item.channel as "email" | "website"])
 );
 
+let defaultsEnsured = false;
+let ensureDefaultsPromise: Promise<void> | null = null;
+const SETTINGS_CACHE_TTL_MS = 30_000;
+let cachedSettings: any[] | null = null;
+let cachedSettingsExpiresAt = 0;
+
+export function invalidateNotificationSettingsCache(): void {
+  cachedSettings = null;
+  cachedSettingsExpiresAt = 0;
+}
+
 export async function ensureDefaultNotificationSettings() {
-  const existing = await NotificationSettingModel.find({
-    notificationId: { $in: DEFAULT_NOTIFICATIONS.map((item) => item.notificationId) },
-  })
-    .select("notificationId channel")
-    .lean();
+  if (defaultsEnsured) return;
+  if (ensureDefaultsPromise) return ensureDefaultsPromise;
 
-  const existingById = new Map(existing.map((item) => [item.notificationId, item]));
-  const missingDefaults = DEFAULT_NOTIFICATIONS.filter(
-    (item) => !existingById.has(item.notificationId)
-  );
+  ensureDefaultsPromise = (async () => {
+    const existing = await NotificationSettingModel.find({
+      notificationId: { $in: DEFAULT_NOTIFICATIONS.map((item) => item.notificationId) },
+    })
+      .select("notificationId channel")
+      .lean();
 
-  if (missingDefaults.length > 0) {
-    await NotificationSettingModel.insertMany(missingDefaults, { ordered: false }).catch(
-      () => {}
+    const existingById = new Map(existing.map((item) => [item.notificationId, item]));
+    const missingDefaults = DEFAULT_NOTIFICATIONS.filter(
+      (item) => !existingById.has(item.notificationId)
     );
-  }
 
-  // Ensure the 4 built-in default rules always use their assigned default channel
-  for (const def of DEFAULT_NOTIFICATIONS) {
-    const current = existingById.get(def.notificationId);
-    if (current && current.channel !== def.channel) {
-      await NotificationSettingModel.updateOne(
-        { notificationId: def.notificationId },
-        { $set: { channel: def.channel } }
+    if (missingDefaults.length > 0) {
+      await NotificationSettingModel.insertMany(missingDefaults, { ordered: false }).catch(
+        () => {}
       );
+      invalidateNotificationSettingsCache();
     }
-  }
+
+    // Ensure the 4 built-in default rules always use their assigned default channel
+    const channelUpdates = DEFAULT_NOTIFICATIONS.filter((def) => {
+      const current = existingById.get(def.notificationId);
+      return current && current.channel !== def.channel;
+    });
+    if (channelUpdates.length > 0) {
+      await NotificationSettingModel.bulkWrite(
+        channelUpdates.map((def) => ({
+          updateOne: {
+            filter: { notificationId: def.notificationId },
+            update: { $set: { channel: def.channel as "email" | "website" } },
+          },
+        }))
+      );
+      invalidateNotificationSettingsCache();
+    }
+
+    defaultsEnsured = true;
+  })().finally(() => {
+    ensureDefaultsPromise = null;
+  });
+
+  return ensureDefaultsPromise;
 }
 
 export async function getNotificationSettingsService() {
+  const now = Date.now();
+  if (cachedSettings && cachedSettingsExpiresAt > now) {
+    return cachedSettings;
+  }
   await ensureDefaultNotificationSettings();
-  return NotificationSettingModel.find().sort({ createdAt: 1 });
+  const settings = await NotificationSettingModel.find().sort({ createdAt: 1 }).lean();
+  cachedSettings = settings;
+  cachedSettingsExpiresAt = Date.now() + SETTINGS_CACHE_TTL_MS;
+  return settings;
 }
 
 export async function updateNotificationSettingService(
@@ -105,6 +141,7 @@ export async function updateNotificationSettingService(
   if (data.category !== undefined) setting.category = data.category;
 
   await setting.save();
+  invalidateNotificationSettingsCache();
 
   await logAdminActivity(
     `Updated notification setting "${setting.title}" (${
@@ -134,6 +171,7 @@ export async function createNotificationSettingService(data: {
     enabled: Boolean(data.enabled ?? true),
     channel: data.channel || "website",
   });
+  invalidateNotificationSettingsCache();
 
   await logAdminActivity(
     `Created new notification rule "${data.title}"`,
@@ -148,6 +186,7 @@ export async function deleteNotificationSettingService(id: string) {
   const deleted = await NotificationSettingModel.findOneAndDelete({
     $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { notificationId: id }],
   });
+  invalidateNotificationSettingsCache();
 
   return deleted;
 }

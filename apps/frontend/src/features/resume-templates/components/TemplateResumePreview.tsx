@@ -158,6 +158,35 @@ interface PageChrome {
   spine?: { leftPx: number; widthPx: number; background: string };
 }
 
+interface PageInfo {
+  pageCount: number;
+  cutsPx: number[];
+  contentHeightPx: number;
+  chrome: PageChrome;
+}
+
+function isSamePageInfo(a: PageInfo, b: PageInfo): boolean {
+  if (a.pageCount !== b.pageCount) return false;
+  if (Math.abs(a.contentHeightPx - b.contentHeightPx) > 0.5) return false;
+  if (a.cutsPx.length !== b.cutsPx.length) return false;
+  for (let i = 0; i < a.cutsPx.length; i++) {
+    if (Math.abs(a.cutsPx[i] - b.cutsPx[i]) > 0.5) return false;
+  }
+  if (
+    a.chrome.rootBg !== b.chrome.rootBg ||
+    Math.abs(a.chrome.paddingTopPx - b.chrome.paddingTopPx) > 0.5 ||
+    a.chrome.aside?.background !== b.chrome.aside?.background ||
+    a.chrome.aside?.leftPx !== b.chrome.aside?.leftPx ||
+    a.chrome.aside?.widthPx !== b.chrome.aside?.widthPx ||
+    a.chrome.spine?.background !== b.chrome.spine?.background ||
+    a.chrome.spine?.leftPx !== b.chrome.spine?.leftPx ||
+    a.chrome.spine?.widthPx !== b.chrome.spine?.widthPx
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function normalizeAppliedTerm(raw: string): string {
   return String(raw || "")
     .replace(/^[•\-*▪▫‣●◦>]\s*/, "")
@@ -198,12 +227,7 @@ export const TemplateResumePreview = memo(
   const pagesWrapRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(560);
-  const [pageInfo, setPageInfo] = useState<{
-    pageCount: number;
-    cutsPx: number[];
-    contentHeightPx: number;
-    chrome: PageChrome;
-  }>({
+  const [pageInfo, setPageInfo] = useState<PageInfo>({
     pageCount: 1,
     cutsPx: [],
     contentHeightPx: A4_H,
@@ -1241,12 +1265,13 @@ export const TemplateResumePreview = memo(
       const overflow = exceedsOnePage(contentH, A4_H, onePageMarginMm(doc.metadata));
       if (!overflow) {
         if (!cancelled) {
-          setPageInfo({
+          const nextInfo: PageInfo = {
             pageCount: 1,
             cutsPx: [],
             contentHeightPx: Math.max(A4_H, contentH),
             chrome,
-          });
+          };
+          setPageInfo((prev) => (isSamePageInfo(prev, nextInfo) ? prev : nextInfo));
           onPageCountChange?.(1);
         }
         return;
@@ -1275,12 +1300,13 @@ export const TemplateResumePreview = memo(
           sheet.style.setProperty("--rm-page-min", `${lastCut + A4_H}px`);
         }
         if (!cancelled) {
-          setPageInfo({
+          const nextInfo: PageInfo = {
             pageCount: res.pageCount,
             cutsPx: res.cutsPx,
             contentHeightPx: totalH,
             chrome,
-          });
+          };
+          setPageInfo((prev) => (isSamePageInfo(prev, nextInfo) ? prev : nextInfo));
           onPageCountChange?.(res.pageCount);
         }
       } catch {
@@ -1294,18 +1320,19 @@ export const TemplateResumePreview = memo(
           sheet.style.setProperty("--rm-page-min", `${lastCut + A4_H}px`);
         }
         if (!cancelled) {
-          setPageInfo({
+          const nextInfo: PageInfo = {
             pageCount: fallbackCount,
             cutsPx: cuts,
             contentHeightPx: Math.max(A4_H * fallbackCount, contentH),
             chrome,
-          });
+          };
+          setPageInfo((prev) => (isSamePageInfo(prev, nextInfo) ? prev : nextInfo));
           onPageCountChange?.(fallbackCount);
         }
       }
     }
 
-    const timer = window.setTimeout(measurePages, 60);
+    const timer = window.setTimeout(measurePages, 120);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -1340,125 +1367,129 @@ export const TemplateResumePreview = memo(
 
     const latestNorm = latestAppliedTerm ? normalizeAppliedTerm(latestAppliedTerm) : "";
     let cancelled = false;
+    let rafId = 0;
 
-    const rafId = requestAnimationFrame(() => {
-      if (cancelled || !pagesWrapRef.current) return;
-      clearHighlights();
+    const timerId = window.setTimeout(() => {
+      rafId = requestAnimationFrame(() => {
+        if (cancelled || !pagesWrapRef.current) return;
+        clearHighlights();
 
-      const viewports = Array.from(
-        pagesWrapRef.current.querySelectorAll<HTMLElement>("[data-rm-page-viewport]")
-      );
-      const scopes = viewports.length > 0 ? viewports : [pagesWrapRef.current];
-      const highlightRanges: Range[] = [];
-      let scrollTarget: HTMLElement | null = null;
-
-      for (const scope of scopes) {
-        const scopeRect = scope.getBoundingClientRect();
-        const candidates = scope.querySelectorAll<HTMLElement>(
-          ".rm-editable, li, .rm-chip, p"
+        const viewports = Array.from(
+          pagesWrapRef.current.querySelectorAll<HTMLElement>("[data-rm-page-viewport]")
         );
+        const scopes = viewports.length > 0 ? viewports : [pagesWrapRef.current];
+        const highlightRanges: Range[] = [];
+        let scrollTarget: HTMLElement | null = null;
 
-        candidates.forEach((el) => {
-          if (el.closest(".no-print")) return;
-          const r = el.getBoundingClientRect();
-          if (r.height <= 0 || r.bottom < scopeRect.top + 2 || r.top > scopeRect.bottom - 2) {
-            return;
-          }
+        for (const scope of scopes) {
+          const scopeRect = scope.getBoundingClientRect();
+          const candidates = scope.querySelectorAll<HTMLElement>(
+            ".rm-editable, li, .rm-chip, p"
+          );
 
-          const rawText = readBlockNormalizedText(el);
-          if (!rawText) return;
-          const lowerText = rawText.toLowerCase();
-
-          let matchedAny = false;
-          let matchedLatest = false;
-
-          for (const term of normalizedTerms) {
-            const lowerTerm = term.toLowerCase();
-            const segments = term
-              .split(/(?<=[.!?])\s+|\n+/)
-              .map((seg) => seg.trim())
-              .filter((seg) => seg.length >= 16);
-
-            const isExactOrContained =
-              lowerText.includes(lowerTerm) ||
-              (rawText.length >= 20 &&
-                el.matches(".rm-editable, li") &&
-                lowerTerm.includes(lowerText)) ||
-              (segments.length > 1 &&
-                el.matches(".rm-editable, li") &&
-                segments.some((seg) => lowerText.includes(seg.toLowerCase())));
-
-            if (!isExactOrContained) continue;
-            matchedAny = true;
-            if (latestNorm && lowerTerm === latestNorm.toLowerCase()) {
-              matchedLatest = true;
+          candidates.forEach((el) => {
+            if (el.closest(".no-print")) return;
+            const r = el.getBoundingClientRect();
+            if (r.height <= 0 || r.bottom < scopeRect.top + 2 || r.top > scopeRect.bottom - 2) {
+              return;
             }
 
-            // Try to build exact text-node Range(s) for CSS Custom Highlight API
-            if (typeof CSS !== "undefined" && "highlights" in CSS) {
-              const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-              let foundNodeMatch = false;
-              let node: Node | null;
-              while ((node = walker.nextNode())) {
-                const nodeVal = (node.nodeValue || "").replace(/[\u2010-\u2015\u2212]+/g, "-");
-                const nodeLower = nodeVal.toLowerCase();
-                const idx = nodeLower.indexOf(lowerTerm);
-                if (idx !== -1) {
-                  const range = document.createRange();
-                  range.setStart(node, idx);
-                  range.setEnd(node, Math.min(nodeVal.length, idx + term.length));
-                  highlightRanges.push(range);
-                  foundNodeMatch = true;
-                } else if (segments.length > 0) {
-                  for (const seg of segments) {
-                    const sIdx = nodeLower.indexOf(seg.toLowerCase());
-                    if (sIdx !== -1) {
-                      const range = document.createRange();
-                      range.setStart(node, sIdx);
-                      range.setEnd(node, Math.min(nodeVal.length, sIdx + seg.length));
-                      highlightRanges.push(range);
-                      foundNodeMatch = true;
+            const rawText = readBlockNormalizedText(el);
+            if (!rawText) return;
+            const lowerText = rawText.toLowerCase();
+
+            let matchedAny = false;
+            let matchedLatest = false;
+
+            for (const term of normalizedTerms) {
+              const lowerTerm = term.toLowerCase();
+              const segments = term
+                .split(/(?<=[.!?])\s+|\n+/)
+                .map((seg) => seg.trim())
+                .filter((seg) => seg.length >= 16);
+
+              const isExactOrContained =
+                lowerText.includes(lowerTerm) ||
+                (rawText.length >= 20 &&
+                  el.matches(".rm-editable, li") &&
+                  lowerTerm.includes(lowerText)) ||
+                (segments.length > 1 &&
+                  el.matches(".rm-editable, li") &&
+                  segments.some((seg) => lowerText.includes(seg.toLowerCase())));
+
+              if (!isExactOrContained) continue;
+              matchedAny = true;
+              if (latestNorm && lowerTerm === latestNorm.toLowerCase()) {
+                matchedLatest = true;
+              }
+
+              // Try to build exact text-node Range(s) for CSS Custom Highlight API
+              if (typeof CSS !== "undefined" && "highlights" in CSS) {
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                let foundNodeMatch = false;
+                let node: Node | null;
+                while ((node = walker.nextNode())) {
+                  const nodeVal = (node.nodeValue || "").replace(/[\u2010-\u2015\u2212]+/g, "-");
+                  const nodeLower = nodeVal.toLowerCase();
+                  const idx = nodeLower.indexOf(lowerTerm);
+                  if (idx !== -1) {
+                    const range = document.createRange();
+                    range.setStart(node, idx);
+                    range.setEnd(node, Math.min(nodeVal.length, idx + term.length));
+                    highlightRanges.push(range);
+                    foundNodeMatch = true;
+                  } else if (segments.length > 0) {
+                    for (const seg of segments) {
+                      const sIdx = nodeLower.indexOf(seg.toLowerCase());
+                      if (sIdx !== -1) {
+                        const range = document.createRange();
+                        range.setStart(node, sIdx);
+                        range.setEnd(node, Math.min(nodeVal.length, sIdx + seg.length));
+                        highlightRanges.push(range);
+                        foundNodeMatch = true;
+                      }
                     }
                   }
                 }
-              }
-              if (!foundNodeMatch && (lowerText.includes(lowerTerm) || segments.some((s) => lowerText.includes(s.toLowerCase())))) {
-                const range = document.createRange();
-                range.selectNodeContents(el);
-                highlightRanges.push(range);
+                if (!foundNodeMatch && (lowerText.includes(lowerTerm) || segments.some((s) => lowerText.includes(s.toLowerCase())))) {
+                  const range = document.createRange();
+                  range.selectNodeContents(el);
+                  highlightRanges.push(range);
+                }
               }
             }
-          }
 
-          if (matchedAny) {
-            el.setAttribute("data-rm-applied", "true");
-            if (matchedLatest && !scrollTarget) {
-              scrollTarget = el;
+            if (matchedAny) {
+              el.setAttribute("data-rm-applied", "true");
+              if (matchedLatest && !scrollTarget) {
+                scrollTarget = el;
+              }
             }
-          }
-        });
-      }
+          });
+        }
 
-      if (
-        typeof CSS !== "undefined" &&
-        "highlights" in CSS &&
-        typeof Highlight !== "undefined" &&
-        highlightRanges.length > 0
-      ) {
-        CSS.highlights.set("rm-applied-suggestion", new Highlight(...highlightRanges));
-      }
+        if (
+          typeof CSS !== "undefined" &&
+          "highlights" in CSS &&
+          typeof Highlight !== "undefined" &&
+          highlightRanges.length > 0
+        ) {
+          CSS.highlights.set("rm-applied-suggestion", new Highlight(...highlightRanges));
+        }
 
-      if (scrollTarget && latestNorm && lastScrolledAppliedRef.current !== latestNorm) {
-        lastScrolledAppliedRef.current = latestNorm;
-        (scrollTarget as HTMLElement).scrollIntoView({
-          behavior: "smooth",
-          block: "nearest",
-        });
-      }
-    });
+        if (scrollTarget && latestNorm && lastScrolledAppliedRef.current !== latestNorm) {
+          lastScrolledAppliedRef.current = latestNorm;
+          (scrollTarget as HTMLElement).scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+          });
+        }
+      });
+    }, 120);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timerId);
       cancelAnimationFrame(rafId);
     };
   }, [doc, highlightTerms, latestAppliedTerm, pageInfo, scale]);

@@ -324,11 +324,40 @@ async function loadMappedAdminUsers(targetUserId?: string): Promise<AdminUserRes
   });
 }
 
+const ADMIN_USERS_CACHE_TTL_MS = 10_000;
+let cachedAdminUsers: AdminUserResponse[] | null = null;
+let cachedAdminUsersExpiresAt = 0;
+let inflightAdminUsersPromise: Promise<AdminUserResponse[]> | null = null;
+
+export function invalidateAdminUsersCache(): void {
+  cachedAdminUsers = null;
+  cachedAdminUsersExpiresAt = 0;
+  inflightAdminUsersPromise = null;
+}
+
 /**
  * Fetch all registered candidates directly from MongoDB, mapped to AdminUser
  */
 export async function getAdminUsersService(): Promise<AdminUserResponse[]> {
-  return loadMappedAdminUsers();
+  const now = Date.now();
+  if (cachedAdminUsers && cachedAdminUsersExpiresAt > now) {
+    return cachedAdminUsers;
+  }
+  if (inflightAdminUsersPromise) {
+    return inflightAdminUsersPromise;
+  }
+
+  inflightAdminUsersPromise = loadMappedAdminUsers()
+    .then((users) => {
+      cachedAdminUsers = users;
+      cachedAdminUsersExpiresAt = Date.now() + ADMIN_USERS_CACHE_TTL_MS;
+      return users;
+    })
+    .finally(() => {
+      inflightAdminUsersPromise = null;
+    });
+
+  return inflightAdminUsersPromise;
 }
 
 /**
@@ -360,6 +389,7 @@ export async function suspendAdminUserService(id: string): Promise<AdminUserResp
     { new: true }
   );
   invalidateAuthUserCache(id);
+  invalidateAdminUsersCache();
 
   await logAdminActivity(
     `${newStatus === "Suspended" ? "Suspended" : "Reactivated"} candidate account ${user.email}`,
@@ -428,6 +458,7 @@ export async function changeAdminUserPlanService(
     { new: true }
   );
   invalidateAuthUserCache(id);
+  invalidateAdminUsersCache();
 
   if (isNonePlan) {
     try {
@@ -552,6 +583,7 @@ export async function issueAdminUserRefundService(
     `User: ${user.email}`,
     "User Action"
   );
+  invalidateAdminUsersCache();
 
   return {
     success: true,
@@ -589,6 +621,7 @@ export async function resetAdminUserPasswordService(
  */
 export async function getAdminDeletionRequestsService() {
   const requests = await AccountDeletionRequestModel.find()
+    .select("-history")
     .sort({ requestedAt: -1, createdAt: -1 })
     .lean();
 
@@ -646,6 +679,7 @@ export async function confirmDeletionRequestService(
     { new: true }
   );
   invalidateAuthUserCache(String(request.userId));
+  invalidateAdminUsersCache();
 
   // Expire active subscriptions cleanly while retaining all records for 5 years
   await SubscriptionModel.updateMany(
@@ -653,19 +687,24 @@ export async function confirmDeletionRequestService(
     { $set: { status: "Expired" } }
   ).catch((err) => console.warn("[DeletionConfirm] Subscription expire failed:", err));
 
+  const recipientEmail = (user?.email || request.userEmail || "").trim();
   let confirmationEmailSent = false;
-  try {
-    await MailService.sendAccountDeletionConfirmedEmail({
-      to: request.userEmail,
-      candidateName: user?.fullName || request.userName || "Candidate",
-      requestId: request.requestId,
-      deletedAt: now,
-      retentionUntil,
-      adminNote: cleanNote,
-    });
-    confirmationEmailSent = true;
-  } catch (err) {
-    console.warn("[DeletionConfirm] Failed confirmation email:", err);
+  if (recipientEmail) {
+    try {
+      const mailResult = await MailService.sendAccountDeletionConfirmedEmail({
+        to: recipientEmail,
+        candidateName: user?.fullName || request.userName || "Candidate",
+        requestId: request.requestId,
+        deletedAt: now,
+        retentionUntil,
+        adminNote: cleanNote,
+      });
+      confirmationEmailSent = Boolean(
+        mailResult?.success && mailResult?.messageId !== "mock-message-id"
+      );
+    } catch (err) {
+      console.warn("[DeletionConfirm] Failed confirmation email:", err);
+    }
   }
 
   request.status = "Confirmed";
@@ -711,7 +750,9 @@ export async function confirmDeletionRequestService(
       userId: String(request.userId),
     },
     confirmationEmailSent,
-    message: `Account deletion confirmed for ${request.userEmail}. Data securely retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`,
+    message: confirmationEmailSent
+      ? `Account deleted for ${recipientEmail}. Confirmation email sent to the user and data retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`
+      : `Account deleted for ${recipientEmail}, but the confirmation email could not be delivered. Data retained for 5 years until ${retentionUntil.toISOString().split("T")[0]}.`,
   };
 }
 
@@ -748,6 +789,7 @@ export async function rejectDeletionRequestService(
     { new: true }
   );
   invalidateAuthUserCache(String(request.userId));
+  invalidateAdminUsersCache();
 
   request.status = "Rejected";
   request.reviewedAt = now;

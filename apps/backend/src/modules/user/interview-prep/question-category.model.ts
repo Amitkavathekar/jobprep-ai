@@ -45,4 +45,6 @@ const QuestionCategorySchema = new Schema(
   }
 )
 
+QuestionCategorySchema.index({ job_resume_id: 1 })
+
 export const QuestionCategory = model("QuestionCategory", QuestionCategorySchema)

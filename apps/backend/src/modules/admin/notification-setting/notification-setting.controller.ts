@@ -9,6 +9,11 @@ import {
   dispatchBroadcastRuleAlert,
   processSubscriptionRenewalAlerts,
 } from "./notification-dispatcher.service";
+import {
+  getAdminInboxNotificationsService,
+  markAllAdminInboxNotificationsReadService,
+  markAdminInboxNotificationReadService,
+} from "./admin-inbox.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 
 // GET /api/admin/notifications
@@ -175,6 +180,59 @@ export const broadcastNotification = async (
       success: true,
       message: result.message,
       data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/admin/notifications/inbox
+export const getAdminInboxNotifications = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const inbox = await getAdminInboxNotificationsService();
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "Admin inbox notifications fetched successfully",
+      data: inbox,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PATCH /api/admin/notifications/inbox/read-all
+export const markAllAdminInboxNotificationsRead = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    await markAllAdminInboxNotificationsReadService();
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "All admin notifications marked as read",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PATCH /api/admin/notifications/inbox/:key/read
+export const markAdminInboxNotificationRead = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const key = decodeURIComponent(String(req.params.key || ""));
+    await markAdminInboxNotificationReadService(key);
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "Admin notification marked as read",
     });
   } catch (error) {
     next(error);

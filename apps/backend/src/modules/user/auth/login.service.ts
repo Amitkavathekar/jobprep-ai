@@ -3,6 +3,8 @@ import { LoginUserInput } from "./login.types";
 import { UnauthorizedError } from "../../../errors/UnauthorizedError";
 import { comparePassword } from "../../../shared/utils/password.util";
 import { generateToken } from "../../../shared/utils/jwt.utils";
+import { ForbiddenError } from "../../../errors/ForbiddenError";
+import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
 
 export const loginUser = async (data: LoginUserInput) => {
   const email = data.email.trim().toLowerCase();
@@ -31,6 +33,11 @@ export const loginUser = async (data: LoginUserInput) => {
   }
 
   // Normal user login
+  const maintenanceAlert = await getActiveMaintenanceAlertService();
+  if (maintenanceAlert) {
+    throw new ForbiddenError(maintenanceAlert.message);
+  }
+
   const user = await UserModel.findOne({ email });
 
   if (!user || !user.passwordHash) {

@@ -5,7 +5,6 @@
 import * as React from 'react';
 
 import { type UseChatHelpers, useChat as useBaseChat } from '@ai-sdk/react';
-import { faker } from '@faker-js/faker';
 import {
   AIChatPlugin,
   aiCommentToRange,
@@ -51,6 +50,39 @@ export type MessageDataPart = {
 export type Chat = UseChatHelpers<ChatMessage>;
 
 export type ChatMessage = UIMessage<{}, MessageDataPart>;
+
+const SAMPLE_LOREM_WORDS = [
+  'resume',
+  'experience',
+  'impact',
+  'metrics',
+  'architecture',
+  'scalable',
+  'performance',
+  'delivery',
+  'leadership',
+  'strategy',
+  'execution',
+  'clarity',
+];
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function sampleWords(min: number, max: number): string {
+  const count = randomInt(min, max);
+  const picked: string[] = [];
+  for (let i = 0; i < count; i++) {
+    picked.push(SAMPLE_LOREM_WORDS[Math.floor(Math.random() * SAMPLE_LOREM_WORDS.length)]);
+  }
+  return picked.join(' ');
+}
+
+function sampleSentence(): string {
+  const words = sampleWords(5, 9);
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
 
 function createChatTransport({
   api,
@@ -327,18 +359,18 @@ const fakeStreamText = ({
 
         return [
           Array.from({ length: chunkCount }, () => ({
-            delay: faker.number.int({ max: 100, min: 30 }),
-            texts: `${faker.lorem.words({ max: 3, min: 1 })} `,
+            delay: randomInt(30, 100),
+            texts: `${sampleWords(1, 3)} `,
           })),
 
           Array.from({ length: chunkCount + 2 }, () => ({
-            delay: faker.number.int({ max: 100, min: 30 }),
-            texts: `${faker.lorem.words({ max: 3, min: 1 })} `,
+            delay: randomInt(30, 100),
+            texts: `${sampleWords(1, 3)} `,
           })),
 
           Array.from({ length: chunkCount + 4 }, () => ({
-            delay: faker.number.int({ max: 100, min: 30 }),
-            texts: `${faker.lorem.words({ max: 3, min: 1 })} `,
+            delay: randomInt(30, 100),
+            texts: `${sampleWords(1, 3)} `,
           })),
         ];
       })();
@@ -354,7 +386,7 @@ const fakeStreamText = ({
       signal?.addEventListener('abort', abortHandler);
 
       // Generate a unique message ID
-      const messageId = `msg_${faker.string.alphanumeric(40)}`;
+      const messageId = `msg_${nanoid()}${nanoid()}`;
 
       // Handle comment and table data differently (they use data events, not text streams)
       if (sample === 'comment' || sample === 'table') {
@@ -454,7 +486,7 @@ const fakeStreamText = ({
   });
 };
 
-const delay = faker.number.int({ max: 20, min: 5 });
+const delay = randomInt(5, 20);
 
 const markdownChunks = [
   [
@@ -501,15 +533,15 @@ const markdownChunks = [
     { delay, texts: ' formatting ' },
     { delay, texts: 'for ' },
     { delay, texts: 'easy ' },
-    { delay: faker.number.int({ max: 100, min: 30 }), texts: 'readability.' },
+    { delay: randomInt(30, 100), texts: 'readability.' },
     { delay, texts: '\n\n' },
     { delay, texts: 'Add ' },
     {
       delay,
       texts: '[links](https://example.com)',
     },
-    { delay: faker.number.int({ max: 100, min: 30 }), texts: ' to ' },
-    { delay: faker.number.int({ max: 100, min: 30 }), texts: 'external ' },
+    { delay: randomInt(30, 100), texts: ' to ' },
+    { delay: randomInt(30, 100), texts: 'external ' },
     { delay, texts: 'resources ' },
     { delay, texts: 'or ' },
     {
@@ -1602,8 +1634,8 @@ const createCommentChunks = (editor: PlateEditor) => {
 
       return [
         {
-          delay: faker.number.int({ max: 500, min: 200 }),
-          texts: `{"id":"${nanoid()}","data":{"comment":{"blockId":"${block.id}","comment":"${faker.lorem.sentence()}","content":"${content}"},"status":"${i === indexes.length - 1 ? 'finished' : 'streaming'}"},"type":"data-comment"}`,
+          delay: randomInt(200, 500),
+          texts: `{"id":"${nanoid()}","data":{"comment":{"blockId":"${block.id}","comment":"${sampleSentence()}","content":"${content}"},"status":"${i === indexes.length - 1 ? 'finished' : 'streaming'}"},"type":"data-comment"}`,
         },
       ];
     })
@@ -1660,8 +1692,8 @@ const createTableCellChunks = (editor: PlateEditor) => {
   // Generate mock content for each cell
   const chunks = cellIds.map((cellId, i) => [
     {
-      delay: faker.number.int({ max: 300, min: 100 }),
-      texts: `{"id":"${nanoid()}","data":{"cellUpdate":{"id":"${cellId}","content":"${faker.lorem.sentence()}"},"status":"${i === cellIds.length - 1 ? 'finished' : 'streaming'}"},"type":"data-table"}`,
+      delay: randomInt(100, 300),
+      texts: `{"id":"${nanoid()}","data":{"cellUpdate":{"id":"${cellId}","content":"${sampleSentence()}"},"status":"${i === cellIds.length - 1 ? 'finished' : 'streaming'}"},"type":"data-table"}`,
     },
   ]);
 

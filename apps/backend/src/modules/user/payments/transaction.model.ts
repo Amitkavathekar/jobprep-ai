@@ -138,6 +138,11 @@ const TransactionSchema = new Schema(
   }
 );
 
+TransactionSchema.index({ status: 1, completedAt: -1, createdAt: -1 });
+TransactionSchema.index({ userId: 1, createdAt: -1 });
+TransactionSchema.index({ userEmail: 1 });
+TransactionSchema.index({ gatewayTransactionId: 1 });
+
 export const TransactionModel = model<ITransaction>(
   "Transaction",
   TransactionSchema
