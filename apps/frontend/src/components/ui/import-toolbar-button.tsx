@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 
-import { importDocx } from '@platejs/docx-io';
 import { MarkdownPlugin } from '@platejs/markdown';
 import { ArrowUpToLineIcon } from 'lucide-react';
 import { getEditorDOMFromHtmlString } from 'platejs/static';
@@ -86,6 +85,7 @@ export function ImportToolbarButton(
         await bridge.actions.importFile('docx', arrayBuffer);
         return;
       }
+      const { importDocx } = await import('@platejs/docx-io');
       const result = await importDocx(editor, arrayBuffer);
       editor.tf.insertNodes(result.nodes as typeof editor.children);
     },

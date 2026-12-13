@@ -84,6 +84,16 @@ export function MediaToolbarButton({
   const editor = useEditorRef();
   const [open, setOpen] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const createdBlobUrlsRef = React.useRef<string[]>([]);
+
+  React.useEffect(() => {
+    return () => {
+      for (const url of createdBlobUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+      createdBlobUrlsRef.current = [];
+    };
+  }, []);
 
   const { openFilePicker } = useFilePicker({
     accept: currentConfig.accept,
@@ -102,6 +112,7 @@ export function MediaToolbarButton({
           reader.readAsDataURL(file);
         } else {
           const blobUrl = URL.createObjectURL(file);
+          createdBlobUrlsRef.current.push(blobUrl);
           bridge.actions.insertMedia(nodeType, blobUrl, file.name);
         }
         return;

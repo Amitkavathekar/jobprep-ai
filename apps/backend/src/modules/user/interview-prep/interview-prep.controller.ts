@@ -50,35 +50,40 @@ export async function getInterviewPrepController(
     const jobResumeId =
       typeof req.query.jobResumeId === "string" ? req.query.jobResumeId.trim() : undefined;
 
-    let data = await getExistingInterviewPrep(userId, jobDescription, jobResumeId);
+    let data = await getExistingInterviewPrep(
+      userId,
+      jobDescription,
+      jobResumeId,
+      details.hasActiveSubscription
+    );
 
     if (!data) {
-      const limitCheck = await checkFeatureLimit(userId, "question_bank");
-      if (!limitCheck.allowed) {
+      if (details.usage?.questionBank?.limitReached) {
         res.status(HTTP_STATUS.FORBIDDEN).json({
           success: false,
           limitReached: true,
-          isExpired: limitCheck.isExpired,
+          isExpired: details.isExpired,
           feature: "question_bank",
-          message:
-            limitCheck.message ||
-            "Your Interview Prep limit has been reached. Upgrade your plan to continue.",
-          data: limitCheck.details,
+          message: `Your Interview Prep limit (${details.usage.questionBank.limit}) has been reached. Upgrade your plan to continue.`,
+          data: details,
         });
         return;
       }
 
-      data = await generateInterviewPrep(userId, { jobDescription, jobResumeId });
+      data = await generateInterviewPrep(userId, {
+        jobDescription,
+        jobResumeId,
+        knownHasActiveSubscription: details.hasActiveSubscription,
+      });
       if (data) {
         try {
-          await incrementFeatureUsage(userId, "question_bank", {
+          details = await incrementFeatureUsage(userId, "question_bank", {
             role: data.jobTitle,
             totalQuestions: data.totalQuestions,
           });
         } catch (usageErr) {
           console.warn("Could not increment Interview Prep feature usage:", usageErr);
         }
-        details = await getUserSubscriptionAndUsage(userId);
       }
     }
 
@@ -164,7 +169,11 @@ export async function regenerateInterviewPrepController(
       return;
     }
 
-    const data = await generateInterviewPrep(userId, { jobDescription, jobResumeId });
+    const data = await generateInterviewPrep(userId, {
+      jobDescription,
+      jobResumeId,
+      knownHasActiveSubscription: limitCheck.details?.hasActiveSubscription,
+    });
 
     if (!data) {
       res.status(HTTP_STATUS.BAD_REQUEST).json({
@@ -174,8 +183,9 @@ export async function regenerateInterviewPrepController(
       return;
     }
 
+    let updatedDetails = limitCheck.details;
     try {
-      await incrementFeatureUsage(userId, "question_bank", {
+      updatedDetails = await incrementFeatureUsage(userId, "question_bank", {
         role: data.jobTitle,
         totalQuestions: data.totalQuestions,
       });
@@ -183,17 +193,15 @@ export async function regenerateInterviewPrepController(
       console.warn("Could not increment Interview Prep feature usage:", usageErr);
     }
 
-    const updatedDetails = await getUserSubscriptionAndUsage(userId);
-
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Interview preparation questions regenerated and saved successfully.",
       data: {
         ...data,
-        hasActiveSubscription: updatedDetails.hasActiveSubscription,
+        hasActiveSubscription: Boolean(updatedDetails?.hasActiveSubscription),
         subscription: updatedDetails,
-        usage: updatedDetails.usage,
-        remaining: updatedDetails.usage?.questionBank?.remaining,
+        usage: updatedDetails?.usage,
+        remaining: updatedDetails?.usage?.questionBank?.remaining,
       },
     });
   } catch (error) {

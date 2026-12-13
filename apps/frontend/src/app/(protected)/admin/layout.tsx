@@ -30,22 +30,33 @@ export default function AdminLayout({
     syncAuthSessionFromStorage();
 
     let active = true;
-    const syncDeletionCount = async () => {
-      const data = await fetchDeletionRequestsApi();
+    let lastSyncedAt = 0;
+    const syncDeletionCount = async (force = false) => {
+      const data = await fetchDeletionRequestsApi({ force });
+      lastSyncedAt = Date.now();
       if (active) {
         setPendingDeletionCount(data.pendingCount || 0);
       }
     };
-    syncDeletionCount();
-    const handler = () => syncDeletionCount();
-    window.addEventListener("admin-deletion-requests-updated", handler);
-    window.addEventListener("focus", handler);
+    void syncDeletionCount();
+
+    const handleUpdated = () => {
+      void syncDeletionCount(true);
+    };
+    const handleFocus = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (Date.now() - lastSyncedAt >= 15_000) {
+        void syncDeletionCount();
+      }
+    };
+    window.addEventListener("admin-deletion-requests-updated", handleUpdated);
+    window.addEventListener("focus", handleFocus);
     return () => {
       active = false;
-      window.removeEventListener("admin-deletion-requests-updated", handler);
-      window.removeEventListener("focus", handler);
+      window.removeEventListener("admin-deletion-requests-updated", handleUpdated);
+      window.removeEventListener("focus", handleFocus);
     };
-  }, [pathname]);
+  }, []);
 
   const getActiveScreen = (): AdminScreen => {
     if (pathname.includes("/membership") || pathname.includes("/plans")) return "admin-membership";

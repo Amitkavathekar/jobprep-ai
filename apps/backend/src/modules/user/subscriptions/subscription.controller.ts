@@ -129,15 +129,13 @@ export async function consumeFeatureLimitHandler(
       return;
     }
 
-    await incrementFeatureUsage(
+    const updatedDetails = await incrementFeatureUsage(
       userId,
       feature,
       typeof req.body?.metadata === "object" && req.body.metadata !== null
         ? req.body.metadata
         : undefined
     );
-
-    const updatedDetails = await getUserSubscriptionAndUsage(userId);
 
     res.status(HTTP_STATUS.OK).json({
       success: true,

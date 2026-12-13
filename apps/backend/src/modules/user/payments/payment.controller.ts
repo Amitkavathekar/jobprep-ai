@@ -290,6 +290,7 @@ export const getMyInvoicePdf = async (
       `${disposition}; filename="${invoice.pdfFileName}"`
     );
     res.setHeader("Content-Length", String(pdfBuffer.length));
+    res.setHeader("Cache-Control", "private, max-age=86400, immutable");
     res.status(HTTP_STATUS.OK).send(pdfBuffer);
   } catch (error: any) {
     next(error);

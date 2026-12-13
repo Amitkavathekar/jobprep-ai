@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import api from "@/lib/axios";
 
 interface ForgotPasswordProps {
-  onBackToLogin: () => void;
+  onBackToLogin?: () => void;
   onBackToLanding?: () => void;
+  showBackToLanding?: boolean;
   defaultEmail?: string;
 }
 
@@ -16,9 +17,13 @@ export const FORGOT_PASSWORD_RESET_STORAGE_KEY = "forgot_password_reset_session"
 export default function ForgotPassword({
   onBackToLogin,
   onBackToLanding,
+  showBackToLanding = false,
   defaultEmail = "",
 }: ForgotPasswordProps) {
   const router = useRouter();
+  const handleBackToLogin = onBackToLogin ?? (() => router.push("/login"));
+  const handleBackToLanding =
+    onBackToLanding ?? (showBackToLanding ? () => router.push("/") : undefined);
   const [step, setStep] = useState<"request" | "verify">("request");
   const [email, setEmail] = useState(defaultEmail);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
@@ -165,16 +170,16 @@ export default function ForgotPassword({
     <div className="mesh-bg relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden px-4 py-12">
       {/* Back to landing or login in top-left */}
       <div className="z-10 mb-6 flex w-full max-w-[460px] flex-wrap items-center gap-2.5 sm:absolute sm:top-6 sm:left-6 sm:mb-0 sm:w-auto">
-        {onBackToLanding && (
+        {handleBackToLanding && (
           <button
-            onClick={onBackToLanding}
+            onClick={handleBackToLanding}
             className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white transition-all hover:bg-white/10 cursor-pointer sm:min-h-0"
           >
             ← Back to Home
           </button>
         )}
         <button
-          onClick={onBackToLogin}
+          onClick={handleBackToLogin}
           className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-[#a78bfa] transition-all hover:bg-white/10 cursor-pointer sm:min-h-0"
         >
           Sign In
@@ -337,7 +342,7 @@ export default function ForgotPassword({
 
               <div style={{ marginTop: 22, textAlign: "center" }}>
                 <span
-                  onClick={onBackToLogin}
+                  onClick={handleBackToLogin}
                   style={{
                     fontSize: 13,
                     color: "#a78bfa",
@@ -522,7 +527,7 @@ export default function ForgotPassword({
 
               <div style={{ marginTop: 20, textAlign: "center" }}>
                 <span
-                  onClick={onBackToLogin}
+                  onClick={handleBackToLogin}
                   style={{
                     fontSize: 13,
                     color: "#a78bfa",

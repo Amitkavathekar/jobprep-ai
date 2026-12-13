@@ -120,7 +120,7 @@ export default function AdminNotificationsWidget() {
 
     const handleVisibilityOrFocus = () => {
       if (typeof document !== "undefined" && document.hidden) return;
-      if (Date.now() - lastFetchedAtRef.current >= 5_000) {
+      if (Date.now() - lastFetchedAtRef.current >= 20_000) {
         void loadNotifications(false);
       }
     };

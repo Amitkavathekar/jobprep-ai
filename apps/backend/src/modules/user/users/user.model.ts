@@ -175,5 +175,7 @@ const UserSchema = new Schema({
 
 UserSchema.index({ status: 1, isDeleted: 1 });
 UserSchema.index({ createdAt: -1 });
+UserSchema.index({ provider: 1, providerId: 1 });
+UserSchema.index({ planExpiry: 1, status: 1, isDeleted: 1 });
 
 export const UserModel = model("User", UserSchema);

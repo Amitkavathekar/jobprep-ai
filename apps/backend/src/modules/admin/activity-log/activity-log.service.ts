@@ -1,15 +1,22 @@
 import { ActivityLogModel, CategoryModel } from "./activity-log.model";
 import { CouponModel } from "../coupon/coupon.model";
 
+const categoryCache = new Map<string, any>();
+
 // Helper to get or create a Category document
 export async function getOrCreateCategory(categoryName: string) {
-  let cat = await CategoryModel.findOne({ category: categoryName });
+  const cached = categoryCache.get(categoryName);
+  if (cached) return cached;
+
+  let cat = await CategoryModel.findOne({ category: categoryName }).lean();
   if (!cat) {
-    cat = await CategoryModel.create({
+    const created = await CategoryModel.create({
       categoryId: `CAT-${Date.now()}`,
       category: categoryName,
     });
+    cat = created.toObject();
   }
+  categoryCache.set(categoryName, cat);
   return cat;
 }
 
@@ -38,36 +45,38 @@ export async function logAdminActivity(
 
 // Get all activity logs with optional coupon backfilling if empty
 export async function getActivityLogsService() {
-  const logs = await ActivityLogModel.find()
+  let allLogs = await ActivityLogModel.find()
     .sort({ createdAt: -1 })
-    .populate("categoryId")
+    .populate("categoryId", "category")
     .lean();
 
   // If database logs are empty, check if any coupons exist and backfill log entries
-  if (!logs || logs.length === 0) {
+  if (!allLogs || allLogs.length === 0) {
     try {
-      const coupons = await CouponModel.find().sort({ createdAt: -1 }).lean();
+      const coupons = await CouponModel.find()
+        .select("_id code discountValue discountType createdAt")
+        .sort({ createdAt: -1 })
+        .lean();
       if (coupons && coupons.length > 0) {
         const couponCat = await getOrCreateCategory("Coupon");
-        for (const c of coupons) {
-          await ActivityLogModel.create({
+        await ActivityLogModel.insertMany(
+          coupons.map((c: any) => ({
             activityLogId: `LOG-CPN-${c._id}`,
             categoryId: couponCat._id,
             description: `Created coupon code ${c.code} (${c.discountValue}${
               c.discountType === "Percentage" ? "%" : "₹"
             } OFF)`,
             targetObject: `Coupon: ${c.code}`,
-            createdAt: (c as any).createdAt || new Date(),
-          });
-        }
+            createdAt: c.createdAt || new Date(),
+          }))
+        );
+        allLogs = await ActivityLogModel.find()
+          .sort({ createdAt: -1 })
+          .populate("categoryId", "category")
+          .lean();
       }
     } catch {}
   }
-
-  const allLogs = await ActivityLogModel.find()
-    .sort({ createdAt: -1 })
-    .populate("categoryId")
-    .lean();
 
   return allLogs.map((log: any) => ({
     id: log.activityLogId || log._id.toString(),

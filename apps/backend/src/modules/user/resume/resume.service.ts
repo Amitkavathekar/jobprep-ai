@@ -174,7 +174,8 @@ export async function getUserResumes(
   const query: Record<string, any> = { user_id: userObjectId };
 
   if (options.search && options.search.trim()) {
-    const searchRegex = new RegExp(options.search.trim(), "i");
+    const escaped = options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const searchRegex = new RegExp(escaped, "i");
     query.$or = [
       { resume_title: searchRegex },
       { job_title: searchRegex },

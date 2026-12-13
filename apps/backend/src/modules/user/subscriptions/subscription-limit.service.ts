@@ -14,6 +14,7 @@ import {
   derivePlanConfiguration,
   formatLimitText,
   formatPlanDoc,
+  getPlansCacheVersion,
 } from "../../admin/plan/plan.service";
 
 export type MeteredFeatureKey =
@@ -93,6 +94,27 @@ function buildFeatureUsageDetails(
   };
 }
 
+const PLAN_NAME_CACHE_TTL_MS = 30_000;
+const planByNameCache = new Map<string, { plan: any; expiresAt: number; version: number }>();
+
+function getCachedPlanLookup(key: string): any | undefined {
+  const entry = planByNameCache.get(key);
+  if (entry && entry.expiresAt > Date.now() && entry.version === getPlansCacheVersion()) {
+    return entry.plan;
+  }
+  planByNameCache.delete(key);
+  return undefined;
+}
+
+function setCachedPlanLookup(key: string, plan: any): void {
+  if (!plan) return;
+  planByNameCache.set(key, {
+    plan,
+    expiresAt: Date.now() + PLAN_NAME_CACHE_TTL_MS,
+    version: getPlansCacheVersion(),
+  });
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -157,13 +179,27 @@ async function resolveSubscriptionContext(userId: string) {
   }
 
   if (!planDoc && hasActiveSubscription && hasPaidPlanString) {
-    planDoc = await MembershipPlanModel.findOne({
-      name: new RegExp(`^${escapeRegex(userPlanName)}$`, "i"),
-    }).lean();
+    const cacheKey = `name:${userPlanName.toLowerCase()}`;
+    const cached = getCachedPlanLookup(cacheKey);
+    if (cached !== undefined) {
+      planDoc = cached;
+    } else {
+      planDoc = await MembershipPlanModel.findOne({
+        name: new RegExp(`^${escapeRegex(userPlanName)}$`, "i"),
+      }).lean();
+      if (planDoc) setCachedPlanLookup(cacheKey, planDoc);
+    }
   }
 
   if (!planDoc && hasActiveSubscription && userPlanName.toLowerCase() === "pro") {
-    planDoc = await MembershipPlanModel.findOne({ membershipPlanId: "plan-pro" }).lean();
+    const cacheKey = "id:plan-pro";
+    const cached = getCachedPlanLookup(cacheKey);
+    if (cached !== undefined) {
+      planDoc = cached;
+    } else {
+      planDoc = await MembershipPlanModel.findOne({ membershipPlanId: "plan-pro" }).lean();
+      if (planDoc) setCachedPlanLookup(cacheKey, planDoc);
+    }
   }
 
   return {
@@ -203,7 +239,10 @@ async function getOrCreateUsageRecord(params: {
     usageFilter.$or = [{ subscriptionId: { $exists: false } }, { subscriptionId: null }];
   }
 
-  let usage = await SubscriptionUsageModel.findOne(usageFilter).sort({ createdAt: -1 });
+  let usage: any = await SubscriptionUsageModel.findOne(usageFilter)
+    .select("-history")
+    .sort({ createdAt: -1 })
+    .lean();
 
   if (!usage) {
     const periodStart =
@@ -221,7 +260,7 @@ async function getOrCreateUsageRecord(params: {
       AtsAnalysesCombinedReport.countDocuments(countFilter),
     ]);
 
-    usage = await SubscriptionUsageModel.create({
+    const createdUsage = await SubscriptionUsageModel.create({
       userId: userObjectId,
       subscriptionId: hasActiveSubscription && latestSubscription ? latestSubscription._id : undefined,
       planName,
@@ -238,82 +277,66 @@ async function getOrCreateUsageRecord(params: {
           ? new Date(user.planExpiry)
           : undefined,
     });
+    usage = createdUsage.toObject();
   }
 
   return usage;
 }
 
-/**
- * Retrieves the user's active subscription, dynamic plan definition from Admin,
- * accurate feature usage, remaining counts, and feature limits.
- */
-export async function getUserSubscriptionAndUsage(userId: string): Promise<UserSubscriptionDetails> {
-  const {
-    userObjectId,
-    user,
-    now,
-    latestSubscription,
-    hasActiveSubscription,
-    isExpired,
-    planDoc,
-  } = await resolveSubscriptionContext(userId);
+const FREE_CONFIG: {
+  featurePermissions: IPlanFeaturePermissions;
+  usageLimits: IPlanUsageLimits;
+} = {
+  featurePermissions: {
+    aiAnalysis: true,
+    resumeOptimization: true,
+    atsResumeAnalysis: true,
+    technicalQuestionBank: true,
+    aiMockInterviews: true,
+    detailedReports: true,
+    prioritySupport: false,
+  },
+  usageLimits: {
+    mockInterviews: { mode: "unlimited", quota: 0 },
+    atsScans: { mode: "unlimited", quota: 0 },
+    aiAnalyses: { mode: "unlimited", quota: 0 },
+    resumeOptimizations: { mode: "unlimited", quota: 0 },
+    questionBank: { mode: "unlimited", quota: 0 },
+  },
+};
 
-  // 4. Resolve dynamic permissions and usage limits from the database plan
-  // Free plan has NO usage/run limitations; frontend restricts Free users to 2 visible points + blur
-  const freeConfig: {
-    featurePermissions: IPlanFeaturePermissions;
-    usageLimits: IPlanUsageLimits;
-  } = {
-    featurePermissions: {
-      aiAnalysis: true,
-      resumeOptimization: true,
-      atsResumeAnalysis: true,
-      technicalQuestionBank: true,
-      aiMockInterviews: true,
-      detailedReports: true,
-      prioritySupport: false,
-    },
-    usageLimits: {
-      mockInterviews: { mode: "unlimited", quota: 0 },
-      atsScans: { mode: "unlimited", quota: 0 },
-      aiAnalyses: { mode: "unlimited", quota: 0 },
-      resumeOptimizations: { mode: "unlimited", quota: 0 },
-      questionBank: { mode: "unlimited", quota: 0 },
-    },
-  };
+const EXPIRED_CONFIG: {
+  featurePermissions: IPlanFeaturePermissions;
+  usageLimits: IPlanUsageLimits;
+} = {
+  featurePermissions: {
+    aiAnalysis: false,
+    resumeOptimization: false,
+    atsResumeAnalysis: false,
+    technicalQuestionBank: false,
+    aiMockInterviews: false,
+    detailedReports: false,
+    prioritySupport: false,
+  },
+  usageLimits: {
+    mockInterviews: { mode: "disabled", quota: 0 },
+    atsScans: { mode: "disabled", quota: 0 },
+    aiAnalyses: { mode: "disabled", quota: 0 },
+    resumeOptimizations: { mode: "disabled", quota: 0 },
+    questionBank: { mode: "disabled", quota: 0 },
+  },
+};
 
-  const expiredConfig: {
-    featurePermissions: IPlanFeaturePermissions;
-    usageLimits: IPlanUsageLimits;
-  } = {
-    featurePermissions: {
-      aiAnalysis: false,
-      resumeOptimization: false,
-      atsResumeAnalysis: false,
-      technicalQuestionBank: false,
-      aiMockInterviews: false,
-      detailedReports: false,
-      prioritySupport: false,
-    },
-    usageLimits: {
-      mockInterviews: { mode: "disabled", quota: 0 },
-      atsScans: { mode: "disabled", quota: 0 },
-      aiAnalyses: { mode: "disabled", quota: 0 },
-      resumeOptimizations: { mode: "disabled", quota: 0 },
-      questionBank: { mode: "disabled", quota: 0 },
-    },
-  };
-
+function resolveEffectivePlanAndConfig(context: Awaited<ReturnType<typeof resolveSubscriptionContext>>) {
+  const { user, hasActiveSubscription, isExpired, planDoc } = context;
   const resolvedConfig =
     hasActiveSubscription && planDoc
       ? derivePlanConfiguration(planDoc)
       : hasActiveSubscription
       ? derivePlanConfiguration({ name: user.plan || "Basic", mockLimit: 10, atsLimit: 25 })
       : isExpired
-      ? expiredConfig
-      : freeConfig;
-
-  const { featurePermissions, usageLimits } = resolvedConfig;
+      ? EXPIRED_CONFIG
+      : FREE_CONFIG;
 
   const effectivePlanName = hasActiveSubscription
     ? planDoc?.name || user.plan || "Active Plan"
@@ -321,16 +344,17 @@ export async function getUserSubscriptionAndUsage(userId: string): Promise<UserS
     ? "Expired"
     : "Free";
 
-  // 5. Retrieve or initialize accurate usage record for the active subscription / free tier
-  const usage = await getOrCreateUsageRecord({
-    userObjectId,
-    user,
-    now,
-    latestSubscription,
-    hasActiveSubscription,
-    isExpired,
-    planName: effectivePlanName,
-  });
+  return { resolvedConfig, effectivePlanName };
+}
+
+function buildUserSubscriptionDetails(
+  context: Awaited<ReturnType<typeof resolveSubscriptionContext>>,
+  usage: any,
+  resolvedConfig: { featurePermissions: IPlanFeaturePermissions; usageLimits: IPlanUsageLimits },
+  effectivePlanName: string
+): UserSubscriptionDetails {
+  const { user, latestSubscription, hasActiveSubscription, isExpired, planDoc } = context;
+  const { featurePermissions, usageLimits } = resolvedConfig;
 
   const mockUsage = buildFeatureUsageDetails(
     usage.mockInterviewsUsed || 0,
@@ -408,6 +432,27 @@ export async function getUserSubscriptionAndUsage(userId: string): Promise<UserS
       ? new Date(user.planExpiry)
       : undefined,
   };
+}
+
+/**
+ * Retrieves the user's active subscription, dynamic plan definition from Admin,
+ * accurate feature usage, remaining counts, and feature limits.
+ */
+export async function getUserSubscriptionAndUsage(userId: string): Promise<UserSubscriptionDetails> {
+  const context = await resolveSubscriptionContext(userId);
+  const { resolvedConfig, effectivePlanName } = resolveEffectivePlanAndConfig(context);
+
+  const usage = await getOrCreateUsageRecord({
+    userObjectId: context.userObjectId,
+    user: context.user,
+    now: context.now,
+    latestSubscription: context.latestSubscription,
+    hasActiveSubscription: context.hasActiveSubscription,
+    isExpired: context.isExpired,
+    planName: effectivePlanName,
+  });
+
+  return buildUserSubscriptionDetails(context, usage, resolvedConfig, effectivePlanName);
 }
 
 /**
@@ -535,49 +580,45 @@ export async function incrementFeatureUsage(
   userId: string,
   feature: MeteredFeatureKey,
   metadata?: Record<string, any>
-): Promise<void> {
-  const {
-    userObjectId,
-    user,
-    now,
-    latestSubscription,
-    hasActiveSubscription,
-    isExpired,
-    planDoc,
-  } = await resolveSubscriptionContext(userId);
-
-  const effectivePlanName = hasActiveSubscription
-    ? planDoc?.name || user.plan || "Active Plan"
-    : isExpired
-    ? "Expired"
-    : "Free";
+): Promise<UserSubscriptionDetails> {
+  const context = await resolveSubscriptionContext(userId);
+  const { resolvedConfig, effectivePlanName } = resolveEffectivePlanAndConfig(context);
 
   const usage = await getOrCreateUsageRecord({
-    userObjectId,
-    user,
-    now,
-    latestSubscription,
-    hasActiveSubscription,
-    isExpired,
+    userObjectId: context.userObjectId,
+    user: context.user,
+    now: context.now,
+    latestSubscription: context.latestSubscription,
+    hasActiveSubscription: context.hasActiveSubscription,
+    isExpired: context.isExpired,
     planName: effectivePlanName,
   });
 
   const counterField = FEATURE_COUNTER_FIELDS[feature];
 
-  await SubscriptionUsageModel.findByIdAndUpdate(
+  const updatedUsage = await SubscriptionUsageModel.findByIdAndUpdate(
     usage._id,
     {
       $inc: { [counterField]: 1 },
-      $set: { lastUsedAt: now, planName: effectivePlanName },
+      $set: { lastUsedAt: context.now, planName: effectivePlanName },
       $push: {
         history: {
           feature,
-          usedAt: now,
+          usedAt: context.now,
           metadata: metadata || {},
         },
       },
     },
     { new: true }
+  )
+    .select("-history")
+    .lean();
+
+  return buildUserSubscriptionDetails(
+    context,
+    updatedUsage || usage,
+    resolvedConfig,
+    effectivePlanName
   );
 }
 

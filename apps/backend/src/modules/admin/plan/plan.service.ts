@@ -9,7 +9,26 @@ import {
   UsageAccessMode,
 } from "./plan.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
-import { getAdminUsersService } from "../user/user.service";
+import { UserModel } from "../../user/users/user.model";
+
+const PLANS_CACHE_TTL_MS = 30_000;
+let plansSeeded = false;
+let seedPlansPromise: Promise<void> | null = null;
+let cachedAdminPlans: any[] | null = null;
+let cachedAdminPlansExpiresAt = 0;
+let inflightAdminPlansPromise: Promise<any[]> | null = null;
+let plansCacheVersion = 0;
+
+export function getPlansCacheVersion(): number {
+  return plansCacheVersion;
+}
+
+export function invalidatePlansCache(): void {
+  plansCacheVersion += 1;
+  cachedAdminPlans = null;
+  cachedAdminPlansExpiresAt = 0;
+  inflightAdminPlansPromise = null;
+}
 
 const VALID_MODES = new Set<UsageAccessMode>(["limited", "unlimited", "disabled"]);
 
@@ -282,44 +301,57 @@ export const DEFAULT_DATABASE_PLANS = [
 
 // Helper to seed plans into MongoDB if not present
 export async function seedPlansIfEmpty() {
-  const count = await MembershipPlanModel.countDocuments();
-  if (count === 0) {
-    for (const plan of DEFAULT_DATABASE_PLANS) {
-      let planNameDoc = await MembershipPlanNameModel.findOne({ name: plan.name });
-      if (!planNameDoc) {
-        planNameDoc = await MembershipPlanNameModel.create({
-          membershipPlanNameId: `PLAN-NAME-${plan.name.toUpperCase().replace(/\s+/g, "_")}`,
-          name: plan.name,
-        });
-      }
+  if (plansSeeded) return;
+  if (seedPlansPromise) return seedPlansPromise;
 
-      let badgeDoc = null;
-      if (plan.badge) {
-        const badgeName = plan.badge.includes("POPULAR") ? "Popular" : "Best Value";
-        badgeDoc = await BadgeModel.findOne({ badgeName });
-        if (!badgeDoc) {
-          badgeDoc = await BadgeModel.create({
-            badgeId: `BADGE-${badgeName.toUpperCase().replace(/\s+/g, "_")}`,
-            badgeName,
+  seedPlansPromise = (async () => {
+    const count = await MembershipPlanModel.countDocuments();
+    if (count === 0) {
+      for (const plan of DEFAULT_DATABASE_PLANS) {
+        let planNameDoc = await MembershipPlanNameModel.findOne({ name: plan.name });
+        if (!planNameDoc) {
+          planNameDoc = await MembershipPlanNameModel.create({
+            membershipPlanNameId: `PLAN-NAME-${plan.name.toUpperCase().replace(/\s+/g, "_")}`,
+            name: plan.name,
           });
         }
-      }
 
-      const created = await MembershipPlanModel.create({
-        ...plan,
-        membershipPlanNameId: planNameDoc._id,
-        badgeId: badgeDoc ? badgeDoc._id : undefined,
-      });
+        let badgeDoc = null;
+        if (plan.badge) {
+          const badgeName = plan.badge.includes("POPULAR") ? "Popular" : "Best Value";
+          badgeDoc = await BadgeModel.findOne({ badgeName });
+          if (!badgeDoc) {
+            badgeDoc = await BadgeModel.create({
+              badgeId: `BADGE-${badgeName.toUpperCase().replace(/\s+/g, "_")}`,
+              badgeName,
+            });
+          }
+        }
 
-      for (let i = 0; i < plan.features.length; i++) {
-        await PlanFeatureModel.create({
-          id: `FEAT-${plan.membershipPlanId}-${i + 1}`,
-          membershipPlanId: created._id,
-          featureName: plan.features[i],
+        const created = await MembershipPlanModel.create({
+          ...plan,
+          membershipPlanNameId: planNameDoc._id,
+          badgeId: badgeDoc ? badgeDoc._id : undefined,
         });
+
+        if (plan.features.length > 0) {
+          await PlanFeatureModel.insertMany(
+            plan.features.map((featureName, i) => ({
+              id: `FEAT-${plan.membershipPlanId}-${i + 1}`,
+              membershipPlanId: created._id,
+              featureName,
+            }))
+          );
+        }
       }
+      invalidatePlansCache();
     }
-  }
+    plansSeeded = true;
+  })().finally(() => {
+    seedPlansPromise = null;
+  });
+
+  return seedPlansPromise;
 }
 
 export function formatPlanDoc(p: any) {
@@ -368,42 +400,94 @@ export function formatPlanDoc(p: any) {
 }
 
 export async function getAdminPlansService() {
-  await seedPlansIfEmpty();
-
-  const [plans, allUsers] = await Promise.all([
-    MembershipPlanModel.find()
-      .populate("membershipPlanNameId")
-      .populate("badgeId")
-      .sort({ durationMonths: 1, createdAt: 1 })
-      .lean(),
-    getAdminUsersService().catch(() => []),
-  ]);
-
-  const activeCountByPlan = new Map<string, number>();
-  for (const u of allUsers) {
-    if (u.status === "Active" && u.plan && u.plan !== "None") {
-      const key = u.plan.trim().toLowerCase();
-      activeCountByPlan.set(key, (activeCountByPlan.get(key) || 0) + 1);
-    }
+  const nowMs = Date.now();
+  if (cachedAdminPlans && cachedAdminPlansExpiresAt > nowMs) {
+    return cachedAdminPlans;
+  }
+  if (inflightAdminPlansPromise) {
+    return inflightAdminPlansPromise;
   }
 
-  return await Promise.all(
-    plans.map(async (p: any) => {
-      let features = p.features;
-      if (!Array.isArray(features) || features.length === 0) {
-        const featureDocs = await PlanFeatureModel.find({ membershipPlanId: p._id }).lean();
-        if (featureDocs && featureDocs.length > 0) {
-          features = featureDocs.map((f: any) => f.featureName);
-        }
+  inflightAdminPlansPromise = (async () => {
+    await seedPlansIfEmpty();
+
+    const now = new Date();
+    const [plans, activePlanCounts] = await Promise.all([
+      MembershipPlanModel.find()
+        .populate("membershipPlanNameId")
+        .populate("badgeId")
+        .sort({ durationMonths: 1, createdAt: 1 })
+        .lean(),
+      UserModel.aggregate([
+        {
+          $match: {
+            isDeleted: { $ne: true },
+            status: "Active",
+            plan: { $nin: [null, "", "None", "none", "Free", "free"] },
+            $or: [
+              { planExpiry: null },
+              { planExpiry: { $exists: false } },
+              { planExpiry: { $gt: now } },
+            ],
+          },
+        },
+        {
+          $group: {
+            _id: { $toLower: { $trim: { input: "$plan" } } },
+            count: { $sum: 1 },
+          },
+        },
+      ]).catch(() => [] as Array<{ _id: string; count: number }>),
+    ]);
+
+    const activeCountByPlan = new Map<string, number>();
+    for (const item of activePlanCounts) {
+      if (item?._id) {
+        activeCountByPlan.set(String(item._id), item.count || 0);
       }
+    }
+
+    const missingFeaturePlanIds = plans
+      .filter((p: any) => !Array.isArray(p.features) || p.features.length === 0)
+      .map((p: any) => p._id);
+
+    const featuresByPlanId = new Map<string, string[]>();
+    if (missingFeaturePlanIds.length > 0) {
+      const featureDocs = await PlanFeatureModel.find({
+        membershipPlanId: { $in: missingFeaturePlanIds },
+      })
+        .select("membershipPlanId featureName")
+        .lean();
+      for (const f of featureDocs as any[]) {
+        const pid = String(f.membershipPlanId);
+        const list = featuresByPlanId.get(pid) || [];
+        if (f.featureName) list.push(f.featureName);
+        featuresByPlanId.set(pid, list);
+      }
+    }
+
+    const formattedPlans = plans.map((p: any) => {
+      const features =
+        Array.isArray(p.features) && p.features.length > 0
+          ? p.features
+          : featuresByPlanId.get(String(p._id)) || [];
       const formatted = formatPlanDoc({ ...p, features });
-      const realSubscribersCount = activeCountByPlan.get(formatted.name.trim().toLowerCase()) || 0;
+      const realSubscribersCount =
+        activeCountByPlan.get(formatted.name.trim().toLowerCase()) || 0;
       return {
         ...formatted,
         subscribersCount: realSubscribersCount,
       };
-    })
-  );
+    });
+
+    cachedAdminPlans = formattedPlans;
+    cachedAdminPlansExpiresAt = Date.now() + PLANS_CACHE_TTL_MS;
+    return formattedPlans;
+  })().finally(() => {
+    inflightAdminPlansPromise = null;
+  });
+
+  return inflightAdminPlansPromise;
 }
 
 export interface AdminPlanInput {
@@ -492,14 +576,16 @@ export async function createAdminPlanService(data: AdminPlanInput & { name: stri
   });
 
   if (Array.isArray(data.features) && data.features.length > 0) {
-    for (let i = 0; i < data.features.length; i++) {
-      await PlanFeatureModel.create({
+    await PlanFeatureModel.insertMany(
+      data.features.map((featureName, i) => ({
         id: `FEAT-${planId}-${i + 1}`,
         membershipPlanId: newPlan._id,
-        featureName: data.features[i],
-      });
-    }
+        featureName,
+      }))
+    );
   }
+
+  invalidatePlansCache();
 
   await logAdminActivity(
     `Added new membership plan "${cleanName}" (₹${sellingPrice} / ${data.duration || "1 Month"})`,
@@ -631,17 +717,22 @@ export async function updateAdminPlanService(id: string, data: AdminPlanInput) {
   if (Array.isArray(data.features)) {
     try {
       await PlanFeatureModel.deleteMany({ membershipPlanId: plan._id });
-      for (let i = 0; i < data.features.length; i++) {
-        await PlanFeatureModel.create({
-          id: `FEAT-${plan.membershipPlanId}-${Date.now()}-${i + 1}`,
-          membershipPlanId: plan._id,
-          featureName: data.features[i],
-        });
+      if (data.features.length > 0) {
+        const ts = Date.now();
+        await PlanFeatureModel.insertMany(
+          data.features.map((featureName, i) => ({
+            id: `FEAT-${plan.membershipPlanId}-${ts}-${i + 1}`,
+            membershipPlanId: plan._id,
+            featureName,
+          }))
+        );
       }
     } catch (featErr) {
       console.warn("Failed to sync feature models:", featErr);
     }
   }
+
+  invalidatePlansCache();
 
   await logAdminActivity(
     `Updated membership plan "${plan.name}" (Price set to ₹${plan.sellingPrice})`,
@@ -664,6 +755,7 @@ export async function toggleAdminPlanStatusService(id: string, status?: string) 
   const nextStatus = (status || (plan.status === "Active" ? "Draft" : "Active")) as "Active" | "Draft" | "Archived";
   plan.status = nextStatus;
   await plan.save();
+  invalidatePlansCache();
 
   await logAdminActivity(
     `Changed status of membership plan "${plan.name}" to ${nextStatus}`,
@@ -686,6 +778,7 @@ export async function deleteAdminPlanService(id: string) {
   const planName = plan.name;
   await PlanFeatureModel.deleteMany({ membershipPlanId: plan._id });
   await MembershipPlanModel.deleteOne({ _id: plan._id });
+  invalidatePlansCache();
 
   await logAdminActivity(
     `Deleted membership plan "${planName}"`,

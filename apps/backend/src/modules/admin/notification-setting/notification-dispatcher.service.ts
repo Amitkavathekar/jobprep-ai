@@ -138,44 +138,65 @@ export async function dispatchCouponAnnouncementAlert(coupon: any): Promise<void
       ? coupon.applicablePlans.join(", ")
       : "All Plans";
 
-  const users = await UserModel.find({
-    status: { $nin: ["Suspended", "Deactivated", "Deleted"] },
-    isDeleted: { $ne: true },
-    email: { $exists: true, $ne: "" },
-  })
-    .select("_id email fullName")
-    .lean();
-
-  for (const user of users) {
-    if (!user.email || !user.email.includes("@")) continue;
-
-    const alreadySent = await NotificationDeliveryLogModel.findOne({
+  const [users, existingLogs] = await Promise.all([
+    UserModel.find({
+      status: { $nin: ["Suspended", "Deactivated", "Deleted"] },
+      isDeleted: { $ne: true },
+      email: { $exists: true, $ne: "" },
+    })
+      .select("_id email fullName")
+      .lean(),
+    NotificationDeliveryLogModel.find({
       ruleId: rule.notificationId,
-      userId: String(user._id),
       referenceKey,
-    }).lean();
+    })
+      .select("userId")
+      .lean(),
+  ]);
 
-    if (alreadySent) continue;
+  const alreadySentSet = new Set(existingLogs.map((l: any) => String(l.userId)));
+  const pendingUsers = users.filter(
+    (u) => u.email && u.email.includes("@") && !alreadySentSet.has(String(u._id))
+  );
 
-    try {
-      await MailService.sendNotificationEmail({
-        to: user.email,
-        candidateName: user.fullName || "Candidate",
-        title: `Exclusive Coupon: ${coupon.code} (${discountLabel})`,
-        message: `Use promo code ${coupon.code} to get ${discountLabel} on ${plansLabel}.`,
-        categoryLabel: "Exclusive Plan Coupon Announcement",
-        metadataText: coupon.expiryDate ? `Valid until: ${coupon.expiryDate}` : undefined,
-      });
+  const deliveredLogs: Array<{
+    ruleId: string;
+    userId: string;
+    referenceKey: string;
+    channel: string;
+  }> = [];
+  const EMAIL_CONCURRENCY = 5;
 
-      await NotificationDeliveryLogModel.create({
-        ruleId: rule.notificationId,
-        userId: String(user._id),
-        referenceKey,
-        channel: "email",
-      });
-    } catch (err) {
-      console.error(`[NotificationDispatcher] Failed coupon email to ${user.email}:`, err);
-    }
+  for (let i = 0; i < pendingUsers.length; i += EMAIL_CONCURRENCY) {
+    const batch = pendingUsers.slice(i, i + EMAIL_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (user) => {
+        try {
+          await MailService.sendNotificationEmail({
+            to: user.email,
+            candidateName: user.fullName || "Candidate",
+            title: `Exclusive Coupon: ${coupon.code} (${discountLabel})`,
+            message: `Use promo code ${coupon.code} to get ${discountLabel} on ${plansLabel}.`,
+            categoryLabel: "Exclusive Plan Coupon Announcement",
+            metadataText: coupon.expiryDate ? `Valid until: ${coupon.expiryDate}` : undefined,
+          });
+          deliveredLogs.push({
+            ruleId: rule.notificationId,
+            userId: String(user._id),
+            referenceKey,
+            channel: "email",
+          });
+        } catch (err) {
+          console.error(`[NotificationDispatcher] Failed coupon email to ${user.email}:`, err);
+        }
+      })
+    );
+  }
+
+  if (deliveredLogs.length > 0) {
+    await NotificationDeliveryLogModel.insertMany(deliveredLogs, { ordered: false }).catch(
+      () => {}
+    );
   }
 }
 
@@ -251,22 +272,29 @@ export async function dispatchBroadcastRuleAlert(
     .select("email fullName")
     .lean();
 
+  const validUsers = users.filter((u) => u.email && u.email.includes("@"));
   let sentCount = 0;
-  for (const user of users) {
-    if (!user.email || !user.email.includes("@")) continue;
-    try {
-      await MailService.sendNotificationEmail({
-        to: user.email,
-        candidateName: user.fullName || "Candidate",
-        title: finalTitle,
-        message: finalMessage,
-        categoryLabel: rule.title,
-        metadataText: windowText || undefined,
-      });
-      sentCount += 1;
-    } catch (err) {
-      console.error(`[NotificationDispatcher] Failed broadcast email to ${user.email}:`, err);
-    }
+  const EMAIL_CONCURRENCY = 5;
+
+  for (let i = 0; i < validUsers.length; i += EMAIL_CONCURRENCY) {
+    const batch = validUsers.slice(i, i + EMAIL_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (user) => {
+        try {
+          await MailService.sendNotificationEmail({
+            to: user.email,
+            candidateName: user.fullName || "Candidate",
+            title: finalTitle,
+            message: finalMessage,
+            categoryLabel: rule.title,
+            metadataText: windowText || undefined,
+          });
+          sentCount += 1;
+        } catch (err) {
+          console.error(`[NotificationDispatcher] Failed broadcast email to ${user.email}:`, err);
+        }
+      })
+    );
   }
 
   await logAdminActivity(
@@ -519,12 +547,17 @@ export async function processSubscriptionRenewalAlerts(): Promise<{
     }
   }
 
+  const candidateList = Array.from(candidates.values());
   let sent = 0;
+  const RENEWAL_CONCURRENCY = 5;
 
-  for (const candidate of candidates.values()) {
-    const delivered = await deliverRenewalAlertForCandidate(candidate, rule, now);
-    if (delivered) {
-      sent += 1;
+  for (let i = 0; i < candidateList.length; i += RENEWAL_CONCURRENCY) {
+    const batch = candidateList.slice(i, i + RENEWAL_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map((candidate) => deliverRenewalAlertForCandidate(candidate, rule, now))
+    );
+    for (const delivered of results) {
+      if (delivered) sent += 1;
     }
   }
 

@@ -67,21 +67,56 @@ export const DEFAULT_TRANSACTIONS = [
   },
 ];
 
+const TXN_LIST_SELECT =
+  "transactionId gatewayTransactionId amount planName userName userEmail gatewayName status reason failureReason completedAt createdAt";
+
 export async function getAdminPaymentsService() {
-  let txns = await TransactionModel.find().sort({ createdAt: -1 });
+  let [txns, statusAgg] = await Promise.all([
+    TransactionModel.find().select(TXN_LIST_SELECT).sort({ createdAt: -1 }).lean(),
+    TransactionModel.aggregate([
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+          totalAmount: { $sum: { $ifNull: ["$amount", 0] } },
+        },
+      },
+    ]),
+  ]);
 
   if (txns.length === 0) {
     // Seed default transactions into MongoDB
-    txns = (await TransactionModel.insertMany(DEFAULT_TRANSACTIONS as any)) as any;
+    const inserted = await TransactionModel.insertMany(DEFAULT_TRANSACTIONS as any);
+    txns = inserted.map((d: any) => (typeof d.toObject === "function" ? d.toObject() : d));
+    statusAgg = await TransactionModel.aggregate([
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+          totalAmount: { $sum: { $ifNull: ["$amount", 0] } },
+        },
+      },
+    ]);
   }
 
-  const totalRevenue = txns
-    .filter((t: any) => t.status === "Success")
-    .reduce((acc, t: any) => acc + (t.amount || 0), 0);
+  let totalRevenue = 0;
+  let successfulCount = 0;
+  let refundedCount = 0;
+  let failedCount = 0;
+  let totalTransactions = 0;
 
-  const successfulCount = txns.filter((t: any) => t.status === "Success").length;
-  const refundedCount = txns.filter((t: any) => t.status === "Refunded").length;
-  const failedCount = txns.filter((t: any) => t.status === "Failed").length;
+  for (const row of statusAgg) {
+    const cnt = row.count || 0;
+    totalTransactions += cnt;
+    if (row._id === "Success") {
+      successfulCount = cnt;
+      totalRevenue = row.totalAmount || 0;
+    } else if (row._id === "Refunded") {
+      refundedCount = cnt;
+    } else if (row._id === "Failed") {
+      failedCount = cnt;
+    }
+  }
 
   const formatted = txns.map((t: any) => ({
     id: t.transactionId || (t._id ? t._id.toString() : ""),
@@ -102,7 +137,7 @@ export async function getAdminPaymentsService() {
   return {
     summary: {
       totalRevenue,
-      totalTransactions: txns.length,
+      totalTransactions,
       successfulCount,
       refundedCount,
       failedCount,

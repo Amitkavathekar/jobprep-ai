@@ -81,6 +81,11 @@ const SupportTicketSchema = new Schema(
   }
 );
 
+SupportTicketSchema.index({ userId: 1, createdAt: -1 });
+SupportTicketSchema.index({ userEmail: 1, createdAt: -1 });
+SupportTicketSchema.index({ status: 1, createdAt: -1 });
+SupportTicketSchema.index({ createdAt: -1 });
+
 export const SupportTicketModel = model<ISupportTicket>(
   "SupportTicket",
   SupportTicketSchema

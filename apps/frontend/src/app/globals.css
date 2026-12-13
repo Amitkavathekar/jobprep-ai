@@ -4,7 +4,9 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
-@source "../**/*.{ts,tsx}";
+@source "../app/**/*.{ts,tsx}";
+@source "../components/**/*.{ts,tsx}";
+@source "../features/**/*.{ts,tsx}";
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -260,21 +262,6 @@
 .editable-text:focus {
   outline: 1px dashed rgba(124, 58, 237, 0.65);
   background: rgba(124, 58, 237, 0.06);
-}
-
-.fade-in {
-  animation: fadeIn 0.25s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .grid-responsive-2col {

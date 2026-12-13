@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react"; 
+import { memo, useCallback, useEffect, useMemo, useState } from "react"; 
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -23,6 +23,88 @@ import type { TemplateConfig } from "@/features/resume-templates/engine/types/te
 import { TemplateResumePreview } from "./TemplateResumePreview";
 
 const ORDERED_TEMPLATES = galleryOrder(TEMPLATES);
+
+interface TemplateGalleryCardProps {
+  tpl: TemplateConfig;
+  isSelected: boolean;
+  isSaving: boolean;
+  onPreview: (templateId: string) => void;
+  onUse: (templateId: string) => void;
+}
+
+const TemplateGalleryCard = memo(function TemplateGalleryCard({
+  tpl,
+  isSelected,
+  isSaving,
+  onPreview,
+  onUse,
+}: TemplateGalleryCardProps) {
+  return (
+    <div
+      style={{
+        contentVisibility: "auto",
+        containIntrinsicSize: "240px 360px",
+      }}
+      className={`group flex flex-col overflow-hidden rounded-xl border transition ${
+        isSelected
+          ? "border-violet-400 bg-[#18163a] ring-1 ring-violet-400/70"
+          : "border-white/10 bg-[#12122c] hover:border-violet-400/60 hover:bg-[#171738]"
+      }`}
+    >
+      {/* Thumbnail */}
+      <div className="relative aspect-[210/297] w-full overflow-hidden bg-white">
+        <img
+          src={`/img/templates/thumb/${tpl.id}.webp`}
+          alt={`${tpl.name} resume template`}
+          width={420}
+          height={594}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+        />
+
+        {isSelected && (
+          <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+            <Check className="h-3 w-3" />
+            Active
+          </div>
+        )}
+
+        {/* Hover overlay actions */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/65 p-3 opacity-0 backdrop-blur-[2px] transition duration-200 group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => onPreview(tpl.id)}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/25"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Preview My Resume
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => onUse(tpl.id)}
+            className="btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-xs font-bold"
+          >
+            {isSaving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
+            {isSelected ? "Selected" : "Select Template"}
+          </button>
+        </div>
+      </div>
+
+      {/* Card Footer — name only */}
+      <div className="px-2.5 py-2">
+        <h3 className="truncate text-center text-xs font-bold text-white sm:text-sm">
+          {tpl.name}
+        </h3>
+      </div>
+    </div>
+  );
+});
 
 export interface TemplateGalleryPanelProps {
   selectedTemplateId: string;
@@ -66,19 +148,25 @@ export function TemplateGalleryPanel({
     return getTemplate(previewTemplateId);
   }, [previewTemplateId]);
 
-  const handleUseTemplate = async (templateId: string) => {
-    await onSelectTemplate(templateId);
-    setPreviewTemplateId(null);
-    onClose?.();
-  };
+  const handleUseTemplate = useCallback(
+    async (templateId: string) => {
+      await onSelectTemplate(templateId);
+      setPreviewTemplateId(null);
+      onClose?.();
+    },
+    [onSelectTemplate, onClose]
+  );
 
-  const handlePreviewClick = (templateId: string) => {
-    if (inline && onPreviewTemplate) {
-      onPreviewTemplate(templateId);
-    } else {
-      setPreviewTemplateId(templateId);
-    }
-  };
+  const handlePreviewClick = useCallback(
+    (templateId: string) => {
+      if (inline && onPreviewTemplate) {
+        onPreviewTemplate(templateId);
+      } else {
+        setPreviewTemplateId(templateId);
+      }
+    },
+    [inline, onPreviewTemplate]
+  );
 
   const stepPreview = (delta: number) => {
     if (ORDERED_TEMPLATES.length === 0) return;
@@ -311,68 +399,16 @@ export function TemplateGalleryPanel({
                 : "grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
             }
           >
-            {ORDERED_TEMPLATES.map((tpl) => {
-              const isSelected = selectedTemplateId === tpl.id;
-              const isSaving = savingTemplateId === tpl.id;
-              return (
-                <div
-                  key={tpl.id}
-                  className={`group flex flex-col overflow-hidden rounded-xl border transition ${isSelected
-                      ? "border-violet-400 bg-[#18163a] ring-1 ring-violet-400/70"
-                      : "border-white/10 bg-[#12122c] hover:border-violet-400/60 hover:bg-[#171738]"
-                    }`}
-                >
-                  {/* Thumbnail */}
-                  <div className="relative aspect-[210/297] w-full overflow-hidden bg-white">
-                    <img
-                      src={`/img/templates/thumb/${tpl.id}.webp`}
-                      alt={`${tpl.name} resume template`}
-                      loading="lazy"
-                      className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
-                    />
-
-                    {isSelected && (
-                      <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
-                        <Check className="h-3 w-3" />
-                        Active
-                      </div>
-                    )}
-
-                    {/* Hover overlay actions */}
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/65 p-3 opacity-0 backdrop-blur-[2px] transition duration-200 group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => handlePreviewClick(tpl.id)}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/25"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        Preview My Resume
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => handleUseTemplate(tpl.id)}
-                        className="btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-xs font-bold"
-                      >
-                        {isSaving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                        {isSelected ? "Selected" : "Select Template"}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Card Footer — name only */}
-                  <div className="px-2.5 py-2">
-                    <h3 className="truncate text-center text-xs font-bold text-white sm:text-sm">
-                      {tpl.name}
-                    </h3>
-                  </div>
-                </div>
-              );
-            })}
+            {ORDERED_TEMPLATES.map((tpl) => (
+              <TemplateGalleryCard
+                key={tpl.id}
+                tpl={tpl}
+                isSelected={selectedTemplateId === tpl.id}
+                isSaving={savingTemplateId === tpl.id}
+                onPreview={handlePreviewClick}
+                onUse={handleUseTemplate}
+              />
+            ))}
           </div>
         </div>
       )}

@@ -66,4 +66,6 @@ const CouponSchema = new Schema(
   }
 );
 
+CouponSchema.index({ status: 1, createdAt: -1 });
+
 export const CouponModel = model<ICoupon>("Coupon", CouponSchema);

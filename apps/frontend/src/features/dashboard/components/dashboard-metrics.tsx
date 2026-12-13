@@ -87,8 +87,8 @@ export function DashboardMetrics() {
         // A. Check dedicated mock interview endpoint
         try {
           const mockUrl = userId
-            ? `/mock-interview?userId=${encodeURIComponent(userId)}`
-            : "/mock-interview"
+            ? `/mock-interview?userId=${encodeURIComponent(userId)}&countOnly=1`
+            : "/mock-interview?countOnly=1"
           const mockRes = await api.get(mockUrl)
           if (mockRes.data?.success) {
             const count =

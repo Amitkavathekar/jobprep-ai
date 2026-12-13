@@ -77,8 +77,9 @@ export async function analyzeController(
       userId
     );
 
+    let userSubscriptionData: any = null;
     try {
-      await incrementFeatureUsage(userId, "ai_analysis", {
+      userSubscriptionData = await incrementFeatureUsage(userId, "ai_analysis", {
         type: "ai_analysis",
         score: typeof result.score === "number" ? result.score : 0,
       });
@@ -100,20 +101,28 @@ export async function analyzeController(
 
     // Automatically generate tailored Interview Prep questions & answers during Step 2 (if not already generated for this JD)
     try {
+      const knownSubActive = userSubscriptionData?.hasActiveSubscription ?? limitCheck.details?.hasActiveSubscription;
       const existingPrep = await getExistingInterviewPrep(
         userId,
         jobDescription.trim(),
-        result.jobResumeId
+        result.jobResumeId,
+        knownSubActive
       );
       if (!existingPrep) {
-        const prepCheck = await checkFeatureLimit(userId, "question_bank");
-        if (prepCheck.allowed) {
+        const subDetails = userSubscriptionData || limitCheck.details;
+        const qbUsage = subDetails?.usage?.questionBank;
+        const prepAllowed = subDetails
+          ? !subDetails.isExpired && !qbUsage?.isDisabled && !qbUsage?.limitReached
+          : (await checkFeatureLimit(userId, "question_bank")).allowed;
+
+        if (prepAllowed) {
           const prepResult = await generateInterviewPrep(userId, {
             jobDescription: jobDescription.trim(),
             jobResumeId: result.jobResumeId,
+            knownHasActiveSubscription: knownSubActive,
           });
           if (prepResult) {
-            await incrementFeatureUsage(userId, "question_bank", {
+            userSubscriptionData = await incrementFeatureUsage(userId, "question_bank", {
               source: "ai_analysis_step2",
               role: prepResult.jobTitle,
             });
@@ -131,10 +140,11 @@ export async function analyzeController(
       console.warn("Interview prep generation warning during Step 2 validation:", prepErr);
     }
 
-    let userSubscriptionData: any = null;
-    try {
-      userSubscriptionData = await getUserSubscriptionAndUsage(userId);
-    } catch {}
+    if (!userSubscriptionData) {
+      try {
+        userSubscriptionData = await getUserSubscriptionAndUsage(userId);
+      } catch {}
+    }
 
     res.status(200).json({
       success: true,

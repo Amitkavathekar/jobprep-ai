@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
@@ -136,8 +136,14 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     loadData();
   }, []);
 
-  // Refresh stats whenever filter changes
+  const hasMountedStatsFilterRef = useRef(false);
+
+  // Refresh stats whenever filter changes (skip initial mount already fetched above)
   useEffect(() => {
+    if (!hasMountedStatsFilterRef.current) {
+      hasMountedStatsFilterRef.current = true;
+      return;
+    }
     if (
       dashboardDateFilter === "Custom" &&
       (!customStartDate || !customEndDate || customStartDate >= customEndDate)

@@ -15,7 +15,7 @@ import { ENV } from "../../../config/env";
 import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
 
 export const getAllUsers = async () => {
-  const users = await UserModel.find();
+  const users = await UserModel.find().select("-passwordHash").lean();
 
   return users;
 };

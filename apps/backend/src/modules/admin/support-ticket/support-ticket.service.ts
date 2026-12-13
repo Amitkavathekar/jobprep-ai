@@ -42,13 +42,18 @@ function formatSupportTicket(t: any) {
   };
 }
 
-export async function getSupportTicketsService() {
-  // Clean up any old dummy test tickets if present
-  await SupportTicketModel.deleteMany({
-    supportTicketId: { $in: ["TKT-1082", "TKT-1049", "TKT-1011", "TKT-1005", "TKT-1002"] },
-  }).catch(() => {});
+let legacyTicketsCleaned = false;
 
-  const tickets = await SupportTicketModel.find().sort({ createdAt: -1 });
+export async function getSupportTicketsService() {
+  // Clean up any old dummy test tickets once per server lifecycle
+  if (!legacyTicketsCleaned) {
+    legacyTicketsCleaned = true;
+    await SupportTicketModel.deleteMany({
+      supportTicketId: { $in: ["TKT-1082", "TKT-1049", "TKT-1011", "TKT-1005", "TKT-1002"] },
+    }).catch(() => {});
+  }
+
+  const tickets = await SupportTicketModel.find().sort({ createdAt: -1 }).lean();
 
   return tickets.map(formatSupportTicket);
 }
@@ -68,7 +73,9 @@ export async function getUserSupportTicketsService(userId?: any, userEmail?: any
     return [];
   }
 
-  const tickets = await SupportTicketModel.find({ $or: orConditions }).sort({ createdAt: -1 });
+  const tickets = await SupportTicketModel.find({ $or: orConditions })
+    .sort({ createdAt: -1 })
+    .lean();
   return tickets.map(formatSupportTicket);
 }
 

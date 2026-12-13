@@ -10,6 +10,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import api from "@/lib/axios";
+import { fetchWithTokenCache, invalidateRequestCache } from "@/lib/requestCache";
 import { SquareSpin } from "@/components/ui/loader";
 
 interface UserActivity {
@@ -93,10 +94,14 @@ export function RecentActivity() {
   const [activities, setActivities] = useState<UserActivity[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchActivities = async () => {
+  const fetchActivities = async (force = false) => {
     try {
       // 1. Fetch user-specific activities strictly from MongoDB
-      const res = await api.get("/users/activities?limit=10").catch(() => null);
+      const res = await fetchWithTokenCache(
+        "users:activities:10",
+        () => api.get("/users/activities?limit=10"),
+        { force, ttlMs: 15_000 }
+      ).catch(() => null);
 
       if (res?.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
         const mapped: UserActivity[] = res.data.data.map((item: any) => {
@@ -161,7 +166,8 @@ export function RecentActivity() {
     fetchActivities();
 
     const handleUpdate = () => {
-      fetchActivities();
+      invalidateRequestCache("users:activities:10");
+      void fetchActivities(true);
     };
 
     if (typeof window !== "undefined") {

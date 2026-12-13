@@ -14,6 +14,7 @@ export const getAtsConfig = async (
   try {
     const data = await getAtsConfigService();
 
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "ATS dictionary rules fetched from MongoDB",
@@ -33,6 +34,7 @@ export const getInterviewTypes = async (
   try {
     const data = await getInterviewTypesService();
 
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Interview types fetched from MongoDB",

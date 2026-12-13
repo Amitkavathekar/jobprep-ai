@@ -67,7 +67,7 @@ export function AccountStatusGate({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", handleFocus)
       window.removeEventListener("user-profile-updated", handleProfileUpdated)
     }
-  }, [pathname])
+  }, [])
 
   const isDangerZoneRoute =
     pathname.startsWith("/profile/danger-zone") ||

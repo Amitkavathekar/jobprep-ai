@@ -1,15 +1,14 @@
-import Link from "next/link";
 import {
-  ArrowRight,
   BookOpenCheck,
   FilePenLine,
   GitCompareArrows,
   Mic,
 } from "lucide-react";
 import { CORE_FEATURES, type CoreFeatureItem } from "../data/landingContent";
+import { FeatureCardLink } from "./LandingClientShell";
 
 export interface FeaturesSectionProps {
-  isAuthenticated: boolean;
+  isAuthenticated?: boolean;
 }
 
 const FEATURE_ICONS = {
@@ -67,7 +66,6 @@ export function FeaturesSection({ isAuthenticated }: FeaturesSectionProps) {
               FEATURE_ICONS[feature.id as keyof typeof FEATURE_ICONS] ||
               GitCompareArrows;
             const style = ACCENT_STYLES[feature.accent];
-            const destination = isAuthenticated ? feature.href : "/login";
 
             return (
               <div
@@ -93,13 +91,10 @@ export function FeaturesSection({ isAuthenticated }: FeaturesSectionProps) {
                   </p>
                 </div>
 
-                <Link
-                  href={destination}
-                  className="inline-flex w-fit items-center gap-1.5 text-xs font-bold text-cyan-300 transition-colors group-hover:text-white"
-                >
-                  {isAuthenticated ? "Open Tool" : "Try Now"}
-                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-                </Link>
+                <FeatureCardLink
+                  href={feature.href}
+                  isAuthenticatedOverride={isAuthenticated}
+                />
               </div>
             );
           })}

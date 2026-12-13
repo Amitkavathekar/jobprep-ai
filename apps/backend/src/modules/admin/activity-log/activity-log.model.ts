@@ -30,6 +30,8 @@ const ActivityLogSchema = new Schema(
   }
 );
 
+ActivityLogSchema.index({ createdAt: -1 });
+
 export const ActivityLogModel = model(
   "ActivityLog",
   ActivityLogSchema
