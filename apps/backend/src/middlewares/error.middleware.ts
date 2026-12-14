@@ -17,31 +17,15 @@ export const errorHandler = (
   }
 
   if (err instanceof ApiError) {
-    if (err.statusCode >= 500) {
-      console.error("[ErrorHandler] ApiError:", err.statusCode, err.message);
-    }
     return res.status(err.statusCode).json({
       status: "error",
       message: err.message,
     });
   }
 
-  const extractedMessage =
-    err?.message ||
-    err?.error?.description ||
-    err?.error?.message ||
-    "Internal Server Error";
-
-  console.error("[ErrorHandler] Unhandled error:", {
-    message: extractedMessage,
-    statusCode: err?.statusCode,
-    error: err?.error,
-    stack: err?.stack,
-  });
-
   return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
     status: "error",
-    message: extractedMessage,
+    message: err.message || "Internal Server Error",
   });
 };
 
