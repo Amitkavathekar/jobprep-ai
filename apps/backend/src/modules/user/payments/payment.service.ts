@@ -1,6 +1,7 @@
 import crypto from "crypto";
-import { razorpayInstance } from "../../../config/razorpay";
+import { getRazorpayInstance } from "../../../config/razorpay";
 import { ENV } from "../../../config/env";
+import { ApiError } from "../../../errors/ApiError";
 import { TransactionModel } from "./transaction.model";
 import { PaymentModel } from "./payment.model";
 import { StatusModel } from "./payment-status.model";
@@ -128,17 +129,45 @@ export async function createRazorpayOrderService({
   const amountInPaise = Math.max(100, Math.round(finalPrice * 100));
   const receipt = `rcpt_${Date.now().toString().slice(-8)}_${userId.slice(-4)}`;
 
-  const order = await razorpayInstance.orders.create({
-    amount: amountInPaise,
-    currency: "INR",
-    receipt,
-    notes: {
-      userId: user._id.toString(),
-      planId: plan._id.toString(),
-      planName: plan.name,
-      couponCode: couponCode || "",
-    },
-  });
+  let order: any;
+  try {
+    order = await getRazorpayInstance().orders.create({
+      amount: amountInPaise,
+      currency: "INR",
+      receipt,
+      notes: {
+        userId: user._id.toString(),
+        planId: plan._id.toString(),
+        planName: plan.name,
+        couponCode: couponCode || "",
+      },
+    });
+  } catch (rzpErr: any) {
+    if (rzpErr instanceof ApiError) {
+      throw rzpErr;
+    }
+    const rzpStatus = rzpErr?.statusCode;
+    const detail =
+      rzpErr?.error?.description ||
+      rzpErr?.error?.reason ||
+      rzpErr?.message ||
+      "Unable to reach payment gateway";
+    console.error("[PaymentService] Razorpay orders.create failed:", {
+      statusCode: rzpStatus,
+      error: rzpErr?.error,
+      message: rzpErr?.message,
+    });
+    if (rzpStatus === 401 || rzpStatus === 403) {
+      throw new ApiError(
+        500,
+        `Payment gateway configuration error: ${detail}`
+      );
+    }
+    throw new ApiError(
+      502,
+      `Payment gateway error: ${detail}`
+    );
+  }
 
   const pendingStatus = await getOrCreateStatus("Pending");
   const txnId = `TXN-${Date.now()}`;
@@ -633,7 +662,7 @@ export async function handleRazorpayWebhookService(params: {
 
       if (!existingTxn?.userId || !existingTxn?.planId) {
         try {
-          const fetchedOrder = await razorpayInstance.orders.fetch(razorpayOrderId);
+          const fetchedOrder = await getRazorpayInstance().orders.fetch(razorpayOrderId);
           if (fetchedOrder?.notes) {
             notes = { ...fetchedOrder.notes, ...notes };
           }
