@@ -18,81 +18,6 @@ interface SendMailOptions {
 export class MailService {
   private static transporter: Transporter | null = null;
 
-  private static parseSender(fromHeader: string, fallbackEmail: string): { name: string; email: string } {
-    const raw = (fromHeader || "").trim();
-    const angleMatch = raw.match(/^(?:"?([^"<]+)"?\s*)?<([^>]+)>$/);
-    if (angleMatch) {
-      return {
-        name: angleMatch[1]?.trim() || ENV.COMPANY_NAME || "JobPrep AI",
-        email: angleMatch[2].trim(),
-      };
-    }
-
-    if (raw.includes("@")) {
-      return {
-        name: ENV.COMPANY_NAME || "JobPrep AI",
-        email: raw,
-      };
-    }
-
-    return {
-      name: ENV.COMPANY_NAME || "JobPrep AI",
-      email: fallbackEmail,
-    };
-  }
-
-  private static async sendViaBrevoApi(
-    options: SendMailOptions
-  ): Promise<{ success: boolean; messageId?: string }> {
-    const sender = this.parseSender(ENV.EMAIL_FROM, ENV.SMTP_USER);
-    const payload: Record<string, unknown> = {
-      sender,
-      to: [{ email: options.to }],
-      subject: options.subject,
-    };
-
-    if (options.html) {
-      payload.htmlContent = options.html;
-    }
-    if (options.text) {
-      payload.textContent = options.text;
-    }
-    if (!options.html && !options.text) {
-      payload.textContent = options.subject;
-    }
-
-    if (options.attachments && options.attachments.length > 0) {
-      payload.attachment = options.attachments.map((att) => ({
-        name: att.filename,
-        content: Buffer.isBuffer(att.content)
-          ? att.content.toString("base64")
-          : Buffer.from(att.content).toString("base64"),
-      }));
-    }
-
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "api-key": ENV.BREVO_API_KEY,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!res.ok) {
-      const errorBody = await res.text().catch(() => "");
-      throw new Error(`Brevo API error ${res.status}: ${errorBody || res.statusText}`);
-    }
-
-    const data = (await res.json().catch(() => ({}))) as { messageId?: string };
-    console.log(
-      `[MailService] Email sent via Brevo API to ${options.to}. MessageId: ${data.messageId || "n/a"}`
-    );
-    return { success: true, messageId: data.messageId };
-  }
-
   private static getTransporter(): Transporter | null {
     if (this.transporter) {
       return this.transporter;
@@ -104,9 +29,6 @@ export class MailService {
       if (ENV.SMTP_HOST.includes("gmail") || ENV.SMTP_USER.includes("@gmail.com")) {
         this.transporter = nodemailer.createTransport({
           service: "gmail",
-          connectionTimeout: 10000,
-          greetingTimeout: 10000,
-          socketTimeout: 15000,
           auth: {
             user: ENV.SMTP_USER,
             pass: cleanPass,
@@ -117,9 +39,6 @@ export class MailService {
           host: ENV.SMTP_HOST,
           port: ENV.SMTP_PORT,
           secure: ENV.SMTP_SECURE,
-          connectionTimeout: 10000,
-          greetingTimeout: 10000,
-          socketTimeout: 15000,
           auth: {
             user: ENV.SMTP_USER,
             pass: cleanPass,
@@ -132,32 +51,12 @@ export class MailService {
     return null;
   }
 
-  private static logMockEmail(options: SendMailOptions, reason: string): void {
-    console.warn("\n=======================================================");
-    console.warn(`[MailService] ${reason}`);
-    console.warn(`[MailService] Mock sending email to: ${options.to}`);
-    console.warn(`[MailService] Subject: ${options.subject}`);
-    if (options.text) {
-      console.warn(`[MailService] Body: ${options.text}`);
-    }
-    console.warn("=======================================================\n");
-  }
-
   public static async sendMail(options: SendMailOptions): Promise<{ success: boolean; messageId?: string }> {
-    if (ENV.BREVO_API_KEY) {
-      try {
-        return await this.sendViaBrevoApi(options);
-      } catch (error) {
-        console.error("[MailService] Error sending email via Brevo API:", error);
-        throw error;
-      }
-    }
-
     const transporter = this.getTransporter();
 
     if (!transporter) {
       console.warn("\n=======================================================");
-      console.warn("[MailService] No email provider (BREVO_API_KEY or SMTP) configured!");
+      console.warn("[MailService] No SMTP credentials configured in .env!");
       console.warn(`[MailService] Mock sending email to: ${options.to}`);
       console.warn(`[MailService] Subject: ${options.subject}`);
       if (options.text) {
@@ -180,18 +79,8 @@ export class MailService {
       console.log(`[MailService] Email sent successfully to ${options.to}. MessageId: ${info.messageId}`);
       return { success: true, messageId: info.messageId };
     } catch (error) {
-      this.transporter = null;
       console.error("[MailService] Error sending email via Nodemailer:", error);
-
-      if (ENV.NODE_ENV !== "production") {
-        this.logMockEmail(
-          options,
-          "SMTP delivery failed in development; falling back to console log."
-        );
-        return { success: true, messageId: "mock-fallback-message-id" };
-      }
-
-      throw new Error("Unable to send email right now. Please try again later.");
+      throw error;
     }
   }
 
@@ -470,15 +359,17 @@ export class MailService {
       options.gstDetails?.applicable && options.gstDetails.totalTaxAmount > 0
         ? `
           <tr>
-            <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">GST (${options.gstDetails.rate}%${options.gstDetails.companyGstin
-          ? ` · GSTIN ${this.escapeHtml(options.gstDetails.companyGstin)}`
-          : ""
-        })</td>
-            <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${currency === "INR" ? "₹" : `${currency} `
-        }${Number(options.gstDetails.totalTaxAmount).toLocaleString("en-IN", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })} (included)</td>
+            <td style="padding: 8px 0; color: #94a3b8; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.06);">GST (${options.gstDetails.rate}%${
+              options.gstDetails.companyGstin
+                ? ` · GSTIN ${this.escapeHtml(options.gstDetails.companyGstin)}`
+                : ""
+            })</td>
+            <td style="padding: 8px 0; color: #e2e8f0; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06);">${
+              currency === "INR" ? "₹" : `${currency} `
+            }${Number(options.gstDetails.totalTaxAmount).toLocaleString("en-IN", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })} (included)</td>
           </tr>
         `
         : "";
