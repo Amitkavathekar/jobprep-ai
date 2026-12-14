@@ -44,7 +44,7 @@ export default function AdminPlansPage() {
       setIsLoading(true);
       try {
         const [dbPlans, dbCoupons, dbUsers] = await Promise.all([
-          fetchPlansApi(),
+          fetchPlansApi({ force: true }),
           fetchCouponsApi(),
           fetchAdminUsersApi().catch(() => []),
         ]);
@@ -112,7 +112,7 @@ export default function AdminPlansPage() {
     }
   };
 
-  const handleSavePlan = async (plan: PlanData) => {
+  const handleSavePlan = async (plan: PlanData): Promise<boolean> => {
     const toastId = toast.loading(
       editingPlan
         ? `Updating plan "${plan.name}" in database...`
@@ -121,18 +121,30 @@ export default function AdminPlansPage() {
     try {
       if (editingPlan) {
         const updated = await updatePlanApi(editingPlan.id, plan);
+        const mergedUpdated: PlanData = {
+          ...updated,
+          subscribersCount: editingPlan.subscribersCount ?? updated.subscribersCount ?? 0,
+        };
         setPlans((prev) =>
-          prev.map((p) => (p.id === editingPlan.id || p.id === updated.id ? updated : p))
+          prev.map((p) => (p.id === editingPlan.id || p.id === updated.id ? mergedUpdated : p))
         );
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("plans-updated"));
+        }
         toast.success(`Plan "${plan.name}" saved successfully to database.`, { id: toastId });
       } else {
         const created = await createPlanApi(plan);
         setPlans((prev) => [...prev.filter((p) => p.id !== created.id), created]);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("plans-updated"));
+        }
         toast.success(`New plan "${plan.name}" stored in database.`, { id: toastId });
       }
+      return true;
     } catch (err) {
       console.error("Failed to save plan in database:", err);
       toast.error("Error saving plan to database. Please check backend connection.", { id: toastId });
+      return false;
     }
   };
 

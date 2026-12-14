@@ -511,8 +511,6 @@ export function AppSidebar() {
       <SidebarContent className="px-2 py-2">
         {navigation.map((section) => {
           const totalSteps = section.isStepper ? section.items.length : 0
-          const progressPercent =
-            totalSteps > 0 ? Math.round((currentStep / totalSteps) * 100) : 0
           const completedTrackPercent =
             totalSteps > 1
               ? Math.min(100, Math.max(0, ((currentStep - 1) / (totalSteps - 1)) * 100))
@@ -522,11 +520,6 @@ export function AppSidebar() {
             <SidebarGroup className="py-1" key={section.label}>
               <SidebarGroupLabel className="px-2 text-[10px] font-bold uppercase tracking-[0.18em] text-sidebar-foreground/45 flex items-center justify-between">
                 <span>{section.label}</span>
-                {section.isStepper && (
-                  <span className="w-6 text-center text-[10px] font-bold tracking-normal text-violet-400 group-data-[collapsible=icon]:hidden">
-                    {progressPercent}%
-                  </span>
-                )}
               </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu className="relative gap-1 group-data-[collapsible=icon]:items-center">

@@ -23,11 +23,8 @@ export const getAdminPlans = async (
   try {
     const formattedPlans = await getAdminPlansService();
 
-    if (req.baseUrl?.includes("subscriptions")) {
-      res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
-    } else {
-      res.setHeader("Cache-Control", "private, no-cache");
-    }
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
 
     res.status(HTTP_STATUS.OK).json({
       success: true,

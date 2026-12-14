@@ -254,17 +254,7 @@ export default function ForgotPassword({
                 <h2 style={{ fontSize: 20, fontWeight: 700, color: "#fff", marginBottom: 6 }}>
                   Forgot Password?
                 </h2>
-                <p
-                  style={{
-                    fontSize: 13,
-                    color: "rgba(148,163,184,0.8)",
-                    lineHeight: 1.5,
-                    maxWidth: 340,
-                    margin: "0 auto",
-                  }}
-                >
-                Enter your registered email to receive a 6-digit OTP.
-                </p>
+                
               </div>
 
               {error && (

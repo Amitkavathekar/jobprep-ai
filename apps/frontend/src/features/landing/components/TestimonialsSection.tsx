@@ -15,9 +15,7 @@ export function TestimonialsSection() {
           <h2 className="mb-3 text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
             What candidates say
           </h2>
-          <p className="text-sm text-slate-300 sm:text-base">
-            Stories from job seekers preparing smarter with JobPrep AI.
-          </p>
+          
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">

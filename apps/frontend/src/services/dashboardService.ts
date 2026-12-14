@@ -16,8 +16,14 @@ export interface PlanTierDistribution {
   revenueFormatted?: string;
 }
 
+export interface PlanDistributionItem extends PlanTierDistribution {
+  key: string;
+  name: string;
+}
+
 export interface PlanDistributionStats {
   totalWithPlan: number;
+  plans?: PlanDistributionItem[];
   basic: PlanTierDistribution;
   plus: PlanTierDistribution;
   pro: PlanTierDistribution;

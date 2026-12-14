@@ -400,7 +400,7 @@ const selectStyle: React.CSSProperties = {
 interface PlanModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (plan: PlanData) => void;
+  onSave: (plan: PlanData) => Promise<boolean | void> | boolean | void;
   onDelete?: (plan: PlanData) => void;
   initialData?: PlanData | null;
 }
@@ -416,11 +416,15 @@ export default function PlanModal({
   const [name, setName] = useState(initialData?.name || "");
   const [description, setDescription] = useState(initialData?.description || "");
   const [duration, setDuration] = useState(initialData?.duration || "3 Months");
-  const [months, setMonths] = useState(initialData?.months || 3);
-  const [priceINR, setPriceINR] = useState(initialData?.priceINR ?? 1499);
+  const [monthsInput, setMonthsInput] = useState(String(initialData?.months || 3));
+  const [priceInput, setPriceInput] = useState(String(initialData?.priceINR ?? 1499));
   const [status, setStatus] = useState<"Active" | "Draft" | "Archived">(
     initialData?.status || "Active"
   );
+  const [isSaving, setIsSaving] = useState(false);
+
+  const months = Math.max(1, Number(monthsInput) || 1);
+  const priceINR = Math.max(0, Number(priceInput) || 0);
 
   const initialConfig = useMemo(() => hydrateInitialConfig(initialData), [initialData]);
   const [featurePermissions, setFeaturePermissions] = useState<PlanFeaturePermissions>(
@@ -531,8 +535,10 @@ export default function PlanModal({
     setNewHighlightText("");
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+
     const resolvedMockLimit =
       usageLimits.mockInterviews.mode === "disabled"
         ? "Disabled"
@@ -560,9 +566,9 @@ export default function PlanModal({
       name: name.trim() || "New Membership Plan",
       description: description.trim(),
       duration,
-      months: Number(months) || 1,
-      priceINR: Number(priceINR) || 0,
-      originalPriceINR: initialData?.originalPriceINR ?? Number(priceINR),
+      months,
+      priceINR,
+      originalPriceINR: initialData?.originalPriceINR ?? priceINR,
       features: previewFeatures,
       featurePermissions,
       usageLimits,
@@ -572,8 +578,16 @@ export default function PlanModal({
       status,
       subscribersCount: initialData?.subscribersCount || 0,
     };
-    onSave(newPlan);
-    onClose();
+
+    try {
+      setIsSaving(true);
+      const saved = await onSave(newPlan);
+      if (saved !== false) {
+        onClose();
+      }
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const enabledFeaturesCount = Object.values(featurePermissions).filter(Boolean).length;
@@ -753,10 +767,10 @@ export default function PlanModal({
                       value={duration}
                       onChange={(e) => {
                         setDuration(e.target.value);
-                        if (e.target.value.includes("1 Month")) setMonths(1);
-                        else if (e.target.value.includes("3 Month")) setMonths(3);
-                        else if (e.target.value.includes("6 Month")) setMonths(6);
-                        else if (e.target.value.includes("1 Year")) setMonths(12);
+                        if (e.target.value.includes("1 Month")) setMonthsInput("1");
+                        else if (e.target.value.includes("3 Month")) setMonthsInput("3");
+                        else if (e.target.value.includes("6 Month")) setMonthsInput("6");
+                        else if (e.target.value.includes("1 Year")) setMonthsInput("12");
                       }}
                       style={selectStyle}
                     >
@@ -774,8 +788,14 @@ export default function PlanModal({
                       type="number"
                       min={1}
                       max={24}
-                      value={months}
-                      onChange={(e) => setMonths(Number(e.target.value))}
+                      value={monthsInput}
+                      onChange={(e) => setMonthsInput(e.target.value)}
+                      onBlur={() => {
+                        const parsed = parseInt(monthsInput, 10);
+                        setMonthsInput(
+                          String(Number.isFinite(parsed) && parsed >= 1 ? Math.min(24, parsed) : 1)
+                        );
+                      }}
                       className="glass-input"
                       style={{ marginTop: 4, padding: "9px 12px", fontSize: 13 }}
                     />
@@ -789,8 +809,14 @@ export default function PlanModal({
                       type="number"
                       required
                       min={0}
-                      value={priceINR}
-                      onChange={(e) => setPriceINR(Number(e.target.value))}
+                      value={priceInput}
+                      onChange={(e) => setPriceInput(e.target.value)}
+                      onBlur={() => {
+                        const parsed = Number(priceInput);
+                        setPriceInput(
+                          String(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0)
+                        );
+                      }}
                       className="glass-input"
                       style={{ marginTop: 4, padding: "9px 12px", fontSize: 13 }}
                     />
@@ -1330,6 +1356,7 @@ export default function PlanModal({
         >
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             className="btn-ghost"
             style={{ padding: "8px 18px", fontSize: 13, borderRadius: 8 }}
@@ -1339,7 +1366,8 @@ export default function PlanModal({
           <button
             type="submit"
             form="plan-config-form"
-            className="btn-primary"
+            disabled={isSaving}
+            className="btn-primary disabled:opacity-60"
             style={{
               padding: "8px 22px",
               fontSize: 13,
@@ -1347,7 +1375,11 @@ export default function PlanModal({
               background: "linear-gradient(135deg, #ec4899, #7c3aed)",
             }}
           >
-            {initialData ? "Save Changes" : "Create Plan"}
+            {isSaving
+              ? "Saving..."
+              : initialData
+              ? "Save Changes"
+              : "Create Plan"}
           </button>
         </div>
       </div>
