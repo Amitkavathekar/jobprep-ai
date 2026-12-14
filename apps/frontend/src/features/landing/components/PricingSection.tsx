@@ -33,9 +33,7 @@ export function PricingSection({
           <h2 className="mb-1.5 text-2xl font-extrabold text-white sm:text-3xl">
             Choose your plan
           </h2>
-          <p className="text-xs text-slate-300 sm:text-sm">
-            Simple membership plans to unlock full AI job preparation tools.
-          </p>
+         
         </div>
 
         {loading ? (

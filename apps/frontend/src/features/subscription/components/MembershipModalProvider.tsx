@@ -116,15 +116,12 @@ export default function MembershipModalProvider() {
   );
 
   useEffect(() => {
-    let plansLoaded = false;
-    // Fetch real active plans from backend MongoDB API only when modal opens
+    // Always fetch latest plans from backend MongoDB API when modal opens
     async function fetchPlans() {
-      if (plansLoaded) return;
       try {
         const res = await api.get("/subscriptions/plans");
         if (res.data?.success && Array.isArray(res.data.data)) {
           const visiblePlans = res.data.data.filter((p: any) => p.status !== "Archived");
-          plansLoaded = true;
           setPlans(visiblePlans);
         }
       } catch (err) {

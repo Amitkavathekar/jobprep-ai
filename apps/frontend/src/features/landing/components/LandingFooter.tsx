@@ -66,7 +66,7 @@ export function LandingFooter({
           <ul className="flex flex-col gap-2">
             <li>
               <Link
-                href={isAuthenticated ? "/support" : "/login"}
+                 href="https://mail.google.com/mail/?view=cm&fs=1&to=amitkavathekar123@gmail.com"
                 className="transition-colors hover:text-white"
               >
                 Contact Support
@@ -97,7 +97,7 @@ export function LandingFooter({
           <h4 className="mb-3 text-[13px] font-bold text-white">Social</h4>
           <div className="flex items-center gap-2.5">
             <a
-              href="https://github.com/Amitkavathekar/jobprep-ai"
+              href="https://www.linkedin.com/in/amitkavathekar/"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="JobPrep AI GitHub Repository"
@@ -116,21 +116,8 @@ export function LandingFooter({
                 />
               </svg>
             </a>
-            <Link
-              href={isAuthenticated ? "/support" : "/login"}
-              aria-label="JobPrep AI Support Portal"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:border-cyan-500/40 hover:bg-white/10 hover:text-white"
-            >
-              <LifeBuoy className="size-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => onScrollToSection("hero")}
-              aria-label="Back to Top"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:border-cyan-500/40 hover:bg-white/10 hover:text-white"
-            >
-              <Globe className="size-4" />
-            </button>
+           
+            
           </div>
         </div>
       </div>

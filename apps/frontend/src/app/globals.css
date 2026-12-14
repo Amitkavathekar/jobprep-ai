@@ -145,8 +145,13 @@
 .glass {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(12px);
   border-radius: 16px;
+}
+
+/* Prevent Chromium/Brave GPU backdrop-filter tile seam lines across dark glass surfaces */
+[class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 .glass-textarea {
@@ -377,8 +382,7 @@
 }
 
 .glass-card {
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-clip: padding-box;
 }
 
 .fade-in {
@@ -601,8 +605,6 @@
   border-radius: 14px;
   padding: 13px 16px;
   color: #f8fafc;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   gap: 10px;
 }
 

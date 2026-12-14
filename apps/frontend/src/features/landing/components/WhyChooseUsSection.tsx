@@ -15,10 +15,7 @@ export function WhyChooseUsSection() {
           <h2 className="mb-3 text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
             Built to save time and boost confidence
           </h2>
-          <p className="text-sm text-slate-300 sm:text-base">
-            One platform for resume optimization, ATS readiness, and interview
-            practice.
-          </p>
+          
         </div>
 
         <div className="mx-auto grid max-w-5xl grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6">

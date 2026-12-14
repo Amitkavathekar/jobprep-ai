@@ -3,6 +3,7 @@ import { SubscriptionModel } from "../../user/subscriptions/subscription.model";
 import { MockInterviewsReport } from "../../user/reports/mock-interview-report.model";
 import { TransactionModel } from "../../user/payments/transaction.model";
 import { getAdminUsersService, AdminUserResponse } from "../user/user.service";
+import { getAdminPlansService } from "../plan/plan.service";
 import { BadRequestError } from "../../../errors/BadRequestError";
 
 export interface DashboardFilterQuery {
@@ -29,8 +30,14 @@ export interface PlanTierDistribution {
   revenueFormatted: string;
 }
 
+export interface PlanDistributionItem extends PlanTierDistribution {
+  key: string;
+  name: string;
+}
+
 export interface PlanDistributionStats {
   totalWithPlan: number;
+  plans: PlanDistributionItem[];
   basic: PlanTierDistribution;
   plus: PlanTierDistribution;
   pro: PlanTierDistribution;
@@ -114,7 +121,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
   const now = new Date();
   const normalizedStatus = normalizeStatusFilter(query.status);
 
-  const [allUsers, allTxns] = await Promise.all([
+  const [allUsers, allTxns, configuredPlans] = await Promise.all([
     getAdminUsersService(),
     TransactionModel.find({ status: "Success" })
       .select("userId userEmail amount createdAt completedAt")
@@ -123,6 +130,10 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
         console.warn("Could not query transactions for revenue:", err);
         return [] as any[];
       }),
+    getAdminPlansService().catch((err) => {
+      console.warn("Could not load configured plans for dashboard:", err);
+      return [] as any[];
+    }),
   ]);
 
   // Filter users based on registration date window and dashboard user status filter
@@ -343,24 +354,9 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     yoyGrowth = "0.0% Growth";
   }
 
-  // Calculate real Plan Distribution
+  // Calculate real Plan Distribution dynamically from Admin plans & user subscriptions
   const withPlan = filteredUsers.filter((u) => u.plan && u.plan !== "None");
   const totalWithPlan = withPlan.length;
-
-  const basicUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "basic");
-  const plusUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "plus");
-  const proUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "pro");
-  const eliteUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "elite");
-
-  const basicCount = basicUsers.length;
-  const plusCount = plusUsers.length;
-  const proCount = proUsers.length;
-  const eliteCount = eliteUsers.length;
-
-  const basicPct = totalWithPlan > 0 ? Math.round((basicCount / totalWithPlan) * 100) : 0;
-  const plusPct = totalWithPlan > 0 ? Math.round((plusCount / totalWithPlan) * 100) : 0;
-  const proPct = totalWithPlan > 0 ? Math.round((proCount / totalWithPlan) * 100) : 0;
-  const elitePct = totalWithPlan > 0 ? Math.round((eliteCount / totalWithPlan) * 100) : 0;
 
   const sumTierSpent = (list: AdminUserResponse[]) =>
     list.reduce((acc, u) => {
@@ -368,19 +364,76 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
       return acc + num;
     }, 0);
 
-  const basicRev = sumTierSpent(basicUsers);
-  const plusRev = sumTierSpent(plusUsers);
-  const proRev = sumTierSpent(proUsers);
-  const eliteRev = sumTierSpent(eliteUsers);
+  const planEntries = new Map<string, { key: string; name: string; users: AdminUserResponse[] }>();
+
+  for (const plan of configuredPlans) {
+    const displayName = String(plan?.name || "").trim();
+    const key = displayName.toLowerCase();
+    if (!key || plan?.status === "Archived") continue;
+    if (!planEntries.has(key)) {
+      planEntries.set(key, { key, name: displayName, users: [] });
+    }
+  }
+
+  for (const u of withPlan) {
+    const rawName = String(u.plan || "").trim();
+    const key = rawName.toLowerCase();
+    if (!key || key === "none") continue;
+    let entry = planEntries.get(key);
+    if (!entry) {
+      entry = { key, name: rawName, users: [] };
+      planEntries.set(key, entry);
+    }
+    entry.users.push(u);
+  }
+
+  const buildTier = (usersList: AdminUserResponse[]): PlanTierDistribution => {
+    const count = usersList.length;
+    const pct = totalWithPlan > 0 ? Math.round((count / totalWithPlan) * 100) : 0;
+    const revenue = sumTierSpent(usersList);
+    return {
+      count,
+      pct,
+      revenue,
+      revenueFormatted: `₹${revenue.toLocaleString("en-IN")}`,
+    };
+  };
+
+  const plansList: PlanDistributionItem[] = Array.from(planEntries.values()).map((entry) => ({
+    key: entry.key,
+    name: entry.name,
+    ...buildTier(entry.users),
+  }));
+
+  const emptyTier = (): PlanTierDistribution => ({
+    count: 0,
+    pct: 0,
+    revenue: 0,
+    revenueFormatted: "₹0",
+  });
+
+  const tierByKey = new Map(plansList.map((p) => [p.key, p]));
+  const toLegacyTier = (key: string): PlanTierDistribution => {
+    const found = tierByKey.get(key);
+    return found
+      ? {
+          count: found.count,
+          pct: found.pct,
+          revenue: found.revenue,
+          revenueFormatted: found.revenueFormatted,
+        }
+      : emptyTier();
+  };
 
   const planRevenueSum = sumTierSpent(withPlan);
 
   const planDistribution: PlanDistributionStats = {
     totalWithPlan,
-    basic: { count: basicCount, pct: basicPct, revenue: basicRev, revenueFormatted: `₹${basicRev.toLocaleString("en-IN")}` },
-    plus: { count: plusCount, pct: plusPct, revenue: plusRev, revenueFormatted: `₹${plusRev.toLocaleString("en-IN")}` },
-    pro: { count: proCount, pct: proPct, revenue: proRev, revenueFormatted: `₹${proRev.toLocaleString("en-IN")}` },
-    elite: { count: eliteCount, pct: elitePct, revenue: eliteRev, revenueFormatted: `₹${eliteRev.toLocaleString("en-IN")}` },
+    plans: plansList,
+    basic: toLegacyTier("basic"),
+    plus: toLegacyTier("plus"),
+    pro: toLegacyTier("pro"),
+    elite: toLegacyTier("elite"),
     revenueFormatted: `₹${planRevenueSum.toLocaleString("en-IN")}`,
   };
 

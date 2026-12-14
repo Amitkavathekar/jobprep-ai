@@ -219,10 +219,20 @@ export default function AuthCard({ type }: AuthCardProps) {
   };
 
   return (
-    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#07071a] px-4 py-8 sm:px-5 sm:py-10">
+    <main className="relative isolate flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#07071a] px-4 py-8 sm:px-5 sm:py-10">
       <Suspense fallback={null}>
         <SearchParamsHandler onError={setAuthError} />
       </Suspense>
+
+      <div className="z-10 mb-6 flex w-full max-w-sm items-center sm:absolute sm:top-6 sm:left-6 sm:mb-0 sm:w-auto">
+        <Link
+          href="/"
+          aria-label="Back to landing page"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white transition-all hover:bg-white/10 sm:min-h-0"
+        >
+          ← Back to Home
+        </Link>
+      </div>
 
       <div className="pointer-events-none absolute -left-28 -top-28 size-96 rounded-full bg-[radial-gradient(circle,rgba(124,58,237,0.24)_0%,transparent_70%)]" />
 
@@ -240,7 +250,7 @@ export default function AuthCard({ type }: AuthCardProps) {
           </p>
         </header>
 
-        <Card className="gap-0 overflow-hidden border-white/10 bg-white/6 py-0 text-slate-100 shadow-2xl shadow-purple-950/30 ring-white/10 backdrop-blur-2xl">
+        <Card className="gap-0 overflow-hidden border-white/10 bg-[#161628] py-0 text-slate-100 shadow-2xl shadow-purple-950/30 ring-white/10">
 
           <CardHeader className="px-4 pt-5 pb-4 sm:px-5">
 
@@ -591,7 +601,7 @@ export default function AuthCard({ type }: AuthCardProps) {
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-white/10" />
                   </div>
-                  <span className="relative bg-[#0d0e29] px-2 text-[11px] text-slate-400">
+                  <span className="relative bg-[#161628] px-2 text-[11px] text-slate-400">
                     or continue with
                   </span>
                 </div>

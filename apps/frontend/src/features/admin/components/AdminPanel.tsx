@@ -15,7 +15,11 @@ import {
 import { fetchPlansApi } from "@/services/planService";
 import { fetchCouponsApi } from "@/services/couponService";
 import { logAdminActivity } from "@/services/activityLogService";
-import { fetchDashboardStatsApi, DashboardStats } from "@/services/dashboardService";
+import {
+  fetchDashboardStatsApi,
+  DashboardStats,
+  PlanDistributionItem,
+} from "@/services/dashboardService";
 import UserDetailView from "./UserDetailView";
 import UserDirectory from "./UserDirectory";
 import AdminNotificationBell from "./AdminNotificationBell";
@@ -46,6 +50,28 @@ function shiftDateString(dateStr: string, days: number): string {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
+}
+
+const KNOWN_PLAN_COLORS: Record<string, string> = {
+  basic: "#00c2ff",
+  plus: "#00e5ff",
+  pro: "#ec4899",
+  elite: "#a855f7",
+};
+
+const EXTRA_PLAN_COLORS = [
+  "#10b981",
+  "#f59e0b",
+  "#38bdf8",
+  "#f43f5e",
+  "#818cf8",
+  "#14b8a6",
+];
+
+function getSegmentColor(key: string, index: number): string {
+  const norm = key.trim().toLowerCase();
+  if (KNOWN_PLAN_COLORS[norm]) return KNOWN_PLAN_COLORS[norm];
+  return EXTRA_PLAN_COLORS[index % EXTRA_PLAN_COLORS.length];
 }
 
 export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard" }: AdminPanelProps) {
@@ -80,7 +106,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
-  const [selectedDonutTier, setSelectedDonutTier] = useState<"basic" | "plus" | "pro" | "elite" | null>(null);
+  const [selectedDonutTier, setSelectedDonutTier] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const addAuditLog = (action: string, targetId: string, type: string = "User Action") => {
@@ -114,7 +140,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             status: userStatusFilter,
           }),
           fetchAdminUsersApi(),
-          fetchPlansApi(),
+          fetchPlansApi({ force: true }),
           fetchCouponsApi(),
         ]);
         if (statsData) {
@@ -223,7 +249,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     dashboardStats?.suspendedUsers ??
     dashboardFilteredUsers.filter((u) => u.status === "Suspended").length;
 
-  // Plan Distribution Breakdown (Real Data)
+  // Plan Distribution Breakdown (Real Data - dynamically synced with Admin plans)
   const planDistribution = useMemo(() => {
     const withPlan = dashboardFilteredUsers.filter((u) => u.plan && u.plan !== "None");
     const sumTierSpent = (list: AdminUser[]) =>
@@ -232,72 +258,124 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         return acc + num;
       }, 0);
 
-    if (dashboardStats?.planDistribution) {
-      const apiDist = dashboardStats.planDistribution;
-      const computeTier = (
-        tierKey: "basic" | "plus" | "pro" | "elite",
-        tierData: { count: number; pct: number; revenue?: number; revenueFormatted?: string }
-      ) => {
-        if (tierData.revenueFormatted) {
-          return {
-            count: tierData.count,
-            pct: tierData.pct,
-            revenue: tierData.revenue ?? 0,
-            revenueFormatted: tierData.revenueFormatted,
-          };
+    const apiDist = dashboardStats?.planDistribution;
+    if (apiDist) {
+      const apiPlans: PlanDistributionItem[] =
+        Array.isArray(apiDist.plans) && apiDist.plans.length > 0
+          ? apiDist.plans
+          : [
+              { key: "basic", name: "Basic", ...apiDist.basic },
+              { key: "plus", name: "Plus", ...apiDist.plus },
+              { key: "pro", name: "Pro", ...apiDist.pro },
+              { key: "elite", name: "Elite", ...apiDist.elite },
+            ];
+
+      const mergedByKey = new Map<string, PlanDistributionItem>();
+      for (const item of apiPlans) {
+        const key = (item.key || item.name || "").trim().toLowerCase();
+        if (!key) continue;
+        if (item.revenueFormatted) {
+          mergedByKey.set(key, {
+            key,
+            name: item.name,
+            count: item.count,
+            pct: item.pct,
+            revenue: item.revenue ?? 0,
+            revenueFormatted: item.revenueFormatted,
+          });
+        } else {
+          const matched = withPlan.filter((u) => u.plan?.trim().toLowerCase() === key);
+          const rev = sumTierSpent(matched);
+          mergedByKey.set(key, {
+            key,
+            name: item.name,
+            count: item.count,
+            pct: item.pct,
+            revenue: rev,
+            revenueFormatted: `₹${rev.toLocaleString("en-IN")}`,
+          });
         }
-        const matched = withPlan.filter((u) => u.plan?.toLowerCase() === tierKey);
-        const rev = sumTierSpent(matched);
-        return {
-          count: tierData.count,
-          pct: tierData.pct,
-          revenue: rev,
-          revenueFormatted: `₹${rev.toLocaleString("en-IN")}`,
-        };
-      };
+      }
+
+      for (const p of plans) {
+        if (p.status === "Archived") continue;
+        const name = (p.name || "").trim();
+        const key = name.toLowerCase();
+        if (key && !mergedByKey.has(key)) {
+          const matched = withPlan.filter((u) => u.plan?.trim().toLowerCase() === key);
+          const count = matched.length;
+          const pct =
+            apiDist.totalWithPlan > 0
+              ? Math.round((count / apiDist.totalWithPlan) * 100)
+              : 0;
+          const rev = sumTierSpent(matched);
+          mergedByKey.set(key, {
+            key,
+            name,
+            count,
+            pct,
+            revenue: rev,
+            revenueFormatted: `₹${rev.toLocaleString("en-IN")}`,
+          });
+        }
+      }
 
       return {
         totalWithPlan: apiDist.totalWithPlan,
-        basic: computeTier("basic", apiDist.basic),
-        plus: computeTier("plus", apiDist.plus),
-        pro: computeTier("pro", apiDist.pro),
-        elite: computeTier("elite", apiDist.elite),
+        plans: Array.from(mergedByKey.values()),
         revenueFormatted: apiDist.revenueFormatted,
       };
     }
 
     const totalWithPlan = withPlan.length;
+    const planEntries = new Map<string, { key: string; name: string; users: AdminUser[] }>();
+    const seedPlans =
+      plans.length > 0
+        ? plans.filter((p) => p.status !== "Archived").map((p) => p.name)
+        : ["Basic", "Plus", "Pro", "Elite"];
 
-    const basicUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "basic");
-    const plusUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "plus");
-    const proUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "pro");
-    const eliteUsers = withPlan.filter((u) => u.plan?.toLowerCase() === "elite");
+    for (const rawName of seedPlans) {
+      const name = String(rawName || "").trim();
+      const key = name.toLowerCase();
+      if (key && !planEntries.has(key)) {
+        planEntries.set(key, { key, name, users: [] });
+      }
+    }
 
-    const basicCount = basicUsers.length;
-    const plusCount = plusUsers.length;
-    const proCount = proUsers.length;
-    const eliteCount = eliteUsers.length;
+    for (const u of withPlan) {
+      const rawName = String(u.plan || "").trim();
+      const key = rawName.toLowerCase();
+      if (!key || key === "none") continue;
+      let entry = planEntries.get(key);
+      if (!entry) {
+        entry = { key, name: rawName, users: [] };
+        planEntries.set(key, entry);
+      }
+      entry.users.push(u);
+    }
 
-    const basicPct = totalWithPlan > 0 ? Math.round((basicCount / totalWithPlan) * 100) : 0;
-    const plusPct = totalWithPlan > 0 ? Math.round((plusCount / totalWithPlan) * 100) : 0;
-    const proPct = totalWithPlan > 0 ? Math.round((proCount / totalWithPlan) * 100) : 0;
-    const elitePct = totalWithPlan > 0 ? Math.round((eliteCount / totalWithPlan) * 100) : 0;
+    const fallbackPlans: PlanDistributionItem[] = Array.from(planEntries.values()).map((entry) => {
+      const count = entry.users.length;
+      const pct = totalWithPlan > 0 ? Math.round((count / totalWithPlan) * 100) : 0;
+      const revenue = sumTierSpent(entry.users);
+      return {
+        key: entry.key,
+        name: entry.name,
+        count,
+        pct,
+        revenue,
+        revenueFormatted: `₹${revenue.toLocaleString("en-IN")}`,
+      };
+    });
 
-    const basicRev = sumTierSpent(basicUsers);
-    const plusRev = sumTierSpent(plusUsers);
-    const proRev = sumTierSpent(proUsers);
-    const eliteRev = sumTierSpent(eliteUsers);
     const planRevenueSum = sumTierSpent(withPlan);
 
     return {
       totalWithPlan,
-      basic: { count: basicCount, pct: basicPct, revenue: basicRev, revenueFormatted: `₹${basicRev.toLocaleString("en-IN")}` },
-      plus: { count: plusCount, pct: plusPct, revenue: plusRev, revenueFormatted: `₹${plusRev.toLocaleString("en-IN")}` },
-      pro: { count: proCount, pct: proPct, revenue: proRev, revenueFormatted: `₹${proRev.toLocaleString("en-IN")}` },
-      elite: { count: eliteCount, pct: elitePct, revenue: eliteRev, revenueFormatted: `₹${eliteRev.toLocaleString("en-IN")}` },
+      plans: fallbackPlans,
       revenueFormatted: `₹${planRevenueSum.toLocaleString("en-IN")}`,
     };
-  }, [dashboardStats, dashboardFilteredUsers]);
+  }, [dashboardStats, dashboardFilteredUsers, plans]);
 
   // Dynamic Revenue Growth Bar Chart Data (Real Data from Transactions)
   const revenueChartData = useMemo(() => {
@@ -390,55 +468,41 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     setActiveKpiModal({ type, title, icon });
   };
 
-  // Helper for Plan badge color
-  const getPlanTextColor = (plan: string) => {
-    const p = plan.toLowerCase();
-    if (p === "pro") return "#f472b6";
-    if (p === "basic") return "#38bdf8";
-    if (p === "plus") return "#818cf8";
-    if (p === "elite") return "#c084fc";
-    return "#94a3b8";
-  };
-
   // SVG Donut calculation
   const donutSize = 156;
   const donutCenter = donutSize / 2;
   const donutRadius = 56;
   const donutCircumference = 2 * Math.PI * donutRadius; // ~351.86
-  const segments = [
-    {
-      key: "basic" as const,
-      label: "Basic",
-      pct: planDistribution.basic.pct,
-      count: planDistribution.basic.count,
-      revenueFormatted: planDistribution.basic.revenueFormatted,
-      color: "#00c2ff",
-    },
-    {
-      key: "plus" as const,
-      label: "Plus",
-      pct: planDistribution.plus.pct,
-      count: planDistribution.plus.count,
-      revenueFormatted: planDistribution.plus.revenueFormatted,
-      color: "#00e5ff",
-    },
-    {
-      key: "pro" as const,
-      label: "Pro",
-      pct: planDistribution.pro.pct,
-      count: planDistribution.pro.count,
-      revenueFormatted: planDistribution.pro.revenueFormatted,
-      color: "#ec4899",
-    },
-    {
-      key: "elite" as const,
-      label: "Elite",
-      pct: planDistribution.elite.pct,
-      count: planDistribution.elite.count,
-      revenueFormatted: planDistribution.elite.revenueFormatted,
-      color: "#a855f7",
-    },
-  ];
+  const segments = useMemo(
+    () =>
+      planDistribution.plans.map((p, idx) => ({
+        key: p.key,
+        label: p.name,
+        pct: p.pct,
+        count: p.count,
+        revenueFormatted: p.revenueFormatted || "₹0",
+        color: getSegmentColor(p.key, idx),
+      })),
+    [planDistribution.plans]
+  );
+
+  const planNamesSummary = useMemo(() => {
+    const labels = segments.map((s) => s.label).filter(Boolean);
+    if (labels.length === 0) return "Basic, Plus, Pro & Elite";
+    if (labels.length === 1) return labels[0];
+    return `${labels.slice(0, -1).join(", ")} & ${labels[labels.length - 1]}`;
+  }, [segments]);
+
+  // Helper for Plan badge color
+  const getPlanTextColor = (plan: string) => {
+    const p = plan.trim().toLowerCase();
+    if (p === "pro") return "#f472b6";
+    if (p === "basic") return "#38bdf8";
+    if (p === "plus") return "#818cf8";
+    if (p === "elite") return "#c084fc";
+    const matched = segments.find((s) => s.key === p);
+    return matched ? matched.color : "#94a3b8";
+  };
 
   const activeDonutSegment = selectedDonutTier
     ? segments.find((s) => s.key === selectedDonutTier) || null
@@ -882,7 +946,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             {activePlanMembersCount}
           </div>
           <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Basic, Plus, Pro &amp; Elite members
+            {planNamesSummary} members
           </div>
         </div>
 
@@ -1180,7 +1244,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 </span>
               </div>
               <p style={{ margin: "3px 0 0", fontSize: 12, color: "#94a3b8" }}>
-                Breakdown by Basic, Plus, Pro &amp; Elite
+                Breakdown by {planNamesSummary}
               </p>
             </div>
             <div

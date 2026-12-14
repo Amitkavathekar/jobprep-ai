@@ -47,10 +47,7 @@ export function HeroSection({
           </span>
         </h1>
 
-        <p className="mx-auto mb-8 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base md:text-lg">
-          Tailor your resume, close keyword gaps, and practice realistic
-          interviews so you apply with confidence.
-        </p>
+       
 
         <div className="mb-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Button

@@ -54,10 +54,7 @@ export function FeaturesSection({ isAuthenticated }: FeaturesSectionProps) {
           <h2 className="mb-1.5 text-2xl font-extrabold text-white sm:text-3xl">
             Everything you need in one application
           </h2>
-          <p className="text-xs text-slate-300 sm:text-sm">
-            Four focused AI tools to match, improve, and practice for your next
-            role.
-          </p>
+        
         </div>
 
         <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">

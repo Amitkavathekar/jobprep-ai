@@ -17,10 +17,7 @@ export function HowItWorksSection() {
           <h2 className="mb-3 text-2xl font-extrabold text-white sm:text-3xl md:text-4xl">
             Get job-ready in 3 simple steps
           </h2>
-          <p className="text-sm text-slate-300 sm:text-base">
-            Upload your JD and resume, use JobPrep AI to improve and practice,
-            and apply with confidence.
-          </p>
+          
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-7">

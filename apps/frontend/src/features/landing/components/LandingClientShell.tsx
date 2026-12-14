@@ -53,7 +53,7 @@ function scrollToSection(sectionId: string) {
 function extractVisiblePlans(raw: unknown): PricingPlan[] {
   if (!Array.isArray(raw)) return [];
   return (raw as RawBackendPlan[])
-    .filter((p) => p.status !== "Archived" && p.status !== "Draft")
+    .filter((p) => p.status !== "Archived")
     .map(mapBackendPlanToPricingPlan);
 }
 
