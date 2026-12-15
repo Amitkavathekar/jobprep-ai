@@ -83,16 +83,7 @@ export function PricingCard({ plan, className, compact = false }: PricingCardPro
           Equivalent to ~{plan.moEquivalent}
         </div>
 
-        <div className={cn("rounded-xl border border-white/5 bg-black/25 text-slate-200", compact ? "mb-3 p-2.5 text-[11px]" : "mb-5 p-3 text-xs")}>
-          <div className="flex flex-col gap-1">
-            <div>
-              🎤 <strong className="font-semibold text-white">Mock:</strong> {plan.mockLimit}
-            </div>
-            <div>
-              📊 <strong className="font-semibold text-white">ATS:</strong> {plan.atsLimit}
-            </div>
-          </div>
-        </div>
+
 
         <hr className={cn("border-white/10", compact ? "mb-3" : "mb-5")} />
 
@@ -121,8 +112,8 @@ export function PricingCard({ plan, className, compact = false }: PricingCardPro
             plan.popular
               ? "bg-gradient-to-br from-violet-600 to-cyan-500 text-white shadow-[0_0_20px_rgba(124,58,237,0.4)] hover:opacity-95"
               : plan.isElite
-              ? "bg-gradient-to-br from-amber-500 to-amber-600 text-white hover:opacity-95"
-              : "bg-white/10 text-white hover:bg-white/20 border border-white/10"
+                ? "bg-gradient-to-br from-amber-500 to-amber-600 text-white hover:opacity-95"
+                : "bg-white/10 text-white hover:bg-white/20 border border-white/10"
           )}
         >
           {plan.cta} →

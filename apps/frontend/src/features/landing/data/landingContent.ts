@@ -15,7 +15,6 @@ export interface CoreFeatureItem {
   id: string; 
   title: string;
   description: string;
-  href: string;
   accent: "violet" | "cyan" | "emerald" | "amber";
 }
 
@@ -32,10 +31,11 @@ export interface WhyChooseUsItem {
 }
 
 export interface LandingTestimonial {
-  id: string;
+   id: string;
   name: string;
   role: string;
   initials: string;
+  avatar?: string; // new
   rating: number;
   quote: string;
 }
@@ -53,25 +53,25 @@ export const PROBLEMS_WE_SOLVE: ProblemItem[] = [
     id: "same-resume",
     title: "Same Resume for Every Job",
     description:
-      "Sending one generic resume often misses the skills and keywords in the job description.",
+      "One generic resume misses each job's keywords",
   },
   {
     id: "ats-rejection",
     title: "ATS Rejections",
     description:
-      "Companies use ATS software to filter resumes. Missing keywords or poor formatting can get you rejected early.",
+      "Missing keywords or poor formatting get you filtered out early.",
   },
   {
     id: "interview-nervousness",
     title: "Lack of Interview Practice",
     description:
-      "Not knowing what questions to expect leaves candidates nervous and unaware of their mistakes.",
+      "Not knowing the questions leaves you nervous and unprepared.",
   },
   {
     id: "multiple-websites",
     title: "Too Many Separate Tools",
     description:
-      "Switching between different websites for resumes, ATS checks, and mock interviews wastes time.",
+      "Juggling sites for resumes, ATS checks, and mock interviews wastes time.",
   },
 ];
 
@@ -80,32 +80,28 @@ export const CORE_FEATURES: CoreFeatureItem[] = [
     id: "jd-matching",
     title: "Resume & Job Description Matching",
     description:
-      "Compare your resume with the job description to see main duties, keywords, missing points, and suggestions.",
-    href: "/ai-analysis",
+      "Compare your resume with a job description to find missing keywords and get suggestions.",
     accent: "violet",
   },
   {
     id: "ai-resume-improvement",
     title: "AI Resume Improvement",
     description:
-      "Improve clarity, add suitable keywords, and export in an ATS-friendly format.",
-    href: "/resume-editor",
+      "Sharpen your wording, add the right keywords, and export an ATS-friendly resume.",
     accent: "cyan",
   },
   {
     id: "interview-qa",
     title: "Interview Questions & Answers",
     description:
-      "Generate interview questions and sample answers based directly on the job description.",
-    href: "/interview-prep",
+      "interview questions and sample answers based on the job description.",
     accent: "emerald",
   },
   {
     id: "mock-interview",
     title: "One-to-One AI Mock Interview",
     description:
-      "Practice with AI to spot mistakes, improve answers, and build interview confidence.",
-    href: "/mock-interview",
+      "Practice with AI, fix your mistakes, and build confidence.",
     accent: "amber",
   },
 ];
@@ -160,27 +156,27 @@ export const LANDING_TESTIMONIALS: LandingTestimonial[] = [
     name: "Aarav Mehta",
     role: "Full-Stack Developer",
     initials: "AM",
+    avatar: "https://imgs.search.brave.com/o2F0iKjd5BoeTYhYQHRfaVSBYLIRxVNNlCOfwPrCVO4/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly90My5m/dGNkbi5uZXQvanBn/LzA2Lzk5LzQ2LzYw/LzM2MF9GXzY5OTQ2/NjA3NV9EYVBUQk5s/TlFUT3d3amtPaUZF/b092ekRWMEJ5WFI5/RS5qcGc",
     rating: 5,
-    quote:
-      "Matching my resume with each job description showed me the exact keywords I was missing.",
+    quote: "Matching my resume with each job description showed me the exact keywords I was missing.",
   },
   {
     id: "review-2",
     name: "Sneha Kulkarni",
     role: "Software Engineer",
     initials: "SK",
+    avatar: "https://imgs.search.brave.com/luo6oXK4UQTlrAzDaRSw7ckHMCLR6SIPr-s18t6v8x4/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly93d3cu/c2h1dHRlcnN0b2Nr/LmNvbS9pbWFnZS1w/aG90by9wb3J0cmFp/dC1oYXBweS1zbWls/aW5nLWdvb2Rsb29r/aW5nLXdvbWFuLTI2/MG53LTIwODkxMDk5/MjAuanBn",
     rating: 5,
-    quote:
-      "Having resume improvement, JD questions, and mock interviews in one place saved me hours.",
+    quote: "Having resume improvement, JD questions, and mock interviews in one place saved me hours.",
   },
   {
     id: "review-3",
     name: "Rohan Verma",
     role: "Frontend Engineer",
     initials: "RV",
+    avatar: "https://imgs.search.brave.com/J57C9g7OqFtk1P0S1VCFQczSWBHoVakfyug8qgnBSsI/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly90NC5m/dGNkbi5uZXQvanBn/LzA2LzI3LzA3LzYz/LzM2MF9GXzYyNzA3/NjMyOF9JMDhsTzZD/N3dZQ1NqQU9EZU9V/eVQyWnN5VlJPZTZh/bS5qcGc",
     rating: 5,
-    quote:
-      "One-to-one AI mock interviews helped me fix my mistakes and feel confident in real rounds.",
+    quote: "One-to-one AI mock interviews helped me fix my mistakes and feel confident in real rounds.",
   },
 ];
 
