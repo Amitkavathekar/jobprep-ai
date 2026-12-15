@@ -64,6 +64,29 @@ function getTypeStyle(type: AdminInboxNotificationItem["type"]) {
   };
 }
 
+const ADMIN_HIDDEN_POPUPS_KEY = "jobprep_admin_hidden_notification_popups";
+
+function readStoredHiddenPopupIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(ADMIN_HIDDEN_POPUPS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistHiddenPopupIds(ids: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    // Keep only the most recent 200 IDs so storage stays bounded
+    const list = Array.from(ids).slice(-200);
+    window.localStorage.setItem(ADMIN_HIDDEN_POPUPS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export default function AdminNotificationsWidget() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<AdminInboxNotificationItem[]>([]);
@@ -71,10 +94,27 @@ export default function AdminNotificationsWidget() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<InboxFilter>("all");
-  const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => new Set());
+  const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => readStoredHiddenPopupIds());
   const unreadCountRef = useRef(0);
   const hasLoadedRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
+
+  const hidePopupIds = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setHiddenPopupIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      persistHiddenPopupIds(next);
+      return next;
+    });
+  }, []);
 
   const syncUnreadCount = useCallback((count: number) => {
     unreadCountRef.current = count;
@@ -95,9 +135,14 @@ export default function AdminNotificationsWidget() {
       const shouldShowLoader = showLoader && !hasLoadedRef.current;
       try {
         if (shouldShowLoader) setLoading(true);
+        const isInitialFetch = !hasLoadedRef.current;
         const res = await fetchAdminInboxNotificationsApi();
         hasLoadedRef.current = true;
         lastFetchedAtRef.current = Date.now();
+        if (isInitialFetch && res.notifications.length > 0) {
+          // Do not re-open floating notification popups on every page reload
+          hidePopupIds(res.notifications.map((n) => n.id));
+        }
         setNotifications(res.notifications);
         syncUnreadCount(res.unreadCount);
       } catch (err) {
@@ -106,7 +151,7 @@ export default function AdminNotificationsWidget() {
         if (shouldShowLoader) setLoading(false);
       }
     },
-    [syncUnreadCount]
+    [syncUnreadCount, hidePopupIds]
   );
 
   useEffect(() => {
@@ -166,7 +211,7 @@ export default function AdminNotificationsWidget() {
       syncUnreadCount(next.filter((n) => !n.isRead).length);
       return next;
     });
-    setHiddenPopupIds((prev) => new Set(prev).add(id));
+    hidePopupIds([id]);
 
     try {
       await markAdminInboxNotificationReadApi(id);
@@ -275,7 +320,7 @@ export default function AdminNotificationsWidget() {
                 <button
                   type="button"
                   aria-label="Dismiss admin notification popup"
-                  onClick={() => setHiddenPopupIds((prev) => new Set(prev).add(latestUnreadPopup.id))}
+                  onClick={() => hidePopupIds([latestUnreadPopup.id])}
                   style={{
                     background: "transparent",
                     border: "none",
@@ -356,7 +401,6 @@ export default function AdminNotificationsWidget() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Admin Notifications"
-        subtitle="User support queries & account deletion requests"
         icon={<Bell className="size-5 text-pink-400" />}
         maxWidth={600}
         footer={

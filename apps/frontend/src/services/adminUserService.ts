@@ -6,6 +6,12 @@ import { logAdminActivity } from "./activityLogService";
 const ADMIN_USERS_CACHE_KEY = "admin:users";
 const ADMIN_DELETION_REQUESTS_CACHE_KEY = "admin:deletion-requests";
 
+function notifyAdminUsersUpdated() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("admin-users-updated"));
+  }
+}
+
 /**
  * Fetch all registered candidates directly from MongoDB via backend API
  */
@@ -73,6 +79,7 @@ export async function suspendUserApi(id: string): Promise<AdminUser> {
   const res = await api.patch(`/admin/users/${id}/suspend`);
   if (res.data?.success && res.data.data) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data.data;
   }
   throw new Error(res.data?.message || "Failed to update account status");
@@ -85,6 +92,7 @@ export async function changeUserPlanApi(id: string, newPlan: string): Promise<Ad
   const res = await api.patch(`/admin/users/${id}/plan`, { plan: newPlan });
   if (res.data?.success && res.data.data) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data.data;
   }
   throw new Error(res.data?.message || "Failed to update subscription plan");
@@ -100,6 +108,7 @@ export async function issueUserRefundApi(
   const res = await api.post(`/admin/users/${id}/refund`, { amount });
   if (res.data?.success) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data;
   }
   throw new Error(res.data?.message || "Failed to issue refund");
@@ -166,6 +175,7 @@ export async function confirmDeletionRequestApi(
   });
   invalidateRequestCache(ADMIN_DELETION_REQUESTS_CACHE_KEY);
   invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+  notifyAdminUsersUpdated();
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("admin-deletion-requests-updated"));
   }
@@ -188,6 +198,7 @@ export async function rejectDeletionRequestApi(
   });
   invalidateRequestCache(ADMIN_DELETION_REQUESTS_CACHE_KEY);
   invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+  notifyAdminUsersUpdated();
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("admin-deletion-requests-updated"));
   }

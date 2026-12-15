@@ -76,9 +76,7 @@ export default function AdminPaymentsPage() {
       await api.post(`/admin/payments/${txn.transactionId}/refund`, {
         reason: "Admin manual refund",
       });
-      setTransactions((prev) =>
-        prev.map((t) => (t.transactionId === txn.transactionId ? { ...t, status: "Refunded" } : t))
-      );
+      await loadPayments();
       toast.success(`Refund processed for transaction ${txn.transactionId}`);
     } catch {
       toast.error("Error processing refund");

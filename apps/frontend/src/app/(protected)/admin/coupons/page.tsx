@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Coupon } from "@/types";
@@ -42,28 +42,22 @@ export default function AdminCouponsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Load coupons from backend API (or fallback to local storage)
-  useEffect(() => {
-    let mounted = true;
-    async function loadData() {
-      try {
-        setLoading(true);
-        const data = await fetchCouponsApi();
-        if (mounted) {
-          setCoupons(data);
-        }
-      } catch (err) {
-        console.error("Error loading coupons:", err);
-        toast.error("Failed to load coupons from database.");
-      } finally {
-        if (mounted) setLoading(false);
-      }
+  const loadCoupons = useCallback(async (showLoader = true) => {
+    try {
+      if (showLoader) setLoading(true);
+      const data = await fetchCouponsApi({ throwOnError: true });
+      setCoupons(data);
+    } catch (err) {
+      console.error("Error loading coupons:", err);
+      toast.error("Failed to load coupons from database.");
+    } finally {
+      if (showLoader) setLoading(false);
     }
-    loadData();
-    return () => {
-      mounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    void loadCoupons(true);
+  }, [loadCoupons]);
 
   const handleOpenCreate = () => {
     setEditingCoupon(null);
@@ -91,6 +85,7 @@ export default function AdminCouponsPage() {
         setCoupons((prev) => [created, ...prev.filter((c) => c.code !== created.code)]);
         toast.success(`Coupon ${savedCoupon.code} created successfully`);
       }
+      await loadCoupons(false);
       setIsModalOpen(false);
       setEditingCoupon(null);
     } catch (err) {
@@ -109,9 +104,7 @@ export default function AdminCouponsPage() {
     try {
       const idToDelete = couponToDelete.id || couponToDelete.code;
       await deleteCouponApi(idToDelete);
-      setCoupons((prev) =>
-        prev.filter((c) => (c.id ? c.id !== idToDelete : c.code !== couponToDelete.code))
-      );
+      await loadCoupons(false);
       toast.success(`Coupon ${couponToDelete.code} deleted`);
       setCouponToDelete(null);
     } catch (err) {

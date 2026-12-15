@@ -35,15 +35,21 @@ export function calculateCouponPrice(price: number, coupon: Coupon): number {
 let memoryCouponsCache: Coupon[] = [];
 
 // Backend API Service - Database Storage (No localStorage)
-export async function fetchCouponsApi(): Promise<Coupon[]> {
+export async function fetchCouponsApi(options?: { throwOnError?: boolean }): Promise<Coupon[]> {
   try {
     const res = await api.get("/admin/coupons");
     if (res.data?.success && Array.isArray(res.data.data)) {
       memoryCouponsCache = res.data.data;
       return res.data.data;
     }
+    if (options?.throwOnError) {
+      throw new Error(res.data?.message || "Failed to fetch coupons");
+    }
   } catch (err) {
     console.error("Failed to fetch coupons from database API", err);
+    if (options?.throwOnError) {
+      throw err;
+    }
   }
   return memoryCouponsCache;
 }

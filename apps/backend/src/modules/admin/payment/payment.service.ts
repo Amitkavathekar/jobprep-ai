@@ -1,6 +1,7 @@
 import { TransactionModel } from "./payment.model";
 import { logAdminActivity } from "../activity-log/activity-log.service";
 import { syncInvoiceRefundStatus } from "../../user/payments/invoice.service";
+import { invalidateAdminUsersCache } from "../user/user.service";
 
 export const DEFAULT_TRANSACTIONS = [
   {
@@ -168,6 +169,7 @@ export async function refundPaymentService(id: string, reason: string = "Admin p
     `Payment: ${(txn as any).transactionId}`,
     "Pricing"
   );
+  invalidateAdminUsersCache();
 
   return txn;
 }

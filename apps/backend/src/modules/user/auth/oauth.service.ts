@@ -3,6 +3,7 @@ import { generateToken } from "../../../shared/utils/jwt.utils";
 import { BadRequestError } from "../../../errors/BadRequestError";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
 
 // Helper function to find or create OAuth user in database
 async function findOrCreateOAuthUser(data: {
@@ -29,6 +30,7 @@ async function findOrCreateOAuthUser(data: {
       provider: data.provider,
       providerId: data.providerId,
     });
+    invalidateAdminUsersCache();
   } else {
     if ((user as any).isDeleted || user.status === "Deleted") {
       throw new BadRequestError("This account has been deleted and can no longer be accessed.");

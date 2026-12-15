@@ -14,7 +14,7 @@ const KpiDrilldownModal = dynamic(
   { ssr: false }
 );
 
-type KpiUserFilter = "All" | "Active" | "Suspended";
+type KpiUserFilter = "All" | "Active" | "Suspended" | "Deleted";
 
 interface AdminMembershipScreenProps {
   plans: PlanData[];
@@ -53,12 +53,26 @@ function getPlanKey(plan: PlanData, fallbackIdx?: number): string {
 
 function doesUserMatchPlan(user: AdminUser, plan: PlanData): boolean {
   const userPlanNorm = (user.plan || "None").trim().toLowerCase();
-  if (!userPlanNorm || userPlanNorm === "none") return false;
+  if (!userPlanNorm || userPlanNorm === "none" || userPlanNorm === "free") return false;
   const planNameNorm = plan.name.trim().toLowerCase();
   const durationNorm = (plan.duration || "").trim().toLowerCase();
+  const monthsLabel =
+    plan.months === 12
+      ? "1 year"
+      : plan.months === 1
+        ? "1 month"
+        : plan.months
+          ? `${plan.months} months`
+          : "";
+  const combinedWithDuration = durationNorm ? `${planNameNorm} (${durationNorm})` : "";
+  const combinedWithMonths = monthsLabel ? `${planNameNorm} (${monthsLabel})` : "";
+
   return (
     userPlanNorm === planNameNorm ||
-    (durationNorm !== "" && userPlanNorm === durationNorm)
+    (durationNorm !== "" && userPlanNorm === durationNorm) ||
+    (monthsLabel !== "" && userPlanNorm === monthsLabel) ||
+    (combinedWithDuration !== "" && userPlanNorm === combinedWithDuration) ||
+    (combinedWithMonths !== "" && userPlanNorm === combinedWithMonths)
   );
 }
 
@@ -71,6 +85,9 @@ function filterUsersByKpiStatus(
   }
   if (filter === "Suspended") {
     return list.filter((u) => u.status === "Suspended");
+  }
+  if (filter === "Deleted") {
+    return list.filter((u) => u.status === "Deleted");
   }
   return list;
 }
@@ -117,19 +134,9 @@ export default function AdminMembershipScreen({
   const allPlanUsers = useMemo(() => {
     return users.filter((u) => {
       const p = (u.plan || "None").trim().toLowerCase();
-      return p !== "" && p !== "none";
+      return p !== "" && p !== "none" && p !== "free";
     });
   }, [users]);
-
-  const totalPlanActiveUsers = useMemo(
-    () => allPlanUsers.filter((u) => u.status === "Active"),
-    [allPlanUsers]
-  );
-
-  const totalPlanSuspendedUsers = useMemo(
-    () => allPlanUsers.filter((u) => u.status === "Suspended"),
-    [allPlanUsers]
-  );
 
   // Fallback total count when users array hasn't loaded or is empty
   const fallbackTotalSubscribers = useMemo(
@@ -142,7 +149,12 @@ export default function AdminMembershipScreen({
       return fallbackTotalSubscribers;
     }
     return filterUsersByKpiStatus(allPlanUsers, userStatusFilter).length;
-  }, [users.length, fallbackTotalSubscribers, allPlanUsers, userStatusFilter]);
+  }, [
+    users.length,
+    fallbackTotalSubscribers,
+    allPlanUsers,
+    userStatusFilter,
+  ]);
 
   // Compute per-plan user counts
   const planMetricsByKey = useMemo(() => {
@@ -152,6 +164,7 @@ export default function AdminMembershipScreen({
         all: AdminUser[];
         activeCount: number;
         suspendedCount: number;
+        deletedCount: number;
         totalCount: number;
       }
     >();
@@ -159,6 +172,7 @@ export default function AdminMembershipScreen({
     sortedPlans.forEach((plan, idx) => {
       const key = getPlanKey(plan, idx);
       const matched = allPlanUsers.filter((u) => doesUserMatchPlan(u, plan));
+      const deletedCount = matched.filter((u) => u.status === "Deleted").length;
       const activeCount =
         users.length > 0
           ? matched.filter((u) => u.status === "Active").length
@@ -171,6 +185,7 @@ export default function AdminMembershipScreen({
         all: matched,
         activeCount,
         suspendedCount,
+        deletedCount,
         totalCount,
       });
     });
@@ -233,13 +248,15 @@ export default function AdminMembershipScreen({
         ? "active"
         : filter === "Suspended"
           ? "suspended"
-          : "total";
+          : filter === "Deleted"
+            ? "deleted"
+            : "total";
     setDrilldownConfig({
       title:
         filter === "All"
           ? "Total Plan Users Directory"
           : `${filter} Plan Users Directory`,
-      icon: filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "👥",
+      icon: filter === "Deleted" ? "🗑️" : filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "👥",
       filterLabel: `All Plans • ${filter === "All" ? "All Statuses" : `${filter} Users`}`,
       type,
       planKey: "TOTAL",
@@ -257,10 +274,12 @@ export default function AdminMembershipScreen({
         ? "active"
         : filter === "Suspended"
           ? "suspended"
-          : "total";
+          : filter === "Deleted"
+            ? "deleted"
+            : "total";
     setDrilldownConfig({
       title: `${plan.duration || plan.name} (${plan.name}) Users`,
-      icon: filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "💳",
+      icon: filter === "Deleted" ? "🗑️" : filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "💳",
       filterLabel: `${plan.name} (${plan.duration}) • ${filter === "All" ? "All Users" : `${filter} Users`
         }`,
       type,
@@ -334,7 +353,7 @@ export default function AdminMembershipScreen({
 
         </div>
 
-        {/* USERS Filter Capsule (All Users | Active Users | Suspended Users) */}
+        {/* USERS Filter Capsule (All Users | Active Users | Suspended Users | Deleted Users) */}
         <div className="flex w-full flex-wrap items-center justify-end gap-1 rounded-[10px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-1 sm:w-auto sm:flex-nowrap">
           <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8]">
             <span>👤</span>
@@ -346,6 +365,7 @@ export default function AdminMembershipScreen({
               { value: "All", label: "All Users" },
               { value: "Active", label: "Active Users" },
               { value: "Suspended", label: "Suspended Users" },
+              { value: "Deleted", label: "Deleted Users" },
             ] as const
           ).map((option) => {
             const isActive = userStatusFilter === option.value;
@@ -364,17 +384,21 @@ export default function AdminMembershipScreen({
                   background: isActive
                     ? option.value === "Suspended"
                       ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                      : option.value === "Active"
-                        ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
-                        : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                      : option.value === "Deleted"
+                        ? "linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)"
+                        : option.value === "Active"
+                          ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                          : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
                     : "transparent",
                   color: isActive ? "#ffffff" : "#cbd5e1",
                   boxShadow: isActive
                     ? option.value === "Suspended"
                       ? "0 2px 10px rgba(239, 68, 68, 0.4)"
-                      : option.value === "Active"
-                        ? "0 2px 10px rgba(16, 185, 129, 0.35)"
-                        : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                      : option.value === "Deleted"
+                        ? "0 2px 10px rgba(244, 63, 94, 0.4)"
+                        : option.value === "Active"
+                          ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                          : "0 2px 10px rgba(217, 70, 239, 0.4)"
                     : "none",
                   cursor: "pointer",
                 }}
@@ -455,10 +479,6 @@ export default function AdminMembershipScreen({
           >
             {totalCardDisplayCount}
           </div>
-
-          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Active: {totalPlanActiveUsers.length} • Suspended: {totalPlanSuspendedUsers.length}
-          </div>
         </div>
 
         {/* Cards 2..N: Per-Plan KPI Cards (Basic • 1 Month, Plus • 3 Months, ...) */}
@@ -469,6 +489,7 @@ export default function AdminMembershipScreen({
             all: [],
             activeCount: plan.subscribersCount || 0,
             suspendedCount: 0,
+            deletedCount: 0,
             totalCount: plan.subscribersCount || 0,
           };
 
@@ -477,7 +498,9 @@ export default function AdminMembershipScreen({
               ? metrics.activeCount
               : userStatusFilter === "Suspended"
                 ? metrics.suspendedCount
-                : metrics.totalCount;
+                : userStatusFilter === "Deleted"
+                  ? metrics.deletedCount
+                  : metrics.totalCount;
 
           const hasDurationInName =
             Boolean(plan.duration) &&
@@ -558,10 +581,6 @@ export default function AdminMembershipScreen({
                 }}
               >
                 {displayCount}
-              </div>
-
-              <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-                Active: {metrics.activeCount} • Suspended: {metrics.suspendedCount}
               </div>
             </div>
           );

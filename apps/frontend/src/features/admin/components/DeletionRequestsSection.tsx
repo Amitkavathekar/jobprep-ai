@@ -249,6 +249,61 @@ export default function DeletionRequestsSection({
               </button>
             </div>
 
+            <form onSubmit={handleReviewSubmit} className="mt-4 space-y-4">
+              <p className="text-xs leading-relaxed text-slate-300">
+                {selectedAction.mode === "confirm"
+                  ? "This will soft-delete the user's account, block future sign-ins, send a confirmation email to their registered address, and securely retain their records in the database for 5 years."
+                  : "This will reject the deletion request, keep the user's account active, and notify the user immediately via website notification and email."}
+              </p>
+
+              <div>
+                <label
+                  htmlFor="admin-deletion-note"
+                  className="mb-1.5 block text-xs font-medium text-slate-300"
+                >
+                  Admin Note (optional)
+                </label>
+                <textarea
+                  id="admin-deletion-note"
+                  rows={3}
+                  maxLength={500}
+                  value={adminNote}
+                  onChange={(e) => setAdminNote(e.target.value)}
+                  placeholder={
+                    selectedAction.mode === "confirm"
+                      ? "e.g., Confirmed per user GDPR / privacy request..."
+                      : "e.g., Account retained as requested..."
+                  }
+                  className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-pink-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setSelectedAction(null)}
+                  className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-60 ${
+                    selectedAction.mode === "confirm"
+                      ? "bg-rose-600 hover:bg-rose-500"
+                      : "bg-emerald-600 hover:bg-emerald-500"
+                  }`}
+                >
+                  {isSubmitting
+                    ? "Processing..."
+                    : selectedAction.mode === "confirm"
+                    ? "Confirm Soft Deletion"
+                    : "Reject & Keep Active"}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}

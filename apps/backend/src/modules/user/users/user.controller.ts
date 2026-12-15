@@ -13,6 +13,7 @@ import { HTTP_STATUS } from "../../../constants/http-status";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { getUserSubscriptionAndUsage } from "../subscriptions/subscription-limit.service";
 import { ApiError } from "../../../errors/ApiError";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
 
 // GET /api/users/me - strictly retrieves the calling user's live profile from MongoDB
 export const getCurrentUserHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -241,6 +242,8 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
         message: "User not found",
       });
     }
+
+    invalidateAdminUsersCache();
 
     return res.status(HTTP_STATUS.OK).json({
       success: true,

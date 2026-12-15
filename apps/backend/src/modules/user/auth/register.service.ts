@@ -2,6 +2,7 @@ import { UserModel } from "../users/user.model";
 import { RegisterUserInput } from "./register.types";
 import { BadRequestError } from "../../../errors/BadRequestError";
 import { hashPassword } from "../../../shared/utils/password.util";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
 
 export const registerUser = async (data: RegisterUserInput) => {
   const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
@@ -48,6 +49,8 @@ export const registerUser = async (data: RegisterUserInput) => {
     email,
     passwordHash,
   });
+
+  invalidateAdminUsersCache();
 
   return {
     fullName: user.fullName,

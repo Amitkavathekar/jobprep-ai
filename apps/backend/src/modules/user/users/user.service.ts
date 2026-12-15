@@ -13,6 +13,7 @@ import { MockInterviewsReport } from "../reports/mock-interview-report.model";
 import { MailService } from "../../../services/mail.service";
 import { ENV } from "../../../config/env";
 import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
 
 export const getAllUsers = async () => {
   const users = await UserModel.find().select("-passwordHash").lean();
@@ -115,10 +116,10 @@ export const toggleUserAccountStatus = async (
     action === "deactivate"
       ? "Deactivated"
       : action === "reactivate"
-      ? "Active"
-      : currentStatus === "Deactivated"
-      ? "Active"
-      : "Deactivated";
+        ? "Active"
+        : currentStatus === "Deactivated"
+          ? "Active"
+          : "Deactivated";
 
   if (nextStatus === "Deactivated") {
     user.status = "Deactivated";
@@ -130,6 +131,7 @@ export const toggleUserAccountStatus = async (
 
   await user.save();
   invalidateAuthUserCache(userId);
+  invalidateAdminUsersCache();
 
   await logUserActivity(
     userId,
@@ -222,6 +224,7 @@ export const requestAccountDeletion = async (userId: string, reason = "") => {
   (user as any).deletionRequestedAt = now;
   await user.save();
   invalidateAuthUserCache(userId);
+  invalidateAdminUsersCache();
 
   await Promise.all([
     logUserActivity(

@@ -59,9 +59,9 @@ function AdminUsersPageContent() {
   const loadData = useCallback(async () => {
     try {
       const [userData, planData, delData] = await Promise.all([
-        fetchAdminUsersApi(),
-        fetchPlansApi(),
-        fetchDeletionRequestsApi(),
+        fetchAdminUsersApi({ force: true }),
+        fetchPlansApi({ force: true }),
+        fetchDeletionRequestsApi({ force: true }),
       ]);
       setUsers(userData);
       setPlans(planData);
@@ -94,9 +94,11 @@ function AdminUsersPageContent() {
     };
     window.addEventListener("focus", handleRefresh);
     window.addEventListener("admin-deletion-requests-updated", handleRefresh);
+    window.addEventListener("admin-users-updated", handleRefresh);
     return () => {
       window.removeEventListener("focus", handleRefresh);
       window.removeEventListener("admin-deletion-requests-updated", handleRefresh);
+      window.removeEventListener("admin-users-updated", handleRefresh);
     };
   }, [loadData]);
 
@@ -110,6 +112,7 @@ function AdminUsersPageContent() {
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
+      await loadData();
       toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,

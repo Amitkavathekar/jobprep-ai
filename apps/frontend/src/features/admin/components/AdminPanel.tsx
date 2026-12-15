@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { AdminScreen, AdminUser, Coupon } from "@/types";
@@ -17,6 +17,8 @@ import { fetchCouponsApi } from "@/services/couponService";
 import { logAdminActivity } from "@/services/activityLogService";
 import {
   fetchDashboardStatsApi,
+  fetchDashboardCandidatesApi,
+  fetchDashboardDrilldownApi,
   DashboardStats,
   PlanDistributionItem,
 } from "@/services/dashboardService";
@@ -39,7 +41,7 @@ export interface AdminPanelProps {
 }
 
 type TimeframeOption = "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom";
-type UserStatusFilterOption = "All" | "Active" | "Suspended";
+type UserStatusFilterOption = "All" | "Active" | "Suspended" | "Deleted";
 
 function shiftDateString(dateStr: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
@@ -74,6 +76,27 @@ function getSegmentColor(key: string, index: number): string {
   return EXTRA_PLAN_COLORS[index % EXTRA_PLAN_COLORS.length];
 }
 
+function isDeletedUser(user: AdminUser): boolean {
+  return user.status === "Deleted";
+}
+
+function hasPaidPlan(user: AdminUser): boolean {
+  const plan = String(user.plan || "").trim().toLowerCase();
+  return Boolean(plan && plan !== "none" && plan !== "free");
+}
+
+function isActivePlanMember(user: AdminUser): boolean {
+  return !isDeletedUser(user) && user.status === "Active" && hasPaidPlan(user);
+}
+
+function isSuspendedUser(user: AdminUser): boolean {
+  return !isDeletedUser(user) && user.status === "Suspended";
+}
+
+function isNonPlanMember(user: AdminUser): boolean {
+  return !isDeletedUser(user) && !isSuspendedUser(user) && !isActivePlanMember(user);
+}
+
 export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard" }: AdminPanelProps) {
   const [activeAdminScreen, setActiveAdminScreen] = useState<AdminScreen>(initialScreen);
 
@@ -102,12 +125,33 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
   // Core Data States - 100% real data from database, no dummy fallbacks
   const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null);
+  const [candidatesResult, setCandidatesResult] = useState<{
+    candidates: AdminUser[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }>({ candidates: [], total: 0, page: 1, totalPages: 1 });
+  const [drilldownUsers, setDrilldownUsers] = useState<AdminUser[]>([]);
+  const [isDrilldownLoading, setIsDrilldownLoading] = useState(false);
   const [plans, setPlans] = useState<PlanData[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
   const [selectedDonutTier, setSelectedDonutTier] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const pageSize = 5;
+
+  const getDashboardFilterParams = useCallback(
+    () => ({
+      period: dashboardDateFilter,
+      startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
+      endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
+      status: userStatusFilter,
+    }),
+    [dashboardDateFilter, customStartDate, customEndDate, userStatusFilter]
+  );
 
   const addAuditLog = (action: string, targetId: string, type: string = "User Action") => {
     logAdminActivity({
@@ -117,54 +161,107 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     });
   };
 
-  const refreshDeletionAndUsers = async () => {
-    try {
-      const loadedUsers = await fetchAdminUsersApi();
-      setUsers(loadedUsers || []);
-      setSelectedUserDetail((prev) =>
-        prev ? loadedUsers.find((u) => u.id === prev.id) || prev : null
-      );
-    } catch { }
-  };
+  const refreshDashboardAll = useCallback(
+    async (options?: { showInitialLoader?: boolean }) => {
+      if (
+        dashboardDateFilter === "Custom" &&
+        (!customStartDate || !customEndDate || customStartDate >= customEndDate)
+      ) {
+        return;
+      }
 
-  // Load real data from MongoDB, no dummy data fallback
-  useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
+      if (options?.showInitialLoader) {
+        setIsLoading(true);
+      }
+
+      const filterParams = getDashboardFilterParams();
       try {
-        const [statsData, loadedUsers, loadedPlans, loadedCoupons] = await Promise.all([
-          fetchDashboardStatsApi({
-            period: dashboardDateFilter,
-            startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
-            endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
-            status: userStatusFilter,
-          }),
-          fetchAdminUsersApi(),
-          fetchPlansApi({ force: true }),
-          fetchCouponsApi(),
-        ]);
+        const [statsData, candidatesData, loadedUsers, loadedPlans, loadedCoupons] =
+          await Promise.all([
+            fetchDashboardStatsApi(filterParams, { throwOnError: true }),
+            fetchDashboardCandidatesApi(
+              {
+                ...filterParams,
+                cardFilter: cardTableFilter,
+                page: dashboardTablePage,
+                limit: pageSize,
+              },
+              { throwOnError: true }
+            ),
+            fetchAdminUsersApi({ force: true }),
+            fetchPlansApi({ force: true }),
+            fetchCouponsApi(),
+          ]);
+
         if (statsData) {
           setDashboardStats(statsData);
         }
+        setCandidatesResult({
+          candidates: candidatesData.candidates || [],
+          total: candidatesData.total ?? 0,
+          page: candidatesData.page ?? dashboardTablePage,
+          totalPages: candidatesData.totalPages ?? 1,
+        });
         setUsers(loadedUsers || []);
-        if (loadedPlans && loadedPlans.length > 0) {
-          setPlans(loadedPlans);
-        }
-        if (loadedCoupons && loadedCoupons.length > 0) {
-          setCoupons(loadedCoupons);
-        }
+        setPlans(loadedPlans || []);
+        setCoupons(loadedCoupons || []);
+        setSelectedUserDetail((prev) =>
+          prev ? loadedUsers.find((u) => u.id === prev.id) || null : null
+        );
       } catch (err) {
         console.error("Error loading dashboard data from database:", err);
+        toast.error("Failed to fetch latest dashboard data from MongoDB.");
       } finally {
-        setIsLoading(false);
+        if (options?.showInitialLoader) {
+          setIsLoading(false);
+        }
       }
-    }
-    loadData();
+    },
+    [
+      dashboardDateFilter,
+      customStartDate,
+      customEndDate,
+      cardTableFilter,
+      dashboardTablePage,
+      getDashboardFilterParams,
+    ]
+  );
+
+  const refreshDeletionAndUsers = useCallback(async () => {
+    await refreshDashboardAll();
+  }, [refreshDashboardAll]);
+
+  // Initial load from MongoDB
+  useEffect(() => {
+    void refreshDashboardAll({ showInitialLoader: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-refresh whenever admin records or plans change, window regains focus, or periodically
+  useEffect(() => {
+    const handleSync = () => {
+      void refreshDashboardAll();
+    };
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refreshDashboardAll();
+    }, 30_000);
+    window.addEventListener("admin-users-updated", handleSync);
+    window.addEventListener("admin-deletion-requests-updated", handleSync);
+    window.addEventListener("plans-updated", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("admin-users-updated", handleSync);
+      window.removeEventListener("admin-deletion-requests-updated", handleSync);
+      window.removeEventListener("plans-updated", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [refreshDashboardAll]);
 
   const hasMountedStatsFilterRef = useRef(false);
 
-  // Refresh stats whenever filter changes (skip initial mount already fetched above)
+  // Refresh stats & paginated candidates whenever filters or page change
   useEffect(() => {
     if (!hasMountedStatsFilterRef.current) {
       hasMountedStatsFilterRef.current = true;
@@ -178,26 +275,57 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     }
 
     let cancelled = false;
-    async function refreshStats() {
+    async function refreshFilteredData() {
+      setIsTableLoading(true);
+      const filterParams = getDashboardFilterParams();
       try {
-        const statsData = await fetchDashboardStatsApi({
-          period: dashboardDateFilter,
-          startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
-          endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
-          status: userStatusFilter,
-        });
-        if (!cancelled && statsData) {
-          setDashboardStats(statsData);
+        const [statsData, candidatesData] = await Promise.all([
+          fetchDashboardStatsApi(filterParams, { throwOnError: true }),
+          fetchDashboardCandidatesApi(
+            {
+              ...filterParams,
+              cardFilter: cardTableFilter,
+              page: dashboardTablePage,
+              limit: pageSize,
+            },
+            { throwOnError: true }
+          ),
+        ]);
+        if (!cancelled) {
+          if (statsData) {
+            setDashboardStats(statsData);
+          }
+          setCandidatesResult({
+            candidates: candidatesData.candidates || [],
+            total: candidatesData.total ?? 0,
+            page: candidatesData.page ?? dashboardTablePage,
+            totalPages: candidatesData.totalPages ?? 1,
+          });
         }
       } catch (err) {
         console.error("Error refreshing dashboard stats:", err);
+        if (!cancelled) {
+          toast.error("Failed to refresh filtered dashboard data.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsTableLoading(false);
+        }
       }
     }
-    refreshStats();
+    refreshFilteredData();
     return () => {
       cancelled = true;
     };
-  }, [dashboardDateFilter, customStartDate, customEndDate, userStatusFilter]);
+  }, [
+    dashboardDateFilter,
+    customStartDate,
+    customEndDate,
+    userStatusFilter,
+    cardTableFilter,
+    dashboardTablePage,
+    getDashboardFilterParams,
+  ]);
 
   // Filter Users based on Global Date Range & User Status
   const dashboardFilteredUsers = useMemo(() => {
@@ -206,10 +334,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     if (dashboardDateFilter === "Custom") {
       const start = new Date(customStartDate);
       const end = new Date(customEndDate);
-      end.setHours(23, 59, 59, 999);
+      end.setUTCHours(23, 59, 59, 999);
       dateFiltered = users.filter((u) => {
-        if (!u.joined || u.joined === "N/A") return true;
+        if (!u.joined || u.joined === "N/A") return false;
         const jDate = new Date(u.joined);
+        if (Number.isNaN(jDate.getTime())) return false;
         return jDate >= start && jDate <= end;
       });
     } else if (dashboardDateFilter !== "All Time") {
@@ -219,39 +348,57 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       else if (dashboardDateFilter === "6 Months") cutoffDays = 180;
       else if (dashboardDateFilter === "1 Year") cutoffDays = 365;
 
-      const cutoffTime = Date.now() - cutoffDays * 24 * 60 * 60 * 1000;
+      const cutoffDate = new Date(Date.now() - cutoffDays * 24 * 60 * 60 * 1000);
+      cutoffDate.setUTCHours(0, 0, 0, 0);
 
       dateFiltered = users.filter((u) => {
-        if (!u.joined || u.joined === "N/A") return true;
+        if (!u.joined || u.joined === "N/A") return false;
         const joinedDate = new Date(u.joined);
-        return joinedDate.getTime() >= cutoffTime;
+        if (Number.isNaN(joinedDate.getTime())) return false;
+        return joinedDate.getTime() >= cutoffDate.getTime();
       });
     }
 
     if (userStatusFilter === "Active") {
-      return dateFiltered.filter((u) => u.status === "Active");
+      return dateFiltered.filter((u) => u.status !== "Suspended" && u.status !== "Deleted");
     }
     if (userStatusFilter === "Suspended") {
       return dateFiltered.filter((u) => u.status === "Suspended");
     }
+    if (userStatusFilter === "Deleted") {
+      return dateFiltered.filter((u) => u.status === "Deleted");
+    }
     return dateFiltered;
   }, [users, dashboardDateFilter, customStartDate, customEndDate, userStatusFilter]);
+
+  const isScopedToInactiveGroup =
+    userStatusFilter === "Suspended" || userStatusFilter === "Deleted";
 
   // Aggregate Metrics for KPI Cards (Real Data)
   const totalUsersCount = dashboardStats?.totalUsers ?? dashboardFilteredUsers.length;
   const activePlanMembersCount =
     dashboardStats?.activeSubscribers ??
-    dashboardFilteredUsers.filter((u) => u.plan !== "None" && u.status === "Active").length;
+    dashboardFilteredUsers.filter((u) =>
+      isScopedToInactiveGroup ? hasPaidPlan(u) : isActivePlanMember(u)
+    ).length;
   const nonPlanMembersCount =
     dashboardStats?.freeOrExpiredUsers ??
-    dashboardFilteredUsers.filter((u) => u.plan === "None" || u.status === "Expired").length;
+    dashboardFilteredUsers.filter((u) =>
+      isScopedToInactiveGroup ? !hasPaidPlan(u) : isNonPlanMember(u)
+    ).length;
   const suspendedUsersCount =
     dashboardStats?.suspendedUsers ??
-    dashboardFilteredUsers.filter((u) => u.status === "Suspended").length;
+    dashboardFilteredUsers.filter(isSuspendedUser).length;
+  const deletedUsersCount =
+    dashboardStats?.deletedUsers ??
+    dashboardFilteredUsers.filter(isDeletedUser).length;
 
   // Plan Distribution Breakdown (Real Data - dynamically synced with Admin plans)
   const planDistribution = useMemo(() => {
-    const withPlan = dashboardFilteredUsers.filter((u) => u.plan && u.plan !== "None");
+    const withPlan =
+      userStatusFilter === "All"
+        ? dashboardFilteredUsers.filter((u) => !isDeletedUser(u) && hasPaidPlan(u))
+        : dashboardFilteredUsers.filter(hasPaidPlan);
     const sumTierSpent = (list: AdminUser[]) =>
       list.reduce((acc, u) => {
         const num = parseInt(String(u.spent || "").replace(/[^0-9]/g, ""), 10) || 0;
@@ -329,10 +476,9 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
     const totalWithPlan = withPlan.length;
     const planEntries = new Map<string, { key: string; name: string; users: AdminUser[] }>();
-    const seedPlans =
-      plans.length > 0
-        ? plans.filter((p) => p.status !== "Archived").map((p) => p.name)
-        : ["Basic", "Plus", "Pro", "Elite"];
+    const seedPlans = plans
+      .filter((p) => p.status !== "Archived")
+      .map((p) => p.name);
 
     for (const rawName of seedPlans) {
       const name = String(rawName || "").trim();
@@ -397,37 +543,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
     }));
   }, [dashboardStats, dashboardDateFilter]);
 
-  // Candidates Directory Table Filter & Pagination
-  const directoryCandidates = useMemo(() => {
-    let list = dashboardFilteredUsers;
-    if (cardTableFilter === "active") {
-      list = list.filter((u) => u.plan !== "None" && u.status === "Active");
-    } else if (cardTableFilter === "non-plan") {
-      list = list.filter((u) => u.plan === "None" || u.status === "Expired");
-    }
-    return list;
-  }, [dashboardFilteredUsers, cardTableFilter]);
-
-  const pageSize = 5;
-  const totalTablePages = Math.ceil(directoryCandidates.length / pageSize) || 1;
+  // Candidates Directory Table Filter & Pagination (fetched directly from MongoDB)
+  const totalCandidatesCount = candidatesResult.total;
+  const totalTablePages = candidatesResult.totalPages || 1;
   const safeTablePage = Math.min(dashboardTablePage, totalTablePages);
-  const paginatedCandidates = directoryCandidates.slice(
-    (safeTablePage - 1) * pageSize,
-    safeTablePage * pageSize
-  );
-
-  // Drilldown items for modal
-  const drilldownUsers = useMemo(() => {
-    if (!activeKpiModal) return [];
-    if (activeKpiModal.type === "total") return dashboardFilteredUsers;
-    if (activeKpiModal.type === "active")
-      return dashboardFilteredUsers.filter((u) => Boolean(u.plan && u.plan !== "None" && u.status === "Active"));
-    if (activeKpiModal.type === "unsubscribed")
-      return dashboardFilteredUsers.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
-    if (activeKpiModal.type === "suspended")
-      return dashboardFilteredUsers.filter((u) => u.status === "Suspended");
-    return dashboardFilteredUsers;
-  }, [activeKpiModal, dashboardFilteredUsers]);
+  const paginatedCandidates = candidatesResult.candidates;
 
   const promptSuspendUser = async (user: AdminUser) => {
     const toastId = toast.loading(`Updating status for ${user.name}...`);
@@ -437,14 +557,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
-      fetchDashboardStatsApi({
-        period: dashboardDateFilter,
-        startDate: dashboardDateFilter === "Custom" ? customStartDate : undefined,
-        endDate: dashboardDateFilter === "Custom" ? customEndDate : undefined,
-        status: userStatusFilter,
-      }).then((statsData) => {
-        if (statsData) setDashboardStats(statsData);
-      });
+      await refreshDashboardAll();
       toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
@@ -453,19 +566,27 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       );
     } catch (err: any) {
       console.error("Failed to suspend user:", err);
-      // Fallback local toggle
-      const newStatus = user.status === "Suspended" ? "Active" : "Suspended";
-      const updated = { ...user, status: newStatus as any };
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
-      if (selectedUserDetail && selectedUserDetail.id === user.id) {
-        setSelectedUserDetail(updated);
-      }
-      toast.warning(`Account status updated to ${newStatus}`, { id: toastId });
+      toast.error(err?.response?.data?.message || err?.message || "Failed to update user status in database", {
+        id: toastId,
+      });
     }
   };
 
-  const openKpiModal = (type: KpiModalType, title: string, icon: string) => {
+  const openKpiModal = async (type: KpiModalType, title: string, icon: string) => {
     setActiveKpiModal({ type, title, icon });
+    setIsDrilldownLoading(true);
+    setDrilldownUsers([]);
+    try {
+      const list = await fetchDashboardDrilldownApi(type, getDashboardFilterParams(), {
+        throwOnError: true,
+      });
+      setDrilldownUsers(list);
+    } catch (err) {
+      console.error("Failed to fetch KPI drilldown list:", err);
+      toast.error("Failed to fetch matching candidates from MongoDB.");
+    } finally {
+      setIsDrilldownLoading(false);
+    }
   };
 
   // SVG Donut calculation
@@ -534,6 +655,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                   await issueUserRefundApi(usr.id, amt);
                   toast.success(`Refund of ${amt} issued to ${usr.name}`);
                   addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, "User Action");
+                  await refreshDashboardAll();
                 } catch (err: any) {
                   toast.error(err?.message || `Failed to issue refund to ${usr.name}`);
                 }
@@ -564,6 +686,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             : dashboardDateFilter
             }${userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""}`}
           users={drilldownUsers}
+          isLoading={isDrilldownLoading}
           onClose={() => setActiveKpiModal(null)}
           onManageUser={(u) => {
             setActiveKpiModal(null);
@@ -601,6 +724,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                 { value: "All", label: "All" },
                 { value: "Active", label: "Active" },
                 { value: "Suspended", label: "Suspended" },
+                { value: "Deleted", label: "Deleted" },
               ] as const).map((option) => {
                 const isActive = userStatusFilter === option.value;
                 return (
@@ -619,17 +743,21 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                       background: isActive
                         ? option.value === "Suspended"
                           ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                          : option.value === "Active"
-                            ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
-                            : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                          : option.value === "Deleted"
+                            ? "linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)"
+                            : option.value === "Active"
+                              ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                              : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
                         : "transparent",
                       color: isActive ? "#ffffff" : "#cbd5e1",
                       boxShadow: isActive
                         ? option.value === "Suspended"
                           ? "0 2px 10px rgba(239, 68, 68, 0.4)"
-                          : option.value === "Active"
-                            ? "0 2px 10px rgba(16, 185, 129, 0.35)"
-                            : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                          : option.value === "Deleted"
+                            ? "0 2px 10px rgba(244, 63, 94, 0.4)"
+                            : option.value === "Active"
+                              ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                              : "0 2px 10px rgba(217, 70, 239, 0.4)"
                         : "none",
                     }}
                   >
@@ -755,7 +883,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <>
           {/* KPI STAT CARDS */}
           <div
-            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${userStatusFilter === "All" ? "lg:grid-cols-4" : "lg:grid-cols-3"
+            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${userStatusFilter === "All" ? "lg:grid-cols-5" : "lg:grid-cols-3"
               }`}
           >
             {/* Card 1: TOTAL USERS */}
@@ -1122,6 +1250,94 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
 
               </div>
             )}
+
+            {/* Card 5: DELETED USERS (shown only under All Users filter) */}
+            {userStatusFilter === "All" && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => openKpiModal("deleted", "Deleted Users Directory", "🗑️")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openKpiModal("deleted", "Deleted Users Directory", "🗑️");
+                  }
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-2px)";
+                  e.currentTarget.style.borderColor = "rgba(244, 63, 94, 0.35)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "none";
+                  e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+                }}
+                style={{
+                  position: "relative",
+                  background: "rgba(16, 16, 38, 0.85)",
+                  border: "1px solid rgba(255, 255, 255, 0.07)",
+                  borderRadius: 12,
+                  padding: "16px 20px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                  cursor: "pointer",
+                  transition: "transform 0.15s ease, border-color 0.15s ease",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 4,
+                    background: "#f43f5e",
+                  }}
+                />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span
+                    style={{
+                      fontFamily: "JetBrains Mono, monospace",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#fb7185",
+                      letterSpacing: "0.05em",
+                    }}
+                  >
+                    DELETED USERS
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openKpiModal("deleted", "Deleted Users Directory", "🗑️");
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      background: "rgba(244, 63, 94, 0.1)",
+                      borderRadius: 6,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                  </button>
+                </div>
+                <div
+                  style={{
+                    fontSize: 34,
+                    fontWeight: 800,
+                    color: "#fb7185",
+                    marginTop: 10,
+                    lineHeight: 1,
+                  }}
+                >
+                  {deletedUsersCount}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
@@ -1419,13 +1635,13 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             className="mt-1.5 flex flex-col gap-2 px-3.5 py-2.5 text-[13px] font-semibold text-slate-400 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
           >
             <div>
-              Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{directoryCandidates.length}</span>
+              Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{totalCandidatesCount}</span>
             </div>
             <div>
               Active Subscribers: <span style={{ color: "#00c2ff", fontWeight: 700 }}>{activePlanMembersCount}</span>
             </div>
             <div>
-              User Filter: <span style={{ color: userStatusFilter === "Suspended" ? "#f87171" : userStatusFilter === "Active" ? "#10b981" : "#cbd5e1", fontWeight: 700 }}>{userStatusFilter === "All" ? "All Users" : `${userStatusFilter} Users`}</span>
+              User Filter: <span style={{ color: userStatusFilter === "Suspended" ? "#f87171" : userStatusFilter === "Deleted" ? "#fb7185" : userStatusFilter === "Active" ? "#10b981" : "#cbd5e1", fontWeight: 700 }}>{userStatusFilter === "All" ? "All Users" : `${userStatusFilter} Users`}</span>
             </div>
             <div>
               Timeframe: <span style={{ color: "#ec4899", fontWeight: 700 }}>{dashboardDateFilter}</span>
@@ -1496,7 +1712,13 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedCandidates.length === 0 ? (
+                  {isTableLoading ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: "32px 14px", textAlign: "center" }}>
+                        <SquareSpin size="md" text="Refreshing candidates from MongoDB..." minHeight={140} />
+                      </td>
+                    </tr>
+                  ) : paginatedCandidates.length === 0 ? (
                     <tr>
                       <td colSpan={7} style={{ padding: "40px 14px", textAlign: "center" }}>
                         <EmptyState
@@ -1547,18 +1769,18 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                               background:
                                 u.status === "Active"
                                   ? "rgba(16, 185, 129, 0.12)"
-                                  : u.status === "Suspended"
+                                  : u.status === "Suspended" || u.status === "Deleted"
                                     ? "rgba(239, 68, 68, 0.12)"
                                     : "rgba(234, 179, 8, 0.12)",
                               color:
                                 u.status === "Active"
                                   ? "#10b981"
-                                  : u.status === "Suspended"
+                                  : u.status === "Suspended" || u.status === "Deleted"
                                     ? "#f87171"
                                     : "#fbbf24",
                               border: `1px solid ${u.status === "Active"
                                 ? "rgba(16, 185, 129, 0.3)"
-                                : u.status === "Suspended"
+                                : u.status === "Suspended" || u.status === "Deleted"
                                   ? "rgba(239, 68, 68, 0.3)"
                                   : "rgba(234, 179, 8, 0.3)"
                                 }`,
@@ -1609,7 +1831,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
               className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
             >
               <span style={{ fontSize: 12, color: "#64748b" }}>
-                Showing Page {directoryCandidates.length === 0 ? 0 : safeTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
+                Showing Page {totalCandidatesCount === 0 ? 0 : safeTablePage} of {totalCandidatesCount === 0 ? 1 : totalTablePages} ({totalCandidatesCount} candidates)
               </span>
 
               <div style={{ display: "flex", gap: 8 }}>
