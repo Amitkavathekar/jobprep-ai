@@ -80,9 +80,9 @@ export default function AdminMembershipScreen({
   users = [],
   onAddPlan,
   onEditPlan,
-  onSuspendUser = () => {},
-  onIssueRefund = () => {},
-  onResetPassword = () => {},
+  onSuspendUser = () => { },
+  onIssueRefund = () => { },
+  onResetPassword = () => { },
 }: AdminMembershipScreenProps) {
   const sortedPlans = useMemo(() => {
     return [...(plans || [])].sort((a, b) => (a.months || 0) - (b.months || 0));
@@ -232,8 +232,8 @@ export default function AdminMembershipScreen({
       filter === "Active"
         ? "active"
         : filter === "Suspended"
-        ? "suspended"
-        : "total";
+          ? "suspended"
+          : "total";
     setDrilldownConfig({
       title:
         filter === "All"
@@ -256,14 +256,13 @@ export default function AdminMembershipScreen({
       filter === "Active"
         ? "active"
         : filter === "Suspended"
-        ? "suspended"
-        : "total";
+          ? "suspended"
+          : "total";
     setDrilldownConfig({
       title: `${plan.duration || plan.name} (${plan.name}) Users`,
       icon: filter === "Suspended" ? "🚫" : filter === "Active" ? "⚡" : "💳",
-      filterLabel: `${plan.name} (${plan.duration}) • ${
-        filter === "All" ? "All Users" : `${filter} Users`
-      }`,
+      filterLabel: `${plan.name} (${plan.duration}) • ${filter === "All" ? "All Users" : `${filter} Users`
+        }`,
       type,
       planKey,
       userFilter: filter,
@@ -332,9 +331,7 @@ export default function AdminMembershipScreen({
           >
             Membership Plans
           </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Real-time plan subscribers &amp; membership tier configuration
-          </p>
+
         </div>
 
         {/* USERS Filter Capsule (All Users | Active Users | Suspended Users) */}
@@ -368,16 +365,16 @@ export default function AdminMembershipScreen({
                     ? option.value === "Suspended"
                       ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
                       : option.value === "Active"
-                      ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
-                      : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                        ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                        : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
                     : "transparent",
                   color: isActive ? "#ffffff" : "#cbd5e1",
                   boxShadow: isActive
                     ? option.value === "Suspended"
                       ? "0 2px 10px rgba(239, 68, 68, 0.4)"
                       : option.value === "Active"
-                      ? "0 2px 10px rgba(16, 185, 129, 0.35)"
-                      : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                        ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                        : "0 2px 10px rgba(217, 70, 239, 0.4)"
                     : "none",
                   cursor: "pointer",
                 }}
@@ -479,8 +476,8 @@ export default function AdminMembershipScreen({
             userStatusFilter === "Active"
               ? metrics.activeCount
               : userStatusFilter === "Suspended"
-              ? metrics.suspendedCount
-              : metrics.totalCount;
+                ? metrics.suspendedCount
+                : metrics.totalCount;
 
           const hasDurationInName =
             Boolean(plan.duration) &&
@@ -590,9 +587,7 @@ export default function AdminMembershipScreen({
                 Membership &amp; Subscription Plans
               </h2>
             </div>
-            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-              Manage plan pricing, duration, status, and click View to inspect or edit full configuration
-            </p>
+
           </div>
 
           <button
@@ -799,20 +794,19 @@ export default function AdminMembershipScreen({
                             background: isActiveStatus
                               ? "rgba(16, 185, 129, 0.12)"
                               : isArchivedStatus
-                              ? "rgba(239, 68, 68, 0.12)"
-                              : "rgba(234, 179, 8, 0.12)",
+                                ? "rgba(239, 68, 68, 0.12)"
+                                : "rgba(234, 179, 8, 0.12)",
                             color: isActiveStatus
                               ? "#10b981"
                               : isArchivedStatus
-                              ? "#f87171"
-                              : "#fbbf24",
-                            border: `1px solid ${
-                              isActiveStatus
+                                ? "#f87171"
+                                : "#fbbf24",
+                            border: `1px solid ${isActiveStatus
                                 ? "rgba(16, 185, 129, 0.3)"
                                 : isArchivedStatus
-                                ? "rgba(239, 68, 68, 0.3)"
-                                : "rgba(234, 179, 8, 0.3)"
-                            }`,
+                                  ? "rgba(239, 68, 68, 0.3)"
+                                  : "rgba(234, 179, 8, 0.3)"
+                              }`,
                           }}
                         >
                           <span>●</span>

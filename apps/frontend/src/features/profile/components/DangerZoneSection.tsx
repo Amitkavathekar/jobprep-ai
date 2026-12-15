@@ -88,9 +88,9 @@ export function DangerZoneSection({
       setAccountStatus(updatedStatus)
       toast.success(
         result?.message ||
-          (updatedStatus === "Deactivated"
-            ? "Your account has been deactivated."
-            : "Your account has been reactivated.")
+        (updatedStatus === "Deactivated"
+          ? "Your account has been deactivated."
+          : "Your account has been reactivated.")
       )
       setIsToggleModalOpen(false)
     } catch (error: unknown) {
@@ -113,7 +113,7 @@ export function DangerZoneSection({
       const res = await requestAccountDeletionApi(deletionReason.trim())
       toast.success(
         res?.message ||
-          "Account deletion request sent to Admin for approval."
+        "Account deletion request sent to Admin for approval."
       )
       setDeletionReason("")
       setIsDeleteModalOpen(false)
@@ -140,7 +140,7 @@ export function DangerZoneSection({
           <h2 className="text-base font-semibold text-red-400">Danger Zone</h2>
         </div>
 
-        
+
       </div>
 
       {/* Account Activation / Deactivation (Single toggle button) */}
@@ -163,11 +163,10 @@ export function DangerZoneSection({
             setActionError("")
             setIsToggleModalOpen(true)
           }}
-          className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${
-            isDeactivated
+          className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${isDeactivated
               ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200"
               : "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 hover:text-amber-200"
-          }`}
+            }`}
         >
           <Power aria-hidden="true" className="size-4" />
           {isDeactivated ? "Reactivate Account" : "Deactivate Account"}
@@ -179,9 +178,7 @@ export function DangerZoneSection({
         <div>
           <h3 className="text-sm font-semibold text-red-200">Delete Account</h3>
           <p className="mt-1 text-sm text-red-200/75">
-            Submit an account deletion request for Admin approval. Accounts are never erased
-            immediately — once confirmed, access is disabled and data is securely retained for 5
-            years.
+            Submit an account deletion request for Admin approval.
           </p>
         </div>
 
@@ -214,13 +211,12 @@ export function DangerZoneSection({
             </h4>
             {latestRequest && (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  latestRequest.status === "Pending"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${latestRequest.status === "Pending"
                     ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
                     : latestRequest.status === "Confirmed"
-                    ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                }`}
+                      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                      : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  }`}
               >
                 {latestRequest.status === "Pending" ? (
                   <Clock aria-hidden="true" className="size-3.5" />

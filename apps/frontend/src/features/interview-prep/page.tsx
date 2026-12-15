@@ -456,10 +456,7 @@ export default function InterviewPrep({
           <h1 className="m-0 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Interview <span className="gradient-text">Prep &amp; Question Bank</span>
           </h1>
-          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
-            AI-curated question bank tailored to your Job Description ({roleTitle}) &amp; Resume with
-            model answers.
-          </p>
+         
         </div>
         <div className="flex w-full shrink-0 items-center gap-3 sm:w-auto">
           <Tooltip>

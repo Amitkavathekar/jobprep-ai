@@ -124,7 +124,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       setSelectedUserDetail((prev) =>
         prev ? loadedUsers.find((u) => u.id === prev.id) || prev : null
       );
-    } catch {}
+    } catch { }
   };
 
   // Load real data from MongoDB, no dummy data fallback
@@ -264,11 +264,11 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         Array.isArray(apiDist.plans) && apiDist.plans.length > 0
           ? apiDist.plans
           : [
-              { key: "basic", name: "Basic", ...apiDist.basic },
-              { key: "plus", name: "Plus", ...apiDist.plus },
-              { key: "pro", name: "Pro", ...apiDist.pro },
-              { key: "elite", name: "Elite", ...apiDist.elite },
-            ];
+            { key: "basic", name: "Basic", ...apiDist.basic },
+            { key: "plus", name: "Plus", ...apiDist.plus },
+            { key: "pro", name: "Pro", ...apiDist.pro },
+            { key: "elite", name: "Elite", ...apiDist.elite },
+          ];
 
       const mergedByKey = new Map<string, PlanDistributionItem>();
       for (const item of apiPlans) {
@@ -386,8 +386,8 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       dashboardDateFilter === "1 Week"
         ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         : dashboardDateFilter === "1 Month"
-        ? ["W1", "W2", "W3", "W4"]
-        : ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+          ? ["W1", "W2", "W3", "W4"]
+          : ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 
     return defaultLabels.map((label, idx) => ({
       label,
@@ -559,11 +559,10 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
           type={activeKpiModal.type}
           title={activeKpiModal.title}
           icon={activeKpiModal.icon}
-          filterLabel={`${
-            dashboardDateFilter === "Custom"
-              ? `${customStartDate} to ${customEndDate}`
-              : dashboardDateFilter
-          }${userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""}`}
+          filterLabel={`${dashboardDateFilter === "Custom"
+            ? `${customStartDate} to ${customEndDate}`
+            : dashboardDateFilter
+            }${userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""}`}
           users={drilldownUsers}
           onClose={() => setActiveKpiModal(null)}
           onManageUser={(u) => {
@@ -580,9 +579,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
             <h1 className="whitespace-nowrap text-2xl font-extrabold tracking-tight text-white">
               Admin Module
             </h1>
-            <span className="hidden text-xs text-slate-400 sm:inline">
-              Real-time subscription &amp; candidate activity
-            </span>
+
           </div>
           <div>
             <AdminNotificationBell />
@@ -623,16 +620,16 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                         ? option.value === "Suspended"
                           ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
                           : option.value === "Active"
-                          ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
-                          : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
+                            ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                            : "linear-gradient(135deg, #ec4899 0%, #d946ef 100%)"
                         : "transparent",
                       color: isActive ? "#ffffff" : "#cbd5e1",
                       boxShadow: isActive
                         ? option.value === "Suspended"
                           ? "0 2px 10px rgba(239, 68, 68, 0.4)"
                           : option.value === "Active"
-                          ? "0 2px 10px rgba(16, 185, 129, 0.35)"
-                          : "0 2px 10px rgba(217, 70, 239, 0.4)"
+                            ? "0 2px 10px rgba(16, 185, 129, 0.35)"
+                            : "0 2px 10px rgba(217, 70, 239, 0.4)"
                         : "none",
                     }}
                   >
@@ -758,914 +755,900 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
         <>
           {/* KPI STAT CARDS */}
           <div
-            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${
-              userStatusFilter === "All" ? "lg:grid-cols-4" : "lg:grid-cols-3"
-            }`}
+            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${userStatusFilter === "All" ? "lg:grid-cols-4" : "lg:grid-cols-3"
+              }`}
           >
-        {/* Card 1: TOTAL USERS */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => openKpiModal("total", "Total Registered Candidates Directory", "📋")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              openKpiModal("total", "Total Registered Candidates Directory", "📋");
-            }
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.borderColor = "rgba(0, 229, 163, 0.35)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "none";
-            e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
-          }}
-          style={{
-            position: "relative",
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "16px 20px",
-            overflow: "hidden",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            cursor: "pointer",
-            transition: "transform 0.15s ease, border-color 0.15s ease",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 4,
-              background: "#00e5a3",
-            }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span
-              style={{
-                fontFamily: "JetBrains Mono, monospace",
-                fontSize: 11,
-                fontWeight: 700,
-                color: "#00e5a3",
-                letterSpacing: "0.05em",
-              }}
-            >
-              TOTAL USERS
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openKpiModal("total", "Total Registered Candidates Directory", "📋");
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: "rgba(0, 229, 163, 0.1)",
-                // border: "1px solid rgba(0, 229, 163, 0.35)",
-                // color: "#00e5a3",
-                // padding: "3px 10px",
-                borderRadius: 6,
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-                transition: "all 0.2s ease",
-              }}
-            >
-              {/* <span>👤</span>
-              <span>VIEW LIST</span> */}
-            </button>
-          </div>
-          <div
-            style={{
-              fontSize: 34,
-              fontWeight: 800,
-              color: "#00e5a3",
-              marginTop: 10,
-              lineHeight: 1,
-            }}
-          >
-            {totalUsersCount}
-          </div>
-          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Registered candidates ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter}` : ""})
-          </div>
-        </div>
-
-        {/* Card 2: ACTIVE PLAN MEMBERS */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => openKpiModal("active", "Active Plan Members Directory", "⚡")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              openKpiModal("active", "Active Plan Members Directory", "⚡");
-            }
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.borderColor = "rgba(0, 194, 255, 0.35)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "none";
-            e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
-          }}
-          style={{
-            position: "relative",
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "16px 20px",
-            overflow: "hidden",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            cursor: "pointer",
-            transition: "transform 0.15s ease, border-color 0.15s ease",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 4,
-              background: "#00c2ff",
-            }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span
-              style={{
-                fontFamily: "JetBrains Mono, monospace",
-                fontSize: 11,
-                fontWeight: 700,
-                color: "#00c2ff",
-                letterSpacing: "0.05em",
-              }}
-            >
-              ACTIVE PLAN MEMBERS
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openKpiModal("active", "Active Plan Members Directory", "⚡");
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: "rgba(0, 194, 255, 0.1)",
-                // border: "1px solid rgba(0, 194, 255, 0.35)",
-                // color: "#00c2ff",
-                // padding: "3px 10px",
-                borderRadius: 6,
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-                transition: "all 0.2s ease",
-              }}
-            >
-              {/* <span>⚡</span>
-              <span>VIEW ACTIVE</span> */}
-            </button>
-          </div>
-          <div
-            style={{
-              fontSize: 34,
-              fontWeight: 800,
-              color: "#00c2ff",
-              marginTop: 10,
-              lineHeight: 1,
-            }}
-          >
-            {activePlanMembersCount}
-          </div>
-          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            {planNamesSummary} members
-          </div>
-        </div>
-
-        {/* Card 3: NON-PLAN MEMBERS */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
-            }
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.borderColor = "rgba(255, 42, 122, 0.35)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "none";
-            e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
-          }}
-          style={{
-            position: "relative",
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "16px 20px",
-            overflow: "hidden",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            cursor: "pointer",
-            transition: "transform 0.15s ease, border-color 0.15s ease",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 4,
-              background: "#ff2a7a",
-            }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span
-              style={{
-                fontFamily: "JetBrains Mono, monospace",
-                fontSize: 11,
-                fontWeight: 700,
-                color: "#ff2a7a",
-                letterSpacing: "0.05em",
-              }}
-            >
-              NON-PLAN MEMBERS
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: "rgba(255, 42, 122, 0.1)",
-                // border: "1px solid rgba(255, 42, 122, 0.35)",
-                // color: "#fbbf24",
-                // padding: "3px 10px",
-                borderRadius: 6,
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-                transition: "all 0.2s ease",
-              }}
-            >
-              {/* <span>⚠️</span>
-              <span>VIEW LIST</span> */}
-            </button>
-          </div>
-          <div
-            style={{
-              fontSize: 34,
-              fontWeight: 800,
-              color: "#ff2a7a",
-              marginTop: 10,
-              lineHeight: 1,
-            }}
-          >
-            {nonPlanMembersCount}
-          </div>
-          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Expired &amp; free candidates
-          </div>
-        </div>
-
-        {/* Card 4: SUSPENDED USERS (shown only under All Users filter) */}
-        {userStatusFilter === "All" && (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => openKpiModal("suspended", "Suspended Users Directory", "🚫")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              openKpiModal("suspended", "Suspended Users Directory", "🚫");
-            }
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.borderColor = "rgba(239, 68, 68, 0.35)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "none";
-            e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
-          }}
-          style={{
-            position: "relative",
-            background: "rgba(16, 16, 38, 0.85)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderRadius: 12,
-            padding: "16px 20px",
-            overflow: "hidden",
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-            cursor: "pointer",
-            transition: "transform 0.15s ease, border-color 0.15s ease",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 4,
-              background: "#ef4444",
-            }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span
-              style={{
-                fontFamily: "JetBrains Mono, monospace",
-                fontSize: 11,
-                fontWeight: 700,
-                color: "#f87171",
-                letterSpacing: "0.05em",
-              }}
-            >
-              SUSPENDED USERS
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openKpiModal("suspended", "Suspended Users Directory", "🚫");
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: "rgba(239, 68, 68, 0.1)",
-                borderRadius: 6,
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-                transition: "all 0.2s ease",
-              }}
-            >
-            </button>
-          </div>
-          <div
-            style={{
-              fontSize: 34,
-              fontWeight: 800,
-              color: "#f87171",
-              marginTop: 10,
-              lineHeight: 1,
-            }}
-          >
-            {suspendedUsersCount}
-          </div>
-          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>
-            Suspended candidates ({dashboardDateFilter})
-          </div>
-        </div>
-        )}
-      </div>
-
-      {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
-      <div
-        className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1.05fr]"
-      >
-        {/* Left Chart: Revenue Growth (₹) */}
-        <div
-          className="flex min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
-        >
-          {/* Header */}
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span>📈</span>
-                <span style={{ fontSize: 15, fontWeight: 700, color: "white" }}>Revenue Growth (₹)</span>
-              </div>
-              <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-                Revenue performance for selected timeframe ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""})
-              </p>
-            </div>
+            {/* Card 1: TOTAL USERS */}
             <div
+              role="button"
+              tabIndex={0}
+              onClick={() => openKpiModal("total", "Total Registered Candidates Directory", "📋")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openKpiModal("total", "Total Registered Candidates Directory", "📋");
+                }
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "translateY(-2px)";
+                e.currentTarget.style.borderColor = "rgba(0, 229, 163, 0.35)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "none";
+                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+              }}
               style={{
-                background: "rgba(236, 72, 153, 0.12)",
-                border: "1px solid rgba(236, 72, 153, 0.35)",
-                color: "#f472b6",
-                fontSize: 11,
-                fontWeight: 700,
-                padding: "3px 12px",
-                borderRadius: 9999,
+                position: "relative",
+                background: "rgba(16, 16, 38, 0.85)",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderRadius: 12,
+                padding: "16px 20px",
+                overflow: "hidden",
+                boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                cursor: "pointer",
+                transition: "transform 0.15s ease, border-color 0.15s ease",
               }}
             >
-              {dashboardStats?.yoyGrowth || "+0.0% Growth"}
-            </div>
-          </div>
-
-          {/* Bar Chart Area */}
-          <div
-            className="flex h-[180px] items-end justify-between gap-1.5 overflow-x-auto px-1 sm:gap-3 sm:px-3.5"
-          >
-            {revenueChartData.map((bar, idx) => (
               <div
-                key={idx}
                 style={{
-                  flex: 1,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  height: "100%",
-                  justifyContent: "flex-end",
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  background: "#00e5a3",
                 }}
-              >
-                {/* Revenue text above bar */}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span
                   style={{
+                    fontFamily: "JetBrains Mono, monospace",
                     fontSize: 11,
-                    fontWeight: 600,
-                    color: "#cbd5e1",
-                    marginBottom: 5,
+                    fontWeight: 700,
+                    color: "#00e5a3",
+                    letterSpacing: "0.05em",
+                  }}
+                >
+                  TOTAL USERS
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openKpiModal("total", "Total Registered Candidates Directory", "📋");
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "rgba(0, 229, 163, 0.1)",
+                    // border: "1px solid rgba(0, 229, 163, 0.35)",
+                    // color: "#00e5a3",
+                    // padding: "3px 10px",
+                    borderRadius: 6,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {/* <span>👤</span>
+              <span>VIEW LIST</span> */}
+                </button>
+              </div>
+              <div
+                style={{
+                  fontSize: 34,
+                  fontWeight: 800,
+                  color: "#00e5a3",
+                  marginTop: 10,
+                  lineHeight: 1,
+                }}
+              >
+                {totalUsersCount}
+              </div>
+
+            </div>
+
+            {/* Card 2: ACTIVE PLAN MEMBERS */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => openKpiModal("active", "Active Plan Members Directory", "⚡")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openKpiModal("active", "Active Plan Members Directory", "⚡");
+                }
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "translateY(-2px)";
+                e.currentTarget.style.borderColor = "rgba(0, 194, 255, 0.35)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "none";
+                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+              }}
+              style={{
+                position: "relative",
+                background: "rgba(16, 16, 38, 0.85)",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderRadius: 12,
+                padding: "16px 20px",
+                overflow: "hidden",
+                boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                cursor: "pointer",
+                transition: "transform 0.15s ease, border-color 0.15s ease",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  background: "#00c2ff",
+                }}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span
+                  style={{
+                    fontFamily: "JetBrains Mono, monospace",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#00c2ff",
+                    letterSpacing: "0.05em",
+                  }}
+                >
+                  ACTIVE PLAN MEMBERS
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openKpiModal("active", "Active Plan Members Directory", "⚡");
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "rgba(0, 194, 255, 0.1)",
+                    // border: "1px solid rgba(0, 194, 255, 0.35)",
+                    // color: "#00c2ff",
+                    // padding: "3px 10px",
+                    borderRadius: 6,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {/* <span>⚡</span>
+              <span>VIEW ACTIVE</span> */}
+                </button>
+              </div>
+              <div
+                style={{
+                  fontSize: 34,
+                  fontWeight: 800,
+                  color: "#00c2ff",
+                  marginTop: 10,
+                  lineHeight: 1,
+                }}
+              >
+                {activePlanMembersCount}
+              </div>
+
+            </div>
+
+            {/* Card 3: NON-PLAN MEMBERS */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
+                }
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = "translateY(-2px)";
+                e.currentTarget.style.borderColor = "rgba(255, 42, 122, 0.35)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = "none";
+                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+              }}
+              style={{
+                position: "relative",
+                background: "rgba(16, 16, 38, 0.85)",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderRadius: 12,
+                padding: "16px 20px",
+                overflow: "hidden",
+                boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                cursor: "pointer",
+                transition: "transform 0.15s ease, border-color 0.15s ease",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  background: "#ff2a7a",
+                }}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span
+                  style={{
+                    fontFamily: "JetBrains Mono, monospace",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#ff2a7a",
+                    letterSpacing: "0.05em",
+                  }}
+                >
+                  NON-PLAN MEMBERS
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openKpiModal("unsubscribed", "Non-Plan Members Directory", "⚠️");
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "rgba(255, 42, 122, 0.1)",
+                    // border: "1px solid rgba(255, 42, 122, 0.35)",
+                    // color: "#fbbf24",
+                    // padding: "3px 10px",
+                    borderRadius: 6,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {/* <span>⚠️</span>
+              <span>VIEW LIST</span> */}
+                </button>
+              </div>
+              <div
+                style={{
+                  fontSize: 34,
+                  fontWeight: 800,
+                  color: "#ff2a7a",
+                  marginTop: 10,
+                  lineHeight: 1,
+                }}
+              >
+                {nonPlanMembersCount}
+              </div>
+
+            </div>
+
+            {/* Card 4: SUSPENDED USERS (shown only under All Users filter) */}
+            {userStatusFilter === "All" && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => openKpiModal("suspended", "Suspended Users Directory", "🚫")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openKpiModal("suspended", "Suspended Users Directory", "🚫");
+                  }
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-2px)";
+                  e.currentTarget.style.borderColor = "rgba(239, 68, 68, 0.35)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "none";
+                  e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.07)";
+                }}
+                style={{
+                  position: "relative",
+                  background: "rgba(16, 16, 38, 0.85)",
+                  border: "1px solid rgba(255, 255, 255, 0.07)",
+                  borderRadius: 12,
+                  padding: "16px 20px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+                  cursor: "pointer",
+                  transition: "transform 0.15s ease, border-color 0.15s ease",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 4,
+                    background: "#ef4444",
+                  }}
+                />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span
+                    style={{
+                      fontFamily: "JetBrains Mono, monospace",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#f87171",
+                      letterSpacing: "0.05em",
+                    }}
+                  >
+                    SUSPENDED USERS
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openKpiModal("suspended", "Suspended Users Directory", "🚫");
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      background: "rgba(239, 68, 68, 0.1)",
+                      borderRadius: 6,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                  </button>
+                </div>
+                <div
+                  style={{
+                    fontSize: 34,
+                    fontWeight: 800,
+                    color: "#f87171",
+                    marginTop: 10,
+                    lineHeight: 1,
+                  }}
+                >
+                  {suspendedUsersCount}
+                </div>
+
+              </div>
+            )}
+          </div>
+
+          {/* MIDDLE SECTION: CHARTS ROW (Revenue Growth & Plan Distribution) */}
+          <div
+            className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1.05fr]"
+          >
+            {/* Left Chart: Revenue Growth (₹) */}
+            <div
+              className="flex min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
+            >
+              {/* Header */}
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span>📈</span>
+                    <span style={{ fontSize: 15, fontWeight: 700, color: "white" }}>Revenue Growth (₹)</span>
+                  </div>
+
+                </div>
+                <div
+                  style={{
+                    background: "rgba(236, 72, 153, 0.12)",
+                    border: "1px solid rgba(236, 72, 153, 0.35)",
+                    color: "#f472b6",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "3px 12px",
+                    borderRadius: 9999,
+                  }}
+                >
+                  {dashboardStats?.yoyGrowth || "+0.0% Growth"}
+                </div>
+              </div>
+
+              {/* Bar Chart Area */}
+              <div
+                className="flex h-[180px] items-end justify-between gap-1.5 overflow-x-auto px-1 sm:gap-3 sm:px-3.5"
+              >
+                {revenueChartData.map((bar, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      flex: 1,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      height: "100%",
+                      justifyContent: "flex-end",
+                    }}
+                  >
+                    {/* Revenue text above bar */}
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "#cbd5e1",
+                        marginBottom: 5,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {bar.value}
+                    </span>
+
+                    {/* The Bar */}
+                    <div
+                      style={{
+                        width: "100%",
+                        maxWidth: 48,
+                        height: `${bar.heightPct}%`,
+                        borderRadius: "8px 8px 0 0",
+                        background: bar.isHighlight
+                          ? "linear-gradient(180deg, #ec4899 0%, #a855f7 100%)"
+                          : "#1e1e3b",
+                        boxShadow: bar.isHighlight ? "0 0 20px rgba(236, 72, 153, 0.45)" : "none",
+                        transition: "all 0.3s ease",
+                      }}
+                    />
+
+                    {/* Month label below bar */}
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: bar.isHighlight ? 700 : 500,
+                        color: bar.isHighlight ? "#ffffff" : "#94a3b8",
+                        marginTop: 6,
+                      }}
+                    >
+                      {bar.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Chart: Subscription Plan Distribution */}
+            <div
+              className="flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
+            >
+              {/* Header */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span>📊</span>
+                    <span style={{ fontSize: 15, fontWeight: 700, color: "white" }}>
+                      Subscription Plan Distribution
+                    </span>
+                  </div>
+
+                </div>
+                <div
+                  style={{
+                    background: "rgba(236, 72, 153, 0.1)",
+                    border: "1px solid rgba(236, 72, 153, 0.35)",
+                    color: "#f472b6",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "3px 11px",
+                    borderRadius: 9999,
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {bar.value}
-                </span>
-
-                {/* The Bar */}
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: 48,
-                    height: `${bar.heightPct}%`,
-                    borderRadius: "8px 8px 0 0",
-                    background: bar.isHighlight
-                      ? "linear-gradient(180deg, #ec4899 0%, #a855f7 100%)"
-                      : "#1e1e3b",
-                    boxShadow: bar.isHighlight ? "0 0 20px rgba(236, 72, 153, 0.45)" : "none",
-                    transition: "all 0.3s ease",
-                  }}
-                />
-
-                {/* Month label below bar */}
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: bar.isHighlight ? 700 : 500,
-                    color: bar.isHighlight ? "#ffffff" : "#94a3b8",
-                    marginTop: 6,
-                  }}
-                >
-                  {bar.label}
-                </span>
+                  {planDistribution.totalWithPlan} USERS
+                </div>
               </div>
-            ))}
-          </div>
-        </div>
 
-        {/* Right Chart: Subscription Plan Distribution */}
-        <div
-          className="flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border border-white/[0.07] bg-[rgba(16,16,38,0.85)] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)] sm:px-5 sm:py-4"
-        >
-          {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span>📊</span>
-                <span style={{ fontSize: 15, fontWeight: 700, color: "white" }}>
-                  Subscription Plan Distribution
-                </span>
-              </div>
-              <p style={{ margin: "3px 0 0", fontSize: 12, color: "#94a3b8" }}>
-                Breakdown by {planNamesSummary}
-              </p>
-            </div>
-            <div
-              style={{
-                background: "rgba(236, 72, 153, 0.1)",
-                border: "1px solid rgba(236, 72, 153, 0.35)",
-                color: "#f472b6",
-                fontSize: 11,
-                fontWeight: 700,
-                padding: "3px 11px",
-                borderRadius: 9999,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {planDistribution.totalWithPlan} USERS
-            </div>
-          </div>
-
-          {/* SVG Donut Chart */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              minHeight: 156,
-              padding: "0",
-              position: "relative",
-            }}
-          >
-            <svg width={donutSize} height={donutSize} viewBox={`0 0 ${donutSize} ${donutSize}`}>
-              <circle
-                cx={donutCenter}
-                cy={donutCenter}
-                r={donutRadius}
-                fill="transparent"
-                stroke="rgba(255, 255, 255, 0.07)"
-                strokeWidth="18"
-              />
-              {segments.map((seg) => {
-                const dash = (seg.pct / 100) * donutCircumference;
-                const offset = -currentDonutOffset;
-                currentDonutOffset += dash;
-                const isSelected = selectedDonutTier === seg.key;
-                const isDimmed = selectedDonutTier !== null && !isSelected;
-
-                return (
+              {/* SVG Donut Chart */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  minHeight: 156,
+                  padding: "0",
+                  position: "relative",
+                }}
+              >
+                <svg width={donutSize} height={donutSize} viewBox={`0 0 ${donutSize} ${donutSize}`}>
                   <circle
-                    key={seg.key}
                     cx={donutCenter}
                     cy={donutCenter}
                     r={donutRadius}
                     fill="transparent"
-                    stroke={seg.color}
-                    strokeWidth={isSelected ? "21" : "18"}
-                    strokeDasharray={`${dash} ${Math.max(0, donutCircumference - dash)}`}
-                    strokeDashoffset={offset}
-                    transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
-                    onClick={() =>
-                      setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
-                    }
-                    style={{
-                      cursor: seg.pct > 0 ? "pointer" : "default",
-                      opacity: isDimmed ? 0.35 : 1,
-                      transition: "all 0.25s ease",
-                    }}
+                    stroke="rgba(255, 255, 255, 0.07)"
+                    strokeWidth="18"
                   />
-                );
-              })}
-            </svg>
+                  {segments.map((seg) => {
+                    const dash = (seg.pct / 100) * donutCircumference;
+                    const offset = -currentDonutOffset;
+                    currentDonutOffset += dash;
+                    const isSelected = selectedDonutTier === seg.key;
+                    const isDimmed = selectedDonutTier !== null && !isSelected;
 
-            {/* Donut Center Text */}
-            <div
-              style={{
-                position: "absolute",
-                maxWidth: 90,
-                padding: "2px 4px",
-                textAlign: "center",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                pointerEvents: "none",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: donutCenterAmount.length > 8 ? 15 : 17,
-                  fontWeight: 800,
-                  color: "#ffffff",
-                  letterSpacing: "-0.01em",
-                  lineHeight: 1.15,
-                  wordBreak: "break-word",
-                }}
-              >
-                {donutCenterAmount}
-              </span>
-              <span
-                style={{
-                  fontSize: 9,
-                  fontWeight: 700,
-                  color: activeDonutSegment ? activeDonutSegment.color : "#94a3b8",
-                  letterSpacing: "0.06em",
-                  marginTop: 3,
-                  lineHeight: 1.2,
-                }}
-              >
-                {donutCenterLabel}
-              </span>
-              {activeDonutSegment && (
-                <span style={{ fontSize: 9, color: "#cbd5e1", marginTop: 2 }}>
-                  {activeDonutSegment.pct}% ({activeDonutSegment.count})
-                </span>
-              )}
+                    return (
+                      <circle
+                        key={seg.key}
+                        cx={donutCenter}
+                        cy={donutCenter}
+                        r={donutRadius}
+                        fill="transparent"
+                        stroke={seg.color}
+                        strokeWidth={isSelected ? "21" : "18"}
+                        strokeDasharray={`${dash} ${Math.max(0, donutCircumference - dash)}`}
+                        strokeDashoffset={offset}
+                        transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
+                        onClick={() =>
+                          setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
+                        }
+                        style={{
+                          cursor: seg.pct > 0 ? "pointer" : "default",
+                          opacity: isDimmed ? 0.35 : 1,
+                          transition: "all 0.25s ease",
+                        }}
+                      />
+                    );
+                  })}
+                </svg>
+
+                {/* Donut Center Text */}
+                <div
+                  style={{
+                    position: "absolute",
+                    maxWidth: 90,
+                    padding: "2px 4px",
+                    textAlign: "center",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: donutCenterAmount.length > 8 ? 15 : 17,
+                      fontWeight: 800,
+                      color: "#ffffff",
+                      letterSpacing: "-0.01em",
+                      lineHeight: 1.15,
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {donutCenterAmount}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      color: activeDonutSegment ? activeDonutSegment.color : "#94a3b8",
+                      letterSpacing: "0.06em",
+                      marginTop: 3,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {donutCenterLabel}
+                  </span>
+                  {activeDonutSegment && (
+                    <span style={{ fontSize: 9, color: "#cbd5e1", marginTop: 2 }}>
+                      {activeDonutSegment.pct}% ({activeDonutSegment.count})
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Donut Amount Selection Grid (2x2 Grid with clear spacing & click targets) */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {segments.map((seg) => {
+                  const isSelected = selectedDonutTier === seg.key;
+                  return (
+                    <button
+                      key={seg.key}
+                      type="button"
+                      onClick={() =>
+                        setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
+                      }
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        minHeight: 38,
+                        padding: "6px 10px",
+                        borderRadius: 8,
+                        background: isSelected
+                          ? "rgba(255, 255, 255, 0.09)"
+                          : "rgba(255, 255, 255, 0.03)",
+                        border: isSelected
+                          ? `1px solid ${seg.color}`
+                          : "1px solid rgba(255, 255, 255, 0.08)",
+                        boxShadow: isSelected ? `0 0 14px ${seg.color}30` : "none",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        transition: "all 0.18s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                        <span
+                          style={{
+                            width: 9,
+                            height: 9,
+                            borderRadius: "50%",
+                            background: seg.color,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: "#e2e8f0", lineHeight: 1.2 }}>
+                            {seg.label}
+                          </div>
+                          <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>
+                            {seg.pct}% ({seg.count})
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: isSelected ? seg.color : "#ffffff",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {seg.revenueFormatted}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Donut Amount Selection Grid (2x2 Grid with clear spacing & click targets) */}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {segments.map((seg) => {
-              const isSelected = selectedDonutTier === seg.key;
-              return (
-                <button
-                  key={seg.key}
-                  type="button"
-                  onClick={() =>
-                    setSelectedDonutTier((prev) => (prev === seg.key ? null : seg.key))
-                  }
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    minHeight: 38,
-                    padding: "6px 10px",
-                    borderRadius: 8,
-                    background: isSelected
-                      ? "rgba(255, 255, 255, 0.09)"
-                      : "rgba(255, 255, 255, 0.03)",
-                    border: isSelected
-                      ? `1px solid ${seg.color}`
-                      : "1px solid rgba(255, 255, 255, 0.08)",
-                    boxShadow: isSelected ? `0 0 14px ${seg.color}30` : "none",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "all 0.18s ease",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                    <span
+          {/* SUMMARY STRIP ROW */}
+          <div
+            className="mt-1.5 flex flex-col gap-2 px-3.5 py-2.5 text-[13px] font-semibold text-slate-400 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+          >
+            <div>
+              Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{directoryCandidates.length}</span>
+            </div>
+            <div>
+              Active Subscribers: <span style={{ color: "#00c2ff", fontWeight: 700 }}>{activePlanMembersCount}</span>
+            </div>
+            <div>
+              User Filter: <span style={{ color: userStatusFilter === "Suspended" ? "#f87171" : userStatusFilter === "Active" ? "#10b981" : "#cbd5e1", fontWeight: 700 }}>{userStatusFilter === "All" ? "All Users" : `${userStatusFilter} Users`}</span>
+            </div>
+            <div>
+              Timeframe: <span style={{ color: "#ec4899", fontWeight: 700 }}>{dashboardDateFilter}</span>
+            </div>
+          </div>
+
+          {/* CANDIDATES DIRECTORY (ALL TIME) TABLE SECTION */}
+          <div
+            style={{
+              background: "rgba(16, 16, 38, 0.85)",
+              border: "1px solid rgba(255, 255, 255, 0.07)",
+              borderRadius: 12,
+              padding: "20px 24px",
+              boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
+            }}
+          >
+            {/* Section Header */}
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span>👥</span>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
+                  Candidates Directory ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""})
+                </h2>
+              </div>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "#ec4899" }}>
+                {/* Live candidate breakdown filtered by {dashboardDateFilter} */}
+                {cardTableFilter !== "all" && (
+                  <span style={{ marginLeft: 8, color: "#94a3b8" }}>
+                    (showing {cardTableFilter === "active" ? "active plan members" : "non-plan members"}) &bull;{" "}
+                    <button
+                      onClick={() => setCardTableFilter("all")}
                       style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: "50%",
-                        background: seg.color,
-                        flexShrink: 0,
+                        background: "none",
+                        border: "none",
+                        color: "#38bdf8",
+                        cursor: "pointer",
+                        textDecoration: "underline",
+                        fontSize: 12,
                       }}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: "#e2e8f0", lineHeight: 1.2 }}>
-                        {seg.label}
-                      </div>
-                      <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>
-                        {seg.pct}% ({seg.count})
-                      </div>
-                    </div>
-                  </div>
-                  <span
+                    >
+                      Clear filter
+                    </button>
+                  </span>
+                )}
+              </p>
+            </div>
+
+            {/* Candidate Table */}
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                <thead>
+                  <tr
                     style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: isSelected ? seg.color : "#ffffff",
-                      whiteSpace: "nowrap",
-                      flexShrink: 0,
-                      fontVariantNumeric: "tabular-nums",
+                      borderBottom: "1px solid rgba(255,255,255,0.08)",
+                      color: "#64748b",
+                      fontFamily: "JetBrains Mono, monospace",
+                      fontSize: 11,
+                      letterSpacing: "0.05em",
                     }}
                   >
-                    {seg.revenueFormatted}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>CANDIDATE</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>ACTIVE PLAN</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>PLAN EXPIRY</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>STATUS</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>JOINED DATE</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>TOTAL SPENT</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700, textAlign: "right" }}>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedCandidates.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: "40px 14px", textAlign: "center" }}>
+                        <EmptyState
+                          icon="👥"
+                          title="No candidates found"
+                          description="No registered candidates found for the selected filters."
+                        />
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedCandidates.map((u) => (
+                      <tr
+                        key={u.id}
+                        style={{
+                          borderBottom: "1px solid rgba(255,255,255,0.04)",
+                          transition: "background 0.15s ease",
+                        }}
+                      >
+                        {/* Candidate Name & Email */}
+                        <td style={{ padding: "14px" }}>
+                          <div style={{ fontWeight: 700, color: "white", fontSize: 13 }}>{u.name}</div>
+                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>{u.email}</div>
+                        </td>
 
-      {/* SUMMARY STRIP ROW */}
-      <div
-        className="mt-1.5 flex flex-col gap-2 px-3.5 py-2.5 text-[13px] font-semibold text-slate-400 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
-      >
-        <div>
-          Filtered Candidates: <span style={{ color: "white", fontWeight: 700 }}>{directoryCandidates.length}</span>
-        </div>
-        <div>
-          Active Subscribers: <span style={{ color: "#00c2ff", fontWeight: 700 }}>{activePlanMembersCount}</span>
-        </div>
-        <div>
-          User Filter: <span style={{ color: userStatusFilter === "Suspended" ? "#f87171" : userStatusFilter === "Active" ? "#10b981" : "#cbd5e1", fontWeight: 700 }}>{userStatusFilter === "All" ? "All Users" : `${userStatusFilter} Users`}</span>
-        </div>
-        <div>
-          Timeframe: <span style={{ color: "#ec4899", fontWeight: 700 }}>{dashboardDateFilter}</span>
-        </div>
-      </div>
+                        {/* Active Plan */}
+                        <td style={{ padding: "14px" }}>
+                          <span style={{ color: getPlanTextColor(u.plan), fontWeight: 700, fontSize: 13 }}>
+                            {u.plan}
+                          </span>
+                        </td>
 
-      {/* CANDIDATES DIRECTORY (ALL TIME) TABLE SECTION */}
-      <div
-        style={{
-          background: "rgba(16, 16, 38, 0.85)",
-          border: "1px solid rgba(255, 255, 255, 0.07)",
-          borderRadius: 12,
-          padding: "20px 24px",
-          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.2)",
-        }}
-      >
-        {/* Section Header */}
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span>👥</span>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "white" }}>
-              Candidates Directory ({dashboardDateFilter}{userStatusFilter !== "All" ? ` • ${userStatusFilter} Users` : ""})
-            </h2>
-          </div>
-          <p style={{ margin: "4px 0 0", fontSize: 12, color: "#ec4899" }}>
-            {/* Live candidate breakdown filtered by {dashboardDateFilter} */}
-            {cardTableFilter !== "all" && (
-              <span style={{ marginLeft: 8, color: "#94a3b8" }}>
-                (showing {cardTableFilter === "active" ? "active plan members" : "non-plan members"}) &bull;{" "}
-                <button
-                  onClick={() => setCardTableFilter("all")}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#38bdf8",
-                    cursor: "pointer",
-                    textDecoration: "underline",
-                    fontSize: 12,
-                  }}
-                >
-                  Clear filter
-                </button>
+                        {/* Plan Expiry */}
+                        <td style={{ padding: "14px", color: "#fbbf24", fontSize: 12 }}>
+                          {u.planExpiry || "N/A"}
+                        </td>
+
+                        {/* Status */}
+                        <td style={{ padding: "14px" }}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "3px 10px",
+                              borderRadius: 9999,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              background:
+                                u.status === "Active"
+                                  ? "rgba(16, 185, 129, 0.12)"
+                                  : u.status === "Suspended"
+                                    ? "rgba(239, 68, 68, 0.12)"
+                                    : "rgba(234, 179, 8, 0.12)",
+                              color:
+                                u.status === "Active"
+                                  ? "#10b981"
+                                  : u.status === "Suspended"
+                                    ? "#f87171"
+                                    : "#fbbf24",
+                              border: `1px solid ${u.status === "Active"
+                                ? "rgba(16, 185, 129, 0.3)"
+                                : u.status === "Suspended"
+                                  ? "rgba(239, 68, 68, 0.3)"
+                                  : "rgba(234, 179, 8, 0.3)"
+                                }`,
+                            }}
+                          >
+                            <span>●</span>
+                            <span>{u.status}</span>
+                          </span>
+                        </td>
+
+                        {/* Joined Date */}
+                        <td style={{ padding: "14px", color: "#94a3b8", fontSize: 12 }}>
+                          {u.joined}
+                        </td>
+
+                        {/* Total Spent */}
+                        <td style={{ padding: "14px", color: "white", fontWeight: 700, fontSize: 13 }}>
+                          {u.spent}
+                        </td>
+
+                        {/* Action Manage Button */}
+                        <td style={{ padding: "14px", textAlign: "right" }}>
+                          <button
+                            onClick={() => setSelectedUserDetail(u)}
+                            style={{
+                              background: "rgba(255, 255, 255, 0.03)",
+                              border: "1px solid rgba(236, 72, 153, 0.35)",
+                              color: "#f472b6",
+                              padding: "5px 16px",
+                              borderRadius: 6,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.2s ease",
+                            }}
+                          >
+                            Manage
+                          </button>
+                        </td>
+                      </tr>
+                    )))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Table Pagination Footer */}
+            <div
+              className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
+            >
+              <span style={{ fontSize: 12, color: "#64748b" }}>
+                Showing Page {directoryCandidates.length === 0 ? 0 : safeTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
               </span>
-            )}
-          </p>
-        </div>
 
-        {/* Candidate Table */}
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
-            <thead>
-              <tr
-                style={{
-                  borderBottom: "1px solid rgba(255,255,255,0.08)",
-                  color: "#64748b",
-                  fontFamily: "JetBrains Mono, monospace",
-                  fontSize: 11,
-                  letterSpacing: "0.05em",
-                }}
-              >
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>CANDIDATE</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>ACTIVE PLAN</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>PLAN EXPIRY</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>STATUS</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>JOINED DATE</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700 }}>TOTAL SPENT</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700, textAlign: "right" }}>ACTION</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedCandidates.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: "40px 14px", textAlign: "center" }}>
-                    <EmptyState
-                      icon="👥"
-                      title="No candidates found"
-                      description="No registered candidates found for the selected filters."
-                    />
-                  </td>
-                </tr>
-              ) : (
-                paginatedCandidates.map((u) => (
-                <tr
-                  key={u.id}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  disabled={safeTablePage <= 1}
+                  onClick={() => setDashboardTablePage((p) => Math.max(1, p - 1))}
                   style={{
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                    transition: "background 0.15s ease",
+                    padding: "6px 16px",
+                    fontSize: 12,
+                    background: "rgba(255, 255, 255, 0.03)",
+                    border: "1px solid rgba(255, 255, 255, 0.06)",
+                    borderRadius: 6,
+                    color: safeTablePage <= 1 ? "#475569" : "white",
+                    cursor: safeTablePage <= 1 ? "not-allowed" : "pointer",
+                    opacity: safeTablePage <= 1 ? 0.5 : 1,
                   }}
                 >
-                  {/* Candidate Name & Email */}
-                  <td style={{ padding: "14px" }}>
-                    <div style={{ fontWeight: 700, color: "white", fontSize: 13 }}>{u.name}</div>
-                    <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>{u.email}</div>
-                  </td>
-
-                  {/* Active Plan */}
-                  <td style={{ padding: "14px" }}>
-                    <span style={{ color: getPlanTextColor(u.plan), fontWeight: 700, fontSize: 13 }}>
-                      {u.plan}
-                    </span>
-                  </td>
-
-                  {/* Plan Expiry */}
-                  <td style={{ padding: "14px", color: "#fbbf24", fontSize: 12 }}>
-                    {u.planExpiry || "N/A"}
-                  </td>
-
-                  {/* Status */}
-                  <td style={{ padding: "14px" }}>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "3px 10px",
-                        borderRadius: 9999,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        background:
-                          u.status === "Active"
-                            ? "rgba(16, 185, 129, 0.12)"
-                            : u.status === "Suspended"
-                            ? "rgba(239, 68, 68, 0.12)"
-                            : "rgba(234, 179, 8, 0.12)",
-                        color:
-                          u.status === "Active"
-                            ? "#10b981"
-                            : u.status === "Suspended"
-                            ? "#f87171"
-                            : "#fbbf24",
-                        border: `1px solid ${
-                          u.status === "Active"
-                            ? "rgba(16, 185, 129, 0.3)"
-                            : u.status === "Suspended"
-                            ? "rgba(239, 68, 68, 0.3)"
-                            : "rgba(234, 179, 8, 0.3)"
-                        }`,
-                      }}
-                    >
-                      <span>●</span>
-                      <span>{u.status}</span>
-                    </span>
-                  </td>
-
-                  {/* Joined Date */}
-                  <td style={{ padding: "14px", color: "#94a3b8", fontSize: 12 }}>
-                    {u.joined}
-                  </td>
-
-                  {/* Total Spent */}
-                  <td style={{ padding: "14px", color: "white", fontWeight: 700, fontSize: 13 }}>
-                    {u.spent}
-                  </td>
-
-                  {/* Action Manage Button */}
-                  <td style={{ padding: "14px", textAlign: "right" }}>
-                    <button
-                      onClick={() => setSelectedUserDetail(u)}
-                      style={{
-                        background: "rgba(255, 255, 255, 0.03)",
-                        border: "1px solid rgba(236, 72, 153, 0.35)",
-                        color: "#f472b6",
-                        padding: "5px 16px",
-                        borderRadius: 6,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        transition: "all 0.2s ease",
-                      }}
-                    >
-                      Manage
-                    </button>
-                  </td>
-                </tr>
-              )))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Table Pagination Footer */}
-        <div
-          className="mt-[18px] flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3"
-        >
-          <span style={{ fontSize: 12, color: "#64748b" }}>
-            Showing Page {directoryCandidates.length === 0 ? 0 : safeTablePage} of {directoryCandidates.length === 0 ? 1 : totalTablePages} ({directoryCandidates.length} candidates)
-          </span>
-
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              disabled={safeTablePage <= 1}
-              onClick={() => setDashboardTablePage((p) => Math.max(1, p - 1))}
-              style={{
-                padding: "6px 16px",
-                fontSize: 12,
-                background: "rgba(255, 255, 255, 0.03)",
-                border: "1px solid rgba(255, 255, 255, 0.06)",
-                borderRadius: 6,
-                color: safeTablePage <= 1 ? "#475569" : "white",
-                cursor: safeTablePage <= 1 ? "not-allowed" : "pointer",
-                opacity: safeTablePage <= 1 ? 0.5 : 1,
-              }}
-            >
-              Previous
-            </button>
-            <button
-              disabled={safeTablePage >= totalTablePages}
-              onClick={() => setDashboardTablePage((p) => Math.min(totalTablePages, p + 1))}
-              style={{
-                padding: "6px 16px",
-                fontSize: 12,
-                fontWeight: 600,
-                background: "rgba(255, 255, 255, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                borderRadius: 6,
-                color: "white",
-                cursor: safeTablePage >= totalTablePages ? "not-allowed" : "pointer",
-                opacity: safeTablePage >= totalTablePages ? 0.5 : 1,
-              }}
-            >
-              Next
-            </button>
+                  Previous
+                </button>
+                <button
+                  disabled={safeTablePage >= totalTablePages}
+                  onClick={() => setDashboardTablePage((p) => Math.min(totalTablePages, p + 1))}
+                  style={{
+                    padding: "6px 16px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    background: "rgba(255, 255, 255, 0.08)",
+                    border: "1px solid rgba(255, 255, 255, 0.15)",
+                    borderRadius: 6,
+                    color: "white",
+                    cursor: safeTablePage >= totalTablePages ? "not-allowed" : "pointer",
+                    opacity: safeTablePage >= totalTablePages ? 0.5 : 1,
+                  }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
         </>
       )}
 

@@ -178,7 +178,7 @@ function ProfilePageContent({ section }: { section?: ProfileTab }) {
           setLiveUser(user)
         }
       })
-      .catch(() => {})
+      .catch(() => { })
 
     window.addEventListener("user-profile-updated", syncFromMemory)
     return () => {
@@ -359,491 +359,482 @@ function ProfileSettings({
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Security &amp; <span className="text-yellow-300">Password</span>
             </h1>
-            <p className="mt-2 text-sm text-slate-400">
-              Manage your login password and account security settings.
-            </p>
+
           </>
         ) : activeTab === "danger" ? (
           <>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Danger <span className="text-red-400">Zone</span>
             </h1>
-            <p className="mt-2 text-sm text-slate-400">
-              Permanently delete your account and all associated data.
-            </p>
+
           </>
         ) : (
           <>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Profile <span className="text-violet-300">Settings</span>
             </h1>
-            <p className="mt-2 text-sm text-slate-400">
-              Manage your personal details, professional profile, and account
-              settings.
-            </p>
+
           </>
         )}
       </header>
 
       <div className="min-w-0 space-y-5">
-          {activeTab === "general" && (
-            <>
-              <section className={`${panelClassName} flex flex-wrap items-center gap-5`}>
+        {activeTab === "general" && (
+          <>
+            <section className={`${panelClassName} flex flex-wrap items-center gap-5`}>
+              <button
+                type="button"
+                onClick={() => setIsAvatarPreviewOpen(true)}
+                aria-label="Preview profile picture"
+                title="Click to view profile picture"
+                className="flex size-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/15 bg-gradient-to-br from-violet-600 to-cyan-500 text-2xl font-bold text-white transition hover:scale-105 hover:border-violet-400/70 focus:outline-none"
+              >
+                {form.avatar_url ? (
+                  // The avatar may be a data URL created by the image picker.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={form.avatar_url}
+                    alt={form.full_name || "Profile photo"}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  getInitials(form.full_name || "")
+                )}
+              </button>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold text-white">Profile photo</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Use a clear image. JPG, PNG, or WEBP, up to 2 MB.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-500/20">
+                    <Camera aria-hidden="true" className="size-4" />
+                    Upload photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => {
+                        handleAvatarUpload(event.target.files?.[0])
+                        event.target.value = ""
+                      }}
+                    />
+                  </label>
+                  {form.avatar_url && (
+                    <button
+                      type="button"
+                      onClick={() => updateField("avatar_url", "")}
+                      className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/[0.05]"
+                    >
+                      Remove photo
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className={panelClassName}>
+              <h2 className="mb-5 text-base font-semibold text-white">
+                Personal & professional information
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelClassName} htmlFor="full-name">
+                    Full name
+                  </label>
+                  <input
+                    id="full-name"
+                    className={inputClassName}
+                    value={form.full_name || ""}
+                    disabled
+                  />
+
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="email">
+                    Email address
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    className={inputClassName}
+                    value={form.email || ""}
+                    disabled
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="phone">
+                    Phone number
+                  </label>
+                  <input
+                    id="phone"
+                    className={inputClassName}
+                    value={form.phone_no || ""}
+                    onChange={(event) =>
+                      updateField("phone_no", event.target.value)
+                    }
+                    placeholder="+91 98765 43210"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="location">
+                    Location
+                  </label>
+                  <input
+                    id="location"
+                    className={inputClassName}
+                    value={form.location || ""}
+                    onChange={(event) =>
+                      updateField("location", event.target.value)
+                    }
+                    placeholder="City, Country"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="portfolio">
+                    Portfolio URL
+                  </label>
+                  <input
+                    id="portfolio"
+                    type="url"
+                    className={inputClassName}
+                    value={form.portfolio_url || ""}
+                    onChange={(event) =>
+                      updateField("portfolio_url", event.target.value)
+                    }
+                    placeholder="https://your-portfolio.com"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="github">
+                    GitHub profile
+                  </label>
+                  <input
+                    id="github"
+                    type="url"
+                    className={inputClassName}
+                    value={form.github || ""}
+                    onChange={(event) =>
+                      updateField("github", event.target.value)
+                    }
+                    placeholder="https://github.com/username"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="linkedin">
+                    LinkedIn profile
+                  </label>
+                  <input
+                    id="linkedin"
+                    type="url"
+                    className={inputClassName}
+                    value={form.linkedin || ""}
+                    onChange={(event) =>
+                      updateField("linkedin", event.target.value)
+                    }
+                    placeholder="https://linkedin.com/in/username"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="title">
+                    Professional title
+                  </label>
+                  <input
+                    id="title"
+                    className={inputClassName}
+                    value={form.professional_title || ""}
+                    onChange={(event) =>
+                      updateField("professional_title", event.target.value)
+                    }
+                    placeholder="e.g. Frontend Developer"
+                  />
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="language">
+                    Preferred language
+                  </label>
+                  <select
+                    id="language"
+                    className={inputClassName}
+                    value={form.language || "en"}
+                    onChange={(event) =>
+                      updateField("language", event.target.value)
+                    }
+                  >
+                    <option value="en">English</option>
+                    <option value="hi">Hindi</option>
+                    <option value="mr">Marathi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClassName} htmlFor="timezone">
+                    Time zone
+                  </label>
+                  <select
+                    id="timezone"
+                    className={inputClassName}
+                    value={form.timezone || "Asia/Kolkata"}
+                    onChange={(event) =>
+                      updateField("timezone", event.target.value)
+                    }
+                  >
+                    <option value="Asia/Kolkata">India (Asia/Kolkata)</option>
+                    <option value="UTC">UTC</option>
+                    <option value="America/New_York">
+                      Eastern Time (America/New_York)
+                    </option>
+                    <option value="Europe/London">
+                      United Kingdom (Europe/London)
+                    </option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className={labelClassName} htmlFor="bio">
+                    Professional bio
+                  </label>
+                  <textarea
+                    id="bio"
+                    rows={4}
+                    maxLength={1000}
+                    className={inputClassName}
+                    value={form.bio || ""}
+                    onChange={(event) =>
+                      updateField("bio", event.target.value)
+                    }
+                    placeholder="Summarize your experience, strengths, and career goals."
+                  />
+                  <p className="mt-1 text-right text-xs text-slate-500">
+                    {(form.bio || "").length}/1000
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className={panelClassName}>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Education & qualifications
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Add your education history to your candidate profile.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setIsAvatarPreviewOpen(true)}
-                  aria-label="Preview profile picture"
-                  title="Click to view profile picture"
-                  className="flex size-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/15 bg-gradient-to-br from-violet-600 to-cyan-500 text-2xl font-bold text-white transition hover:scale-105 hover:border-violet-400/70 focus:outline-none"
+                  onClick={() =>
+                    updateField("educationList", [
+                      ...(form.educationList || []),
+                      {
+                        degree: "",
+                        field_of_study: "",
+                        institution: "",
+                        start_year: "",
+                        end_year: "",
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg border border-violet-400/30 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-500/10"
                 >
-                  {form.avatar_url ? (
-                    // The avatar may be a data URL created by the image picker.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={form.avatar_url}
-                      alt={form.full_name || "Profile photo"}
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    getInitials(form.full_name || "")
-                  )}
+                  <Plus aria-hidden="true" className="size-4" />
+                  Add education
                 </button>
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-semibold text-white">Profile photo</h2>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Use a clear image. JPG, PNG, or WEBP, up to 2 MB.
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-500/20">
-                      <Camera aria-hidden="true" className="size-4" />
-                      Upload photo
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(event) => {
-                          handleAvatarUpload(event.target.files?.[0])
-                          event.target.value = ""
-                        }}
-                      />
-                    </label>
-                    {form.avatar_url && (
+              </div>
+
+              <div className="space-y-4">
+                {(form.educationList || []).map((education, index) => (
+                  <div
+                    key={`education-${index}`}
+                    className="relative rounded-xl border border-white/[0.08] bg-black/10 p-4"
+                  >
+                    <div className="mb-4 flex items-center justify-between gap-3">
+                      <h3 className="font-medium text-slate-200">
+                        Education {index + 1}
+                      </h3>
                       <button
                         type="button"
-                        onClick={() => updateField("avatar_url", "")}
-                        className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/[0.05]"
+                        aria-label={`Remove education ${index + 1}`}
+                        onClick={() =>
+                          updateField(
+                            "educationList",
+                            (form.educationList || []).filter(
+                              (_, itemIndex) => itemIndex !== index
+                            )
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
                       >
-                        Remove photo
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                        Remove
                       </button>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              <section className={panelClassName}>
-                <h2 className="mb-5 text-base font-semibold text-white">
-                  Personal & professional information
-                </h2>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className={labelClassName} htmlFor="full-name">
-                      Full name
-                    </label>
-                    <input
-                      id="full-name"
-                      className={inputClassName}
-                      value={form.full_name || ""}
-                      disabled
-                    />
-                    <p className="mt-1 text-xs text-slate-500">
-                      Your account name is managed by your sign-in provider.
-                    </p>
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="email">
-                      Email address
-                    </label>
-                    <input
-                      id="email"
-                      type="email"
-                      className={inputClassName}
-                      value={form.email || ""}
-                      disabled
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="phone">
-                      Phone number
-                    </label>
-                    <input
-                      id="phone"
-                      className={inputClassName}
-                      value={form.phone_no || ""}
-                      onChange={(event) =>
-                        updateField("phone_no", event.target.value)
-                      }
-                      placeholder="+91 98765 43210"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="location">
-                      Location
-                    </label>
-                    <input
-                      id="location"
-                      className={inputClassName}
-                      value={form.location || ""}
-                      onChange={(event) =>
-                        updateField("location", event.target.value)
-                      }
-                      placeholder="City, Country"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="portfolio">
-                      Portfolio URL
-                    </label>
-                    <input
-                      id="portfolio"
-                      type="url"
-                      className={inputClassName}
-                      value={form.portfolio_url || ""}
-                      onChange={(event) =>
-                        updateField("portfolio_url", event.target.value)
-                      }
-                      placeholder="https://your-portfolio.com"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="github">
-                      GitHub profile
-                    </label>
-                    <input
-                      id="github"
-                      type="url"
-                      className={inputClassName}
-                      value={form.github || ""}
-                      onChange={(event) =>
-                        updateField("github", event.target.value)
-                      }
-                      placeholder="https://github.com/username"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="linkedin">
-                      LinkedIn profile
-                    </label>
-                    <input
-                      id="linkedin"
-                      type="url"
-                      className={inputClassName}
-                      value={form.linkedin || ""}
-                      onChange={(event) =>
-                        updateField("linkedin", event.target.value)
-                      }
-                      placeholder="https://linkedin.com/in/username"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="title">
-                      Professional title
-                    </label>
-                    <input
-                      id="title"
-                      className={inputClassName}
-                      value={form.professional_title || ""}
-                      onChange={(event) =>
-                        updateField("professional_title", event.target.value)
-                      }
-                      placeholder="e.g. Frontend Developer"
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="language">
-                      Preferred language
-                    </label>
-                    <select
-                      id="language"
-                      className={inputClassName}
-                      value={form.language || "en"}
-                      onChange={(event) =>
-                        updateField("language", event.target.value)
-                      }
-                    >
-                      <option value="en">English</option>
-                      <option value="hi">Hindi</option>
-                      <option value="mr">Marathi</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="timezone">
-                      Time zone
-                    </label>
-                    <select
-                      id="timezone"
-                      className={inputClassName}
-                      value={form.timezone || "Asia/Kolkata"}
-                      onChange={(event) =>
-                        updateField("timezone", event.target.value)
-                      }
-                    >
-                      <option value="Asia/Kolkata">India (Asia/Kolkata)</option>
-                      <option value="UTC">UTC</option>
-                      <option value="America/New_York">
-                        Eastern Time (America/New_York)
-                      </option>
-                      <option value="Europe/London">
-                        United Kingdom (Europe/London)
-                      </option>
-                    </select>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className={labelClassName} htmlFor="bio">
-                      Professional bio
-                    </label>
-                    <textarea
-                      id="bio"
-                      rows={4}
-                      maxLength={1000}
-                      className={inputClassName}
-                      value={form.bio || ""}
-                      onChange={(event) =>
-                        updateField("bio", event.target.value)
-                      }
-                      placeholder="Summarize your experience, strengths, and career goals."
-                    />
-                    <p className="mt-1 text-right text-xs text-slate-500">
-                      {(form.bio || "").length}/1000
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              <section className={panelClassName}>
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-white">
-                      Education & qualifications
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-400">
-                      Add your education history to your candidate profile.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateField("educationList", [
-                        ...(form.educationList || []),
-                        {
-                          degree: "",
-                          field_of_study: "",
-                          institution: "",
-                          start_year: "",
-                          end_year: "",
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-2 rounded-lg border border-violet-400/30 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-500/10"
-                  >
-                    <Plus aria-hidden="true" className="size-4" />
-                    Add education
-                  </button>
-                </div>
-
-                <div className="space-y-4">
-                  {(form.educationList || []).map((education, index) => (
-                    <div
-                      key={`education-${index}`}
-                      className="relative rounded-xl border border-white/[0.08] bg-black/10 p-4"
-                    >
-                      <div className="mb-4 flex items-center justify-between gap-3">
-                        <h3 className="font-medium text-slate-200">
-                          Education {index + 1}
-                        </h3>
-                        <button
-                          type="button"
-                          aria-label={`Remove education ${index + 1}`}
-                          onClick={() =>
-                            updateField(
-                              "educationList",
-                              (form.educationList || []).filter(
-                                (_, itemIndex) => itemIndex !== index
-                              )
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          className={labelClassName}
+                          htmlFor={`degree-${index}`}
+                        >
+                          Degree
+                        </label>
+                        <input
+                          id={`degree-${index}`}
+                          className={inputClassName}
+                          value={education.degree}
+                          onChange={(event) =>
+                            updateEducation(index, "degree", event.target.value)
+                          }
+                          placeholder="Bachelor of Technology"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          className={labelClassName}
+                          htmlFor={`field-${index}`}
+                        >
+                          Field of study
+                        </label>
+                        <input
+                          id={`field-${index}`}
+                          className={inputClassName}
+                          value={education.field_of_study}
+                          onChange={(event) =>
+                            updateEducation(
+                              index,
+                              "field_of_study",
+                              event.target.value
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
-                        >
-                          <Trash2 aria-hidden="true" className="size-3.5" />
-                          Remove
-                        </button>
+                          placeholder="Computer Science"
+                        />
                       </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          className={labelClassName}
+                          htmlFor={`institution-${index}`}
+                        >
+                          Institution
+                        </label>
+                        <input
+                          id={`institution-${index}`}
+                          className={inputClassName}
+                          value={education.institution}
+                          onChange={(event) =>
+                            updateEducation(
+                              index,
+                              "institution",
+                              event.target.value
+                            )
+                          }
+                          placeholder="University name"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label
                             className={labelClassName}
-                            htmlFor={`degree-${index}`}
+                            htmlFor={`start-year-${index}`}
                           >
-                            Degree
+                            Start year
                           </label>
                           <input
-                            id={`degree-${index}`}
+                            id={`start-year-${index}`}
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            style={{ colorScheme: "dark" }}
                             className={inputClassName}
-                            value={education.degree}
-                            onChange={(event) =>
-                              updateEducation(index, "degree", event.target.value)
-                            }
-                            placeholder="Bachelor of Technology"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            className={labelClassName}
-                            htmlFor={`field-${index}`}
-                          >
-                            Field of study
-                          </label>
-                          <input
-                            id={`field-${index}`}
-                            className={inputClassName}
-                            value={education.field_of_study}
-                            onChange={(event) =>
-                              updateEducation(
-                                index,
-                                "field_of_study",
-                                event.target.value
-                              )
-                            }
-                            placeholder="Computer Science"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            className={labelClassName}
-                            htmlFor={`institution-${index}`}
-                          >
-                            Institution
-                          </label>
-                          <input
-                            id={`institution-${index}`}
-                            className={inputClassName}
-                            value={education.institution}
+                            value={education.start_year}
                             onChange={(event) =>
                               updateEducation(
                                 index,
-                                "institution",
+                                "start_year",
                                 event.target.value
+                                  ? Number(event.target.value)
+                                  : ""
                               )
                             }
-                            placeholder="University name"
+                            placeholder="2019"
                           />
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label
-                              className={labelClassName}
-                              htmlFor={`start-year-${index}`}
-                            >
-                              Start year
-                            </label>
-                            <input
-                              id={`start-year-${index}`}
-                              type="number"
-                              min={1950}
-                              max={2100}
-                              step={1}
-                              style={{ colorScheme: "dark" }}
-                              className={inputClassName}
-                              value={education.start_year}
-                              onChange={(event) =>
-                                updateEducation(
-                                  index,
-                                  "start_year",
-                                  event.target.value
-                                    ? Number(event.target.value)
-                                    : ""
-                                )
-                              }
-                              placeholder="2019"
-                            />
-                          </div>
-                          <div>
-                            <label
-                              className={labelClassName}
-                              htmlFor={`end-year-${index}`}
-                            >
-                              End year
-                            </label>
-                            <input
-                              id={`end-year-${index}`}
-                              type="number"
-                              min={1950}
-                              max={2100}
-                              step={1}
-                              style={{ colorScheme: "dark" }}
-                              className={inputClassName}
-                              value={education.end_year}
-                              onChange={(event) =>
-                                updateEducation(
-                                  index,
-                                  "end_year",
-                                  event.target.value
-                                    ? Number(event.target.value)
-                                    : ""
-                                )
-                              }
-                              placeholder="2023"
-                            />
-                          </div>
+                        <div>
+                          <label
+                            className={labelClassName}
+                            htmlFor={`end-year-${index}`}
+                          >
+                            End year
+                          </label>
+                          <input
+                            id={`end-year-${index}`}
+                            type="number"
+                            min={1950}
+                            max={2100}
+                            step={1}
+                            style={{ colorScheme: "dark" }}
+                            className={inputClassName}
+                            value={education.end_year}
+                            onChange={(event) =>
+                              updateEducation(
+                                index,
+                                "end_year",
+                                event.target.value
+                                  ? Number(event.target.value)
+                                  : ""
+                              )
+                            }
+                            placeholder="2023"
+                          />
                         </div>
                       </div>
                     </div>
-                  ))}
-                  {(form.educationList || []).length === 0 && (
-                    <p className="rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-400">
-                      No education added yet.
-                    </p>
-                  )}
-                </div>
+                  </div>
+                ))}
+                {(form.educationList || []).length === 0 && (
+                  <p className="rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-400">
+                    No education added yet.
+                  </p>
+                )}
+              </div>
 
-                <div className="mt-6 border-t border-white/[0.08] pt-5">
-                  {saveError && (
-                    <p role="alert" className="mb-3 text-sm text-rose-300">
-                      {saveError}
-                    </p>
-                  )}
-                  {saveMessage && (
-                    <p role="status" className="mb-3 text-sm text-emerald-300">
-                      {saveMessage}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={saveProfile}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 min-[481px]:w-auto sm:min-h-0"
-                  >
-                    <Save aria-hidden="true" className="size-4" />
-                    Save profile changes
-                  </button>
-                </div>
-              </section>
-            </>
-          )}
+              <div className="mt-6 border-t border-white/[0.08] pt-5">
+                {saveError && (
+                  <p role="alert" className="mb-3 text-sm text-rose-300">
+                    {saveError}
+                  </p>
+                )}
+                {saveMessage && (
+                  <p role="status" className="mb-3 text-sm text-emerald-300">
+                    {saveMessage}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={saveProfile}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 min-[481px]:w-auto sm:min-h-0"
+                >
+                  <Save aria-hidden="true" className="size-4" />
+                  Save profile changes
+                </button>
+              </div>
+            </section>
+          </>
+        )}
 
-          {activeTab === "security" && (
-            <SecurityPasswordSection
-              hasPassword={profile.hasPassword}
-              inputClassName={inputClassName}
-              labelClassName={labelClassName}
-              panelClassName={panelClassName}
-            />
-          )}
+        {activeTab === "security" && (
+          <SecurityPasswordSection
+            hasPassword={profile.hasPassword}
+            inputClassName={inputClassName}
+            labelClassName={labelClassName}
+            panelClassName={panelClassName}
+          />
+        )}
 
-          {activeTab === "danger" && (
-            <DangerZoneSection
-              userId={profile.id}
-              panelClassName={panelClassName}
-            />
-          )}
+        {activeTab === "danger" && (
+          <DangerZoneSection
+            userId={profile.id}
+            panelClassName={panelClassName}
+          />
+        )}
       </div>
 
       {isAvatarPreviewOpen && (

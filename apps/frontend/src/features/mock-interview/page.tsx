@@ -1259,7 +1259,7 @@ export default function MockInterview({
                 <div
                   className="flex flex-wrap items-center gap-2 text-sm font-bold text-white sm:text-[15px]"
                 >
-                  <span> AI Interview Chatbot Assistant</span>
+                  <span> AI Interview Chatbot </span>
                   
                 </div>
               </div>

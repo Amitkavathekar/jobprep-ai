@@ -2096,9 +2096,7 @@ export default function ResumeEditor({
           <h1 className="m-0 text-2xl mt-6 font-extrabold tracking-tight text-white sm:text-3xl">
             Step 3: Resume <span className="gradient-text">Editor &amp; Refactor</span>
           </h1>
-          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
-            Refactor and tailor your existing resume with AI-driven suggestions and live real-time editing.
-          </p>
+          
         </div>
         <div className="flex w-full flex-col items-stretch gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <button

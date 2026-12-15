@@ -1008,9 +1008,7 @@ export default function AIAnalysis({
           <h1 className=" text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Step 2: AI <span className="gradient-text">Analysis</span>
           </h1>
-          <p className="mt-1.5 mb-0 text-xs text-slate-400/80 sm:text-sm">
-            Review real-time AI match score, detected keywords, skill gaps, and suggestions tailored to your target job.
-          </p>
+          
         </div>
         <div className="flex w-full flex-col gap-2.5 min-[481px]:w-auto min-[481px]:flex-row min-[481px]:flex-wrap min-[481px]:items-center">
           <button

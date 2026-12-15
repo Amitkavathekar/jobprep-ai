@@ -18,13 +18,11 @@ export function LandingFooter({
   const [openLegal, setOpenLegal] = useState<LegalDoc>(null);
 
   return (
-    <footer className="relative z-10 border-t border-white/[0.08] bg-[#050513]/90 px-4 pb-5 pt-8 text-xs text-slate-400 backdrop-blur-md sm:px-6 lg:px-10">
+    <footer className="relative h- z-10 border-t border-white/[0.08] bg-[#050513]/90 px-4 pb-5 pt-8 text-xs text-slate-400 backdrop-blur-md sm:px-6 lg:px-10">
       <div className="mx-auto mb-6 grid max-w-6xl grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.15fr] 2xl:max-w-7xl">
         <div>
           <div className="mb-3 flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-cyan-500 text-xs font-extrabold text-white shadow-[0_0_16px_rgba(124,58,237,0.3)]">
-              JP
-            </div>
+
             <div className="text-[15px] font-extrabold text-white">
               JobPrep <span className="text-cyan-400">AI</span>
             </div>
