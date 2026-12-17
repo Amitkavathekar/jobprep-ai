@@ -38,7 +38,7 @@ import { settleLooseLines } from '@/features/resume-templates/engine/lib/pdf/loo
 import { entryLogos } from '@/features/resume-templates/engine/lib/entryLogos'
 import { SectionBody } from './sections'
 import { CONTACT_ICON_CHOICES, ContactIcons, contactIcon, prettyUrl, cleanEmail, Deco } from './atoms'
-import { Ed, EdMeta, type EditFn, type MetaEditFn } from './Editable'
+import { Ed, EdMeta, useValidationDisabled, type EditFn, type MetaEditFn } from './Editable'
 import { LinkButton } from './LinkButton'
 import { ART_BAND_GROUNDS, ART_STRIP_TEMPLATES, HEADER_GROUNDS, STEP_GROUNDS, artBandSrc } from './headerStyles'
 import { keepEntriesOn, sectionOverrideClasses } from './sectionClasses'
@@ -878,9 +878,10 @@ function EditableContacts({
     </span>
   )
   const emailVal = cleanEmail(b.email)
-  const emailInvalid = Boolean(emailVal && !isValidResumeEmail(emailVal))
-  const phoneInvalid = Boolean(b.phone?.trim() && !isValidResumePhone(b.phone))
-  const urlInvalid = Boolean(b.url?.trim() && !isValidResumeUrl(b.url))
+  const validationDisabled = useValidationDisabled()
+  const emailInvalid = !validationDisabled && Boolean(emailVal && !isValidResumeEmail(emailVal))
+  const phoneInvalid = !validationDisabled && Boolean(b.phone?.trim() && !isValidResumePhone(b.phone))
+  const urlInvalid = !validationDisabled && Boolean(b.url?.trim() && !isValidResumeUrl(b.url))
   return (
     <div className={cls} data-contacts={4 + (b.profiles?.length ?? 0)}>
       {field(

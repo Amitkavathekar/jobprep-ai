@@ -13,6 +13,7 @@ import {
   getAdminInboxNotificationsService,
   markAllAdminInboxNotificationsReadService,
   markAdminInboxNotificationReadService,
+  clearAllAdminInboxNotificationsService,
 } from "./admin-inbox.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 
@@ -233,6 +234,23 @@ export const markAdminInboxNotificationRead = async (
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "Admin notification marked as read",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// DELETE /api/admin/notifications/inbox/clear-all
+export const clearAllAdminInboxNotifications = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    await clearAllAdminInboxNotificationsService();
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "All admin notifications cleared",
     });
   } catch (error) {
     next(error);

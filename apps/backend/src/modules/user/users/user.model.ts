@@ -127,6 +127,32 @@ const UserSchema = new Schema({
       default: "Active",
     },
 
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+
+    failedOtpAttempts: {
+      type: Number,
+      default: 0,
+    },
+
+    suspendedUntil: {
+      type: Date,
+      default: null,
+    },
+
+    suspensionReason: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    autoSuspendedAt: {
+      type: Date,
+      default: null,
+    },
+
     deactivatedAt: {
       type: Date,
     },

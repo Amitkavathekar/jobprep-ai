@@ -31,6 +31,7 @@ export default function UserDirectory({
   const searchParams = useSearchParams();
   const urlPlan = searchParams.get('plan');
   const urlFilter = searchParams.get('filter');
+  const urlStatus = searchParams.get('status');
 
   const [availablePlans, setAvailablePlans] = useState<PlanData[]>(plans || []);
 
@@ -42,7 +43,15 @@ export default function UserDirectory({
     if (urlFilter === 'non-plan') return '__non_plan__';
     return 'All';
   });
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState(() => urlStatus || 'All');
+
+  useEffect(() => {
+    if (urlStatus) {
+      setStatusFilter(urlStatus);
+      setSelectedUserDetail(null);
+      setCurrentPage(1);
+    }
+  }, [urlStatus]);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
 

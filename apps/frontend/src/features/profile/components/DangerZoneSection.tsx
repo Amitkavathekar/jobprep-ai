@@ -1,16 +1,14 @@
 "use client"
 
-import { AlertTriangle, CheckCircle2, Clock, Power, ShieldAlert, Trash2, X, XCircle } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Clock, ShieldAlert, Trash2, X, XCircle } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
-import ConfirmModal from "@/components/common/confirm-modal"
 import type { AccountDeletionRequestItem } from "@/types"
 import {
   fetchCurrentUserApi,
   getAccountDeletionStatusApi,
   getCachedUser,
   requestAccountDeletionApi,
-  toggleAccountStatusApi,
 } from "@/services/userService"
 
 interface DangerZoneSectionProps {
@@ -24,8 +22,6 @@ export function DangerZoneSection({
   const [accountStatus, setAccountStatus] = useState<string>(
     () => getCachedUser()?.status || "Active"
   )
-  const [isToggleModalOpen, setIsToggleModalOpen] = useState(false)
-  const [isTogglingStatus, setIsTogglingStatus] = useState(false)
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [deletionReason, setDeletionReason] = useState("")
@@ -64,7 +60,6 @@ export function DangerZoneSection({
     loadAccountAndDeletionState()
   }, [loadAccountAndDeletionState])
 
-  const isDeactivated = accountStatus === "Deactivated"
   const hasPendingDeletion = latestRequest?.status === "Pending"
 
   useEffect(() => {
@@ -77,33 +72,6 @@ export function DangerZoneSection({
       window.removeEventListener("focus", handleFocus)
     }
   }, [hasPendingDeletion, loadAccountAndDeletionState])
-
-  const handleToggleAccountStatus = async () => {
-    try {
-      setIsTogglingStatus(true)
-      setActionError("")
-      const nextAction = isDeactivated ? "reactivate" : "deactivate"
-      const result = await toggleAccountStatusApi(nextAction)
-      const updatedStatus = result?.data?.status || (isDeactivated ? "Active" : "Deactivated")
-      setAccountStatus(updatedStatus)
-      toast.success(
-        result?.message ||
-        (updatedStatus === "Deactivated"
-          ? "Your account has been deactivated."
-          : "Your account has been reactivated.")
-      )
-      setIsToggleModalOpen(false)
-    } catch (error: unknown) {
-      const apiMessage =
-        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Could not update account status. Please try again."
-      setActionError(apiMessage)
-      toast.error(apiMessage)
-      setIsToggleModalOpen(false)
-    } finally {
-      setIsTogglingStatus(false)
-    }
-  }
 
   const handleSubmitDeletionRequest = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -143,38 +111,8 @@ export function DangerZoneSection({
 
       </div>
 
-      {/* Account Activation / Deactivation (Single toggle button) */}
-      <div className="mt-4 flex flex-col gap-4 border-t border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">
-            Account Activation &amp; Deactivation
-          </h3>
-          <p className="mt-1 text-sm text-slate-300/80">
-            {isDeactivated
-              ? "Your account is currently deactivated. Protected features are locked until you reactivate your account."
-              : "Temporarily deactivate your account. While deactivated, protected features are disabled until you reactivate."}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          disabled={isTogglingStatus || accountStatus === "Deleted"}
-          onClick={() => {
-            setActionError("")
-            setIsToggleModalOpen(true)
-          }}
-          className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${isDeactivated
-              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200"
-              : "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 hover:text-amber-200"
-            }`}
-        >
-          <Power aria-hidden="true" className="size-4" />
-          {isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        </button>
-      </div>
-
       {/* Account Deletion Request (Admin Approval + 5-Year Soft Retention) */}
-      <div className="flex flex-col gap-4 border-y border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-4 border-y border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="text-sm font-semibold text-red-200">Delete Account</h3>
           <p className="mt-1 text-sm text-red-200/75">
@@ -280,31 +218,6 @@ export function DangerZoneSection({
           </div>
         </div>
       )}
-
-      {/* Deactivate / Reactivate Confirmation Modal */}
-      <ConfirmModal
-        isOpen={isToggleModalOpen}
-        title={isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        message={
-          isDeactivated
-            ? "Reactivate your account now to restore access to all JobPrep AI features?"
-            : "Are you sure you want to deactivate your account?"
-        }
-        infoMessage={
-          isDeactivated
-            ? "Your profile, resumes, reports, and subscription access will be restored immediately."
-            : "While deactivated, you will remain signed out of protected features until you reactivate your account from Danger Zone."
-        }
-        confirmText={isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        cancelText="Cancel"
-        isLoading={isTogglingStatus}
-        onCancel={() => {
-          if (!isTogglingStatus) {
-            setIsToggleModalOpen(false)
-          }
-        }}
-        onConfirm={handleToggleAccountStatus}
-      />
 
       {/* Deletion Request Modal (Admin Approval Required) */}
       {isDeleteModalOpen && (

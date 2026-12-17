@@ -1,16 +1,11 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { toast } from "sonner";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   ClipboardList,
   Download,
   Eye,
   FileText,
-  Search,
   X,
 } from "lucide-react";
 import api from "@/lib/axios";
@@ -189,10 +184,9 @@ export default function ReportsPage() {
   const [summaryStats, setSummaryStats] = useState(initialSummaryStats);
   const [loading, setLoading] = useState(true);
 
-  // Search, date filter, and score up/down sorting state
+  // Search and date filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
-  const [scoreSort, setScoreSort] = useState<"none" | "desc" | "asc">("none");
   const [subInfo, setSubInfo] = useState<UserSubscriptionInfo | null>(null);
   const [reportsLockedMsg, setReportsLockedMsg] = useState<string | null>(null);
 
@@ -215,14 +209,6 @@ export default function ReportsPage() {
     window.addEventListener("subscription-updated", syncSub);
     return () => window.removeEventListener("subscription-updated", syncSub);
   }, []);
-
-  const toggleScoreSort = () => {
-    setScoreSort((prev) => {
-      if (prev === "none") return "desc";
-      if (prev === "desc") return "asc";
-      return "none";
-    });
-  };
 
   // Sync data dynamically with backend if user has real records
   useEffect(() => {
@@ -382,7 +368,7 @@ export default function ReportsPage() {
     fetchUserReports();
   }, []);
 
-  // Filtered and sorted ATS analysis list
+  // Filtered ATS analysis list
   const filteredAnalysis = useMemo(() => {
     let list = [...analysisHistory];
 
@@ -401,16 +387,10 @@ export default function ReportsPage() {
       list = list.filter((item) => matchesDate(item.rawDate, item.date, dateFilter));
     }
 
-    if (scoreSort === "desc") {
-      list.sort((a, b) => b.ats - a.ats);
-    } else if (scoreSort === "asc") {
-      list.sort((a, b) => a.ats - b.ats);
-    }
-
     return list;
-  }, [analysisHistory, searchQuery, dateFilter, scoreSort]);
+  }, [analysisHistory, searchQuery, dateFilter]);
 
-  // Filtered and sorted Interview list
+  // Filtered Interview list
   const filteredInterviews = useMemo(() => {
     let list = [...interviewHistory];
 
@@ -428,32 +408,8 @@ export default function ReportsPage() {
       list = list.filter((item) => matchesDate(item.rawDate, item.date, dateFilter));
     }
 
-    if (scoreSort === "desc") {
-      list.sort((a, b) => b.score - a.score);
-    } else if (scoreSort === "asc") {
-      list.sort((a, b) => a.score - b.score);
-    }
-
     return list;
-  }, [interviewHistory, searchQuery, dateFilter, scoreSort]);
-
-  function exportSummary() {
-    const content = [
-      "JobPrep AI Report - Candidate Summary",
-      "",
-      "Analysis History:",
-      ...analysisHistory.map(
-        (item) => `${item.reportName || item.role}${item.resumeName ? ` (${item.resumeName})` : ""} @ ${item.company} — Match: ${item.score}%, ATS: ${item.ats}%`,
-      ),
-      "",
-      "Interview History:",
-      ...interviewHistory.map(
-        (item) => `${item.type} (${item.role}) — Score: ${item.score}/100`,
-      ),
-    ].join("\n");
-    downloadTextFile("JobPrep_AI_Performance_Report.txt", content);
-    toast.success("Performance report exported!");
-  }
+  }, [interviewHistory, searchQuery, dateFilter]);
 
   if (reportsLockedMsg) {
     return (
@@ -483,16 +439,7 @@ export default function ReportsPage() {
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
             Reports & <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">History</span>
           </h1>
-         
         </div>
-        <button
-          type="button"
-          onClick={exportSummary}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 min-[481px]:w-auto sm:min-h-0"
-        >
-          <Download size={15} aria-hidden="true" />
-          Export Report Summary
-        </button>
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -581,36 +528,8 @@ export default function ReportsPage() {
           )}
         </div>
 
-        {/* Up and Down button of ATS score */}
-        <button
-          type="button"
-          onClick={toggleScoreSort}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-            scoreSort !== "none"
-              ? "border-violet-400/50 bg-violet-500/20 text-violet-200 shadow-sm shadow-violet-950/30"
-              : "border-white/10 bg-[#0d0c24] text-slate-300 hover:border-white/20 hover:text-white"
-          }`}
-        >
-          {scoreSort === "desc" ? (
-            <>
-              <ArrowDown className="size-3.5 text-emerald-400" />
-              <span>{activeTab === "analysis" ? "ATS Score" : "Score"}: High → Low (▼)</span>
-            </>
-          ) : scoreSort === "asc" ? (
-            <>
-              <ArrowUp className="size-3.5 text-cyan-400" />
-              <span>{activeTab === "analysis" ? "ATS Score" : "Score"}: Low → High (▲)</span>
-            </>
-          ) : (
-            <>
-              <ArrowUpDown className="size-3.5 text-slate-400" />
-              <span>{activeTab === "analysis" ? "ATS Score Sort (▲/▼)" : "Score Sort (▲/▼)"}</span>
-            </>
-          )}
-        </button>
-
         {/* Reset button when any filter is active */}
-        {(searchQuery || dateFilter || scoreSort !== "none") && (
+        {(searchQuery || dateFilter) && (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -619,7 +538,6 @@ export default function ReportsPage() {
                   onClick={() => {
                     setSearchQuery("");
                     setDateFilter("");
-                    setScoreSort("none");
                   }}
                   className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-200"
                 >
@@ -645,17 +563,7 @@ export default function ReportsPage() {
               <div className="grid grid-cols-[minmax(220px,1fr)_140px_100px_90px] gap-4 border-b border-white/[0.06] px-5 py-4">
                 <div style={{ ...tableHeaderStyle, textAlign: "left" }}>NAME</div>
                 <div style={tableHeaderStyle}>DATE</div>
-                <button
-                  type="button"
-                  onClick={toggleScoreSort}
-                  className="inline-flex items-center justify-center gap-1 w-full text-center hover:text-white transition cursor-pointer"
-                  style={tableHeaderStyle}
-                >
-                  <span>ATS</span>
-                  <span className="text-[10px] text-violet-400">
-                    {scoreSort === "desc" ? "▼" : scoreSort === "asc" ? "▲" : "⇅"}
-                  </span>
-                </button>
+                <div style={tableHeaderStyle}>ATS</div>
                 <div style={tableHeaderStyle}>VIEW</div>
               </div>
               {loading ? (
@@ -681,7 +589,6 @@ export default function ReportsPage() {
                       onClick={() => {
                         setSearchQuery("");
                         setDateFilter("");
-                        setScoreSort("none");
                       }}
                       className="mt-4 rounded-lg border border-violet-400/30 bg-violet-500/15 px-3.5 py-1.5 text-xs font-semibold text-violet-300 hover:bg-violet-500/25 transition"
                     >
@@ -737,29 +644,11 @@ export default function ReportsPage() {
           <div className="overflow-x-auto">
             <div className="min-w-[850px]">
               <div className="grid grid-cols-[minmax(190px,1fr)_110px_100px_145px_80px_90px] gap-3 border-b border-white/[0.06] px-5 py-4">
-                {["Type & Role", "Date", "Duration", "Attempted Questions", "Score", "View"].map((heading, index) => {
-                  if (heading === "Score") {
-                    return (
-                      <button
-                        key={heading}
-                        type="button"
-                        onClick={toggleScoreSort}
-                        className="inline-flex items-center justify-center gap-1 w-full text-center hover:text-white transition cursor-pointer"
-                        style={tableHeaderStyle}
-                      >
-                        <span>SCORE</span>
-                        <span className="text-[10px] text-cyan-400">
-                          {scoreSort === "desc" ? "▼" : scoreSort === "asc" ? "▲" : "⇅"}
-                        </span>
-                      </button>
-                    );
-                  }
-                  return (
-                    <div key={heading} style={{ ...tableHeaderStyle, textAlign: index === 0 ? "left" : "center" }}>
-                      {heading.toUpperCase()}
-                    </div>
-                  );
-                })}
+                {["Type & Role", "Date", "Duration", "Attempted Questions", "Score", "View"].map((heading, index) => (
+                  <div key={heading} style={{ ...tableHeaderStyle, textAlign: index === 0 ? "left" : "center" }}>
+                    {heading.toUpperCase()}
+                  </div>
+                ))}
               </div>
               {loading ? (
                 <div className="p-10">
@@ -784,7 +673,6 @@ export default function ReportsPage() {
                       onClick={() => {
                         setSearchQuery("");
                         setDateFilter("");
-                        setScoreSort("none");
                       }}
                       className="mt-4 rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 transition"
                     >

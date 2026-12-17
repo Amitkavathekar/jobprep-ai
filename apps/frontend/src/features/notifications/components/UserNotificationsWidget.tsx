@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bell, Check, CheckCheck, Copy, MessageSquare, Sparkles, Tag, Wrench, X } from "lucide-react";
+import { Bell, Check, CheckCheck, Copy, MessageSquare, Sparkles, Tag, Trash2, Wrench, X } from "lucide-react";
 import { Modal } from "@/components/common";
 import { SquareSpin } from "@/components/ui/loader";
 import {
@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  clearAllUserNotificationsApi,
   fetchUserNotificationsApi,
   markAllUserNotificationsReadApi,
   markUserNotificationReadApi,
@@ -82,11 +83,13 @@ export default function UserNotificationsWidget() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => new Set());
   const unreadCountRef = useRef(0);
   const hasLoadedRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
+  const autoMarkingRef = useRef(false);
 
   const syncUnreadCount = useCallback((count: number) => {
     unreadCountRef.current = count;
@@ -189,34 +192,80 @@ export default function UserNotificationsWidget() {
     };
   }, [loadNotifications, syncUnreadCount]);
 
-  const handleMarkRead = async (id: string) => {
-    setNotifications((prev) => {
-      const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
-      syncUnreadCount(next.filter((n) => !n.isRead).length);
-      return next;
-    });
-    setHiddenPopupIds((prev) => new Set(prev).add(id));
+  const handleMarkRead = useCallback(
+    async (id: string) => {
+      setNotifications((prev) => {
+        const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+        syncUnreadCount(next.filter((n) => !n.isRead).length);
+        return next;
+      });
+      setHiddenPopupIds((prev) => new Set(prev).add(id));
 
+      try {
+        await markUserNotificationReadApi(id);
+      } catch (err) {
+        console.error("Failed to mark notification read:", err);
+        toast.error("Failed to mark notification as read.");
+      }
+    },
+    [syncUnreadCount]
+  );
+
+  const handleMarkAllRead = useCallback(
+    async (silent = false) => {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      syncUnreadCount(0);
+
+      try {
+        await markAllUserNotificationsReadApi();
+        if (!silent) {
+          toast.success("All notifications marked as read.");
+        }
+      } catch (err) {
+        console.error("Failed to mark all notifications read:", err);
+        if (!silent) {
+          toast.error("Failed to mark all notifications as read.");
+        }
+      }
+    },
+    [syncUnreadCount]
+  );
+
+  const handleClearAll = async () => {
     try {
-      await markUserNotificationReadApi(id);
+      setClearingAll(true);
+      await clearAllUserNotificationsApi();
+      setNotifications([]);
+      syncUnreadCount(0);
+      setHiddenPopupIds(new Set());
+      toast.success("All notifications cleared.");
     } catch (err) {
-      console.error("Failed to mark notification read:", err);
-      toast.error("Failed to mark notification as read.");
+      console.error("Failed to clear notifications:", err);
+      toast.error("Failed to clear notifications.");
+    } finally {
+      setClearingAll(false);
     }
   };
 
-  const handleMarkAllRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    syncUnreadCount(0);
+  // Automatically mark viewed notifications as Read in DB when Notification Center opens
+  useEffect(() => {
+    if (!isModalOpen || loading || autoMarkingRef.current) return;
+    const hasUnread = notifications.some((n) => !n.isRead);
+    if (!hasUnread) return;
 
-    try {
-      await markAllUserNotificationsReadApi();
-      toast.success("All notifications marked as read.");
-    } catch (err) {
-      console.error("Failed to mark all notifications read:", err);
-      toast.error("Failed to mark all notifications as read.");
-    }
-  };
+    autoMarkingRef.current = true;
+    void markAllUserNotificationsReadApi()
+      .then(() => {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+        syncUnreadCount(0);
+      })
+      .catch((err) => {
+        console.error("Failed to auto-mark notifications as read:", err);
+      })
+      .finally(() => {
+        autoMarkingRef.current = false;
+      });
+  }, [isModalOpen, loading, notifications, syncUnreadCount]);
 
   const handleCopyCoupon = (code: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -229,10 +278,25 @@ export default function UserNotificationsWidget() {
 
   const latestUnreadPopup = useMemo(() => {
     if (isModalOpen) return null;
-    return (
-      notifications.find((n) => !n.isRead && !hiddenPopupIds.has(n.id)) || null
-    );
+    const newestUnread = notifications.find((n) => !n.isRead);
+    if (!newestUnread || hiddenPopupIds.has(newestUnread.id)) return null;
+    return newestUnread;
   }, [notifications, hiddenPopupIds, isModalOpen]);
+
+  // Display floating notification popup for only 3 seconds, then automatically dismiss
+  useEffect(() => {
+    if (!latestUnreadPopup) return;
+    const popupId = latestUnreadPopup.id;
+    const timer = setTimeout(() => {
+      setHiddenPopupIds((prev) => {
+        if (prev.has(popupId)) return prev;
+        const next = new Set(prev);
+        next.add(popupId);
+        return next;
+      });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [latestUnreadPopup]);
 
   const popupStyle = latestUnreadPopup ? getTypeStyle(latestUnreadPopup.type) : null;
   const PopupIcon = popupStyle?.icon || Bell;
@@ -370,17 +434,34 @@ export default function UserNotificationsWidget() {
         icon={<Bell className="size-5 text-violet-400" />}
         maxWidth={560}
         footer={
-          notifications.length > 0 && unreadCount > 0 ? (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-400">{unreadCount} unread</span>
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/35 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-300 transition-colors hover:bg-violet-500/25 cursor-pointer"
-              >
-                <CheckCheck className="size-3.5" />
-                Mark all as read
-              </button>
+          notifications.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-400">
+                {unreadCount > 0
+                  ? `${unreadCount} unread`
+                  : `${notifications.length} notification${notifications.length === 1 ? "" : "s"}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkAllRead(false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/35 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-300 transition-colors hover:bg-violet-500/25 cursor-pointer"
+                  >
+                    <CheckCheck className="size-3.5" />
+                    Mark all as read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={clearingAll}
+                  onClick={handleClearAll}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                >
+                  <Trash2 className="size-3.5" />
+                  {clearingAll ? "Clearing..." : "Clear All Notifications"}
+                </button>
+              </div>
             </div>
           ) : undefined
         }

@@ -32,11 +32,37 @@ async function getAuthUserState(userId: string): Promise<CachedAuthUserState> {
     return cached;
   }
 
-  const dbUser = await UserModel.findById(key).select("status isDeleted").lean();
+  const dbUser = await UserModel.findById(key)
+    .select("status isDeleted suspendedUntil")
+    .lean();
+
+  let resolvedStatus = dbUser?.status || "Active";
+  if (
+    dbUser &&
+    resolvedStatus === "Suspended" &&
+    (dbUser as any).suspendedUntil &&
+    Date.now() >= new Date((dbUser as any).suspendedUntil).getTime()
+  ) {
+    await UserModel.updateOne(
+      { _id: dbUser._id },
+      {
+        $set: {
+          status: "Active",
+          failedLoginAttempts: 0,
+          failedOtpAttempts: 0,
+          suspendedUntil: null,
+          suspensionReason: "",
+          autoSuspendedAt: null,
+        },
+      }
+    ).catch(() => {});
+    resolvedStatus = "Active";
+  }
+
   const state: CachedAuthUserState = dbUser
     ? {
         exists: true,
-        status: dbUser.status || "Active",
+        status: resolvedStatus,
         isDeleted: Boolean((dbUser as any).isDeleted),
         expiresAt: now + AUTH_STATUS_CACHE_TTL_MS,
       }

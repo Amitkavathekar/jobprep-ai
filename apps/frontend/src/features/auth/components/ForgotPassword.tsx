@@ -28,7 +28,6 @@ export default function ForgotPassword({
   const [email, setEmail] = useState(defaultEmail);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [resendCountdown, setResendCountdown] = useState(45);
 
   useEffect(() => {
@@ -43,10 +42,8 @@ export default function ForgotPassword({
 
   const handleSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     if (!email || !email.includes("@")) {
-      setError("Please enter a valid email address.");
       toast.warning("Please enter a valid email address.");
       return;
     }
@@ -63,7 +60,6 @@ export default function ForgotPassword({
       console.error("send otp error:", err);
       const message =
         err.response?.data?.message || "Failed to send verification code. Please try again.";
-      setError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -107,11 +103,9 @@ export default function ForgotPassword({
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     const enteredOtp = otp.join("").trim();
     if (enteredOtp.length < 6) {
-      setError("Please enter the complete 6-digit verification code.");
       toast.warning("Please enter the complete 6-digit verification code.");
       return;
     }
@@ -130,7 +124,7 @@ export default function ForgotPassword({
           FORGOT_PASSWORD_RESET_STORAGE_KEY,
           JSON.stringify({ email: normalizedEmail, otp: enteredOtp })
         );
-      } catch {}
+      } catch { }
 
       toast.success("OTP verified! Please set your new password.");
       router.push("/forgot-password/reset-password");
@@ -138,7 +132,6 @@ export default function ForgotPassword({
       console.error("verify otp error:", err);
       const message =
         err.response?.data?.message || "Invalid or expired verification code.";
-      setError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -149,7 +142,6 @@ export default function ForgotPassword({
     if (resendCountdown > 0) return;
     try {
       setLoading(true);
-      setError(null);
       await api.post("/auth/forgot-password/send-otp", {
         email: email.trim().toLowerCase(),
       });
@@ -159,7 +151,6 @@ export default function ForgotPassword({
       console.error("resend otp error:", err);
       const message =
         err.response?.data?.message || "Failed to resend code. Please try again.";
-      setError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -254,25 +245,8 @@ export default function ForgotPassword({
                 <h2 style={{ fontSize: 20, fontWeight: 700, color: "#fff", marginBottom: 6 }}>
                   Forgot Password?
                 </h2>
-                
-              </div>
 
-              {error && (
-                <div
-                  style={{
-                    background: "rgba(239, 68, 68, 0.15)",
-                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                    color: "#fca5a5",
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    fontSize: 13,
-                    marginBottom: 16,
-                    textAlign: "center",
-                  }}
-                >
-                  {error}
-                </div>
-              )}
+              </div>
 
               <form onSubmit={handleSendCode} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div>
@@ -379,7 +353,6 @@ export default function ForgotPassword({
                   <button
                     type="button"
                     onClick={() => {
-                      setError(null);
                       setStep("request");
                     }}
                     style={{
@@ -396,23 +369,6 @@ export default function ForgotPassword({
                   </button>
                 </p>
               </div>
-
-              {error && (
-                <div
-                  style={{
-                    background: "rgba(239, 68, 68, 0.15)",
-                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                    color: "#fca5a5",
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    fontSize: 13,
-                    marginBottom: 16,
-                    textAlign: "center",
-                  }}
-                >
-                  {error}
-                </div>
-              )}
 
               <form onSubmit={handleVerifyOtp} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div>

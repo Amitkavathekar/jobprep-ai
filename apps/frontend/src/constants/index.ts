@@ -6,6 +6,8 @@ export const STORAGE_KEYS = {
   ADMIN_USERS: "jobprep_admin_users",
   LATEST_ANALYSIS: "jobprep_latest_analysis",
   ANALYSIS_UNLOCKED: "jobprep_analysis_unlocked",
+  EDITOR_UNLOCKED: "jobprep_editor_unlocked",
+  ATS_UNLOCKED: "jobprep_ats_unlocked",
   APPLIED_SUGGESTIONS: "jobprep_applied_suggestion_ids",
   JOB_DESCRIPTION: "jobprep_jd",
   RESUME_META: "jobprep_resume_meta",

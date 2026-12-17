@@ -23,6 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { getApiBaseUrl } from "@/lib/axios"
+import { clearResumeListCache } from "@/services/resumeService"
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -202,13 +203,17 @@ export function AtsScannerModal({
         )
       }
 
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("subscription-usage-updated"))
-      }
-
       setScannedFileName(resume.name)
       setAnalysis(result.data)
-      clearSelectedResume()
+      clearResumeListCache()
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("subscription-usage-updated"))
+        window.dispatchEvent(new Event("jobprep_resumes_updated"))
+        window.dispatchEvent(new Event("activity-updated"))
+        window.dispatchEvent(new Event("ats-scans-updated"))
+      }
+
       toast.success(`ATS scan complete! Score: ${result.data.score}%`)
     } catch (err) {
       const msg =

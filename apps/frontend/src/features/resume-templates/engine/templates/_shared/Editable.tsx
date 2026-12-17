@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, KeyboardEvent } from 'react'
 import type { ResumeContent } from '@/features/resume-templates/engine/types/document'
 import type { Metadata } from '@/features/resume-templates/engine/types/metadata'
@@ -42,6 +42,11 @@ function getCurrentLineBeforeCaret(root: HTMLElement): string | null {
   const text = (div.textContent || '').replace(/\u00a0/g, ' ')
   const lines = text.split('\n')
   return lines[lines.length - 1] ?? ''
+}
+
+export const ValidationDisabledContext = createContext(false)
+export function useValidationDisabled() {
+  return useContext(ValidationDisabledContext)
 }
 
 export type EditFn = (recipe: (c: ResumeContent) => void) => void
@@ -139,13 +144,14 @@ export function Ed({
   skipValidation?: boolean
 }) {
   const elRef = useRef<HTMLElement>(null)
+  const validationDisabled = useContext(ValidationDisabledContext)
   const runValidate = useCallback(
     (plain: string): string | null => {
-      if (skipValidation) return null
+      if (skipValidation || validationDisabled) return null
       if (validate) return validate(plain)
       return plain ? validateTextContent(plain, label || placeholder || 'Field') : null
     },
-    [label, placeholder, skipValidation, validate]
+    [label, placeholder, skipValidation, validate, validationDisabled]
   )
   const [liveError, setLiveError] = useState<string | null>(() =>
     edit ? runValidate(toPlainValidationText(value, rich)) : null
@@ -347,8 +353,9 @@ export function EdMeta({
   placeholder?: Label
 }) {
   const elRef = useRef<HTMLElement>(null)
+  const validationDisabled = useContext(ValidationDisabledContext)
   const [liveError, setLiveError] = useState<string | null>(() =>
-    editMeta && value ? validateTextContent(value, 'Section Heading') : null
+    editMeta && value && !validationDisabled ? validateTextContent(value, 'Section Heading') : null
   )
 
   useEffect(() => {
@@ -361,8 +368,8 @@ export function EdMeta({
     if (el.textContent !== (value || '')) {
       el.textContent = value || ''
     }
-    setLiveError(value ? validateTextContent(value, 'Section Heading') : null)
-  }, [editMeta, value])
+    setLiveError(value && !validationDisabled ? validateTextContent(value, 'Section Heading') : null)
+  }, [editMeta, validationDisabled, value])
 
   const T = (as ?? 'span') as 'span'
   if (!editMeta) {
@@ -394,14 +401,14 @@ export function EdMeta({
       onInput={() => {
         if (elRef.current) {
           const txt = readPlainText(elRef.current)
-          setLiveError(txt ? validateTextContent(txt, 'Section Heading') : null)
+          setLiveError(txt && !validationDisabled ? validateTextContent(txt, 'Section Heading') : null)
         }
       }}
       onBlur={() => {
         const el = elRef.current
         if (!el) return
         const next = readPlainText(el)
-        setLiveError(next ? validateTextContent(next, 'Section Heading') : null)
+        setLiveError(next && !validationDisabled ? validateTextContent(next, 'Section Heading') : null)
         if (next !== (value || '')) {
           editMeta((m) => apply(m, next))
         }
@@ -412,7 +419,7 @@ export function EdMeta({
           const el = elRef.current
           if (el) {
             el.textContent = value || ''
-            setLiveError(value ? validateTextContent(value, 'Section Heading') : null)
+            setLiveError(value && !validationDisabled ? validateTextContent(value, 'Section Heading') : null)
             el.blur()
           }
           return

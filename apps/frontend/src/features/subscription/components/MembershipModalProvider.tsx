@@ -58,14 +58,14 @@ export default function MembershipModalProvider() {
         activePlanToastIdRef.current = toast.error(title, {
           id: "plan-status-toast",
           description: message,
-          duration: 7000,
+          duration: 3000,
           action,
         });
       } else {
         activePlanToastIdRef.current = toast.warning(title, {
           id: "plan-status-toast",
           description: message,
-          duration: 7000,
+          duration: 3000,
           action,
         });
       }

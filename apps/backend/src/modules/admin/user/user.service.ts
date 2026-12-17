@@ -41,7 +41,7 @@ function escapeRegex(value: string): string {
 }
 
 const ADMIN_USER_PROJECTION =
-  "fullName name email plan planExpiry planAssignedAt status isDeleted deletionStatus retentionUntil deletedAt createdAt phoneNo phone location";
+  "fullName name email plan planExpiry planAssignedAt status isDeleted suspendedUntil suspensionReason deletionStatus retentionUntil deletedAt createdAt phoneNo phone location";
 
 /**
  * Shared loader/mapper for admin user records (supports all users or a single userId)
@@ -271,12 +271,31 @@ async function loadMappedAdminUsers(targetUserId?: string): Promise<AdminUserRes
       } catch {}
     }
 
-    // Determine status
+    // Determine status (and auto-unlock expired 24-hour suspensions)
     let status: "Active" | "Suspended" | "Expired" | "Deactivated" | "Deleted" = "Active";
     if (u.isDeleted || u.status === "Deleted") {
       status = "Deleted";
     } else if (u.status === "Suspended") {
-      status = "Suspended";
+      const suspendedUntilTime = u.suspendedUntil ? new Date(u.suspendedUntil).getTime() : NaN;
+      if (Number.isFinite(suspendedUntilTime) && Date.now() >= suspendedUntilTime) {
+        status = "Active";
+        UserModel.updateOne(
+          { _id: u._id },
+          {
+            $set: {
+              status: "Active",
+              failedLoginAttempts: 0,
+              failedOtpAttempts: 0,
+              suspendedUntil: null,
+              suspensionReason: "",
+              autoSuspendedAt: null,
+            },
+          }
+        ).catch(() => {});
+        invalidateAuthUserCache(id);
+      } else {
+        status = "Suspended";
+      }
     } else if (u.status === "Deactivated") {
       status = "Deactivated";
     } else if (u.status === "Expired") {
@@ -385,7 +404,23 @@ export async function suspendAdminUserService(id: string): Promise<AdminUserResp
 
   await UserModel.findByIdAndUpdate(
     id,
-    { $set: { status: newStatus } },
+    {
+      $set:
+        newStatus === "Active"
+          ? {
+              status: "Active",
+              failedLoginAttempts: 0,
+              failedOtpAttempts: 0,
+              suspendedUntil: null,
+              suspensionReason: "",
+              autoSuspendedAt: null,
+            }
+          : {
+              status: newStatus,
+              suspensionReason: "Suspended by administrator",
+              autoSuspendedAt: null,
+            },
+    },
     { new: true }
   );
   invalidateAuthUserCache(id);

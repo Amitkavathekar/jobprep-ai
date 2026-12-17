@@ -44,6 +44,7 @@ function Toaster({
     <Sonner
       theme="dark"
       position={position}
+      duration={3000}
       closeButton
       data-module={isAdminModule ? "admin" : "user"}
       className={cn(
@@ -59,6 +60,7 @@ function Toaster({
         loading: <Loader2Icon className="size-4 shrink-0 animate-spin" />,
       }}
       toastOptions={{
+        duration: 3000,
         classNames: {
           toast:
             "group toast font-sans backdrop-blur-xl rounded-xl border shadow-2xl",

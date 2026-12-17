@@ -300,8 +300,7 @@ export default function AdminMembershipScreen({
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(5, 5, 16, 0.92)",
-            backdropFilter: "blur(8px)",
+            background: "#090919",
             zIndex: 9998,
             overflowY: "auto",
             padding: 24,

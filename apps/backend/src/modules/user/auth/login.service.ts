@@ -5,6 +5,12 @@ import { comparePassword } from "../../../shared/utils/password.util";
 import { generateToken } from "../../../shared/utils/jwt.utils";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
+import {
+  buildSuspensionMessage,
+  recordFailedAuthAttempt,
+  resetFailedAuthAttempts,
+  resolveAndAutoUnlockSuspension,
+} from "./account-lock.util";
 
 export const loginUser = async (data: LoginUserInput) => {
   const email = data.email.trim().toLowerCase();
@@ -50,9 +56,10 @@ export const loginUser = async (data: LoginUserInput) => {
     );
   }
 
-  if (user.status === "Suspended") {
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended) {
     throw new UnauthorizedError(
-      "Your account has been suspended. Please contact support."
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
     );
   }
 
@@ -62,8 +69,16 @@ export const loginUser = async (data: LoginUserInput) => {
   );
 
   if (!passwordMatch) {
-    throw new UnauthorizedError("Invalid email or password");
+    const attemptResult = await recordFailedAuthAttempt(user, "password");
+    if (attemptResult.suspended && attemptResult.message) {
+      throw new UnauthorizedError(attemptResult.message);
+    }
+    throw new UnauthorizedError(
+      `Invalid email or password. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+    );
   }
+
+  await resetFailedAuthAttempts(user, ["password", "otp"]);
 
   // Generate jwt token
   const token = generateToken({

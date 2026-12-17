@@ -3,7 +3,6 @@
 import api, { getApiBaseUrl } from "@/lib/axios";
 import {
   getSafeRedirectPath,
-  getStoredUser,
   isAuthenticated,
   persistAuthSession,
   syncAuthSessionFromStorage,
@@ -83,27 +82,22 @@ const registerSchema = z
 type LoginFormData = z.infer<typeof loginSchema>;
 type RegisterFormData = z.infer<typeof registerSchema>;
 
-function SearchParamsHandler({ onError }: { onError: (error: string) => void }) {
+function SearchParamsHandler() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
     const errorParam = searchParams.get("error");
     if (errorParam) {
-      onError(errorParam);
+      toast.error(errorParam);
       return;
     }
 
     if (isAuthenticated()) {
       syncAuthSessionFromStorage();
-      const storedUser = getStoredUser<{ status?: string }>();
       const safeRedirect = getSafeRedirectPath(searchParams.get("redirect"));
-      const destination =
-        storedUser?.status === "Deactivated"
-          ? "/profile/danger-zone"
-          : safeRedirect || "/dashboard";
-      window.location.replace(destination);
+      window.location.replace(safeRedirect || "/dashboard");
     }
-  }, [searchParams, onError]);
+  }, [searchParams]);
 
   return null;
 }
@@ -111,7 +105,6 @@ function SearchParamsHandler({ onError }: { onError: (error: string) => void }) 
 export default function AuthCard({ type }: AuthCardProps) {
   const isLogin = type === "login";
   const router = useRouter();
-  const [authError, setAuthError] = useState<string | null>(null);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showRegisterConfirmPassword, setShowRegisterConfirmPassword] = useState(false);
@@ -147,7 +140,6 @@ export default function AuthCard({ type }: AuthCardProps) {
 
   const onLogin = async (data: LoginFormData) => {
     try {
-      setAuthError(null);
       const response = await api.post("/auth/login", {
         email: data.email,
         password: data.password,
@@ -182,25 +174,20 @@ export default function AuthCard({ type }: AuthCardProps) {
       if (role === "admin") {
         toast.success("Welcome back, Admin!");
         window.location.assign("/dashboard");
-      } else if (user?.status === "Deactivated") {
-        toast.info("Your account is currently deactivated. Reactivate it in Danger Zone to continue.");
-        window.location.assign("/profile/danger-zone");
       } else {
         toast.success("Signed in successfully!");
         window.location.assign(redirectTarget || "/dashboard");
       }
     } catch (error: any) {
-    console.error("login error:", error);
-        const message =
+      console.error("login error:", error);
+      const message =
         error.response?.data?.message || "Invalid emailid or password";
-    setAuthError(message);
-    toast.error(message);
+      toast.error(message);
     }
   };
 
   const onRegister = async (data: RegisterFormData) => {
     try {
-      setAuthError(null);
       const response = await api.post("/auth/register", {
     
         fullName: data.fullName,
@@ -213,7 +200,6 @@ export default function AuthCard({ type }: AuthCardProps) {
     } catch (error: any) {
       const message =
         error.response?.data?.message || "Registration failed. Please try again.";
-      setAuthError(message);
       toast.error(message);
     }
   };
@@ -221,7 +207,7 @@ export default function AuthCard({ type }: AuthCardProps) {
   return (
     <main className="relative isolate flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#07071a] px-4 py-8 sm:px-5 sm:py-10">
       <Suspense fallback={null}>
-        <SearchParamsHandler onError={setAuthError} />
+        <SearchParamsHandler />
       </Suspense>
 
       <div className="z-10 mb-6 flex w-full max-w-sm items-center sm:absolute sm:top-6 sm:left-6 sm:mb-0 sm:w-auto">
@@ -281,13 +267,6 @@ export default function AuthCard({ type }: AuthCardProps) {
           </CardHeader>
 
           <CardContent className="px-4 pb-5 sm:px-5">
-
-            {authError && (
-              <div className="mb-4 rounded-lg bg-red-500/10 p-2.5 text-center text-xs text-red-400 border border-red-500/20">
-                {authError}
-              </div>
-            )}
-
             {/* LOGIN FORM */}
 
             {isLogin ? (

@@ -127,43 +127,6 @@ export async function changeUserPasswordApi(payload: {
   return res.data;
 }
 
-export async function toggleAccountStatusApi(
-  action?: "deactivate" | "reactivate"
-): Promise<{
-  success: boolean;
-  message: string;
-  data: {
-    status: string;
-    deactivatedAt?: string;
-    reactivatedAt?: string;
-    message: string;
-  };
-}> {
-  const res = await api.post("/users/account/toggle-status", action ? { action } : {});
-  if (res.data?.success && res.data.data) {
-    const newStatus = res.data.data.status;
-    const cachedUser = getCachedRequestValue<UserProfile>(REQUEST_CACHE_KEYS.USER_ME);
-    if (cachedUser) {
-      setCachedRequestValue(REQUEST_CACHE_KEYS.USER_ME, { ...cachedUser, status: newStatus });
-    }
-    if (typeof window !== "undefined") {
-      try {
-        const storedRaw = localStorage.getItem("user");
-        if (storedRaw) {
-          const parsed = JSON.parse(storedRaw);
-          localStorage.setItem(
-            "user",
-            JSON.stringify({ ...parsed, status: newStatus })
-          );
-        }
-      } catch {}
-      notifyUserProfileUpdated();
-    }
-    await fetchCurrentUserApi({ force: true });
-  }
-  return res.data;
-}
-
 export async function requestAccountDeletionApi(reason = ""): Promise<{
   success: boolean;
   message: string;

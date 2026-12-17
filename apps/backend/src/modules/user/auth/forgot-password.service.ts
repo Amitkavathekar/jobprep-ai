@@ -2,9 +2,16 @@ import { UserModel } from "../users/user.model";
 import { OtpModel } from "./otp.model";
 import { MailService } from "../../../services/mail.service";
 import { BadRequestError } from "../../../errors/BadRequestError";
+import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { NotFoundError } from "../../../errors/NotFoundError";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { ResetPasswordInput, SendOtpInput, VerifyOtpInput } from "./forgot-password.types";
+import {
+  buildSuspensionMessage,
+  recordFailedAuthAttempt,
+  resetFailedAuthAttempts,
+  resolveAndAutoUnlockSuspension,
+} from "./account-lock.util";
 
 export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   const email = data.email?.toLowerCase().trim();
@@ -19,6 +26,13 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   }
   if ((user as any).isDeleted || user.status === "Deleted") {
     throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  }
+
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended) {
+    throw new ForbiddenError(
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+    );
   }
 
   // Generate 6-digit numeric OTP
@@ -52,6 +66,19 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
     throw new BadRequestError("Email and 6-digit verification code are required");
   }
 
+  const user = await UserModel.findOne({ email });
+  if (user) {
+    if ((user as any).isDeleted || user.status === "Deleted") {
+      throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+    }
+    const suspensionState = await resolveAndAutoUnlockSuspension(user);
+    if (suspensionState.isSuspended) {
+      throw new ForbiddenError(
+        buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+      );
+    }
+  }
+
   const existingOtp = await OtpModel.findOne({
     email,
     otp,
@@ -59,7 +86,21 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
   });
 
   if (!existingOtp) {
+    if (user) {
+      const attemptResult = await recordFailedAuthAttempt(user, "otp");
+      if (attemptResult.suspended && attemptResult.message) {
+        await OtpModel.deleteMany({ email });
+        throw new ForbiddenError(attemptResult.message);
+      }
+      throw new BadRequestError(
+        `Invalid or expired verification code. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+      );
+    }
     throw new BadRequestError("Invalid or expired verification code");
+  }
+
+  if (user) {
+    await resetFailedAuthAttempts(user, ["otp"]);
   }
 
   return {
@@ -92,17 +133,6 @@ export const resetPassword = async (data: ResetPasswordInput) => {
     );
   }
 
-  // Verify OTP
-  const existingOtp = await OtpModel.findOne({
-    email,
-    otp,
-    expiresAt: { $gt: new Date() },
-  });
-
-  if (!existingOtp) {
-    throw new BadRequestError("Invalid or expired verification code");
-  }
-
   // Find user
   const user = await UserModel.findOne({ email });
   if (!user) {
@@ -112,9 +142,36 @@ export const resetPassword = async (data: ResetPasswordInput) => {
     throw new BadRequestError("This account has been deleted and can no longer be accessed.");
   }
 
-  // Hash new password and update user
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended) {
+    throw new ForbiddenError(
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+    );
+  }
+
+  // Verify OTP
+  const existingOtp = await OtpModel.findOne({
+    email,
+    otp,
+    expiresAt: { $gt: new Date() },
+  });
+
+  if (!existingOtp) {
+    const attemptResult = await recordFailedAuthAttempt(user, "otp");
+    if (attemptResult.suspended && attemptResult.message) {
+      await OtpModel.deleteMany({ email });
+      throw new ForbiddenError(attemptResult.message);
+    }
+    throw new BadRequestError(
+      `Invalid or expired verification code. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+    );
+  }
+
+  // Hash new password, reset failed attempt counters, and update user
   const passwordHash = await hashPassword(newPassword);
   user.passwordHash = passwordHash;
+  (user as any).failedLoginAttempts = 0;
+  (user as any).failedOtpAttempts = 0;
   await user.save();
 
   // Delete used OTP

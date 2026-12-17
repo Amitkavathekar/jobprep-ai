@@ -172,9 +172,9 @@ export default function UserDetailView({
         className="glass-card"
         style={{
           padding: 24,
-          background: 'rgba(255, 255, 255, 0.03)',
+          background: '#111026',
           borderRadius: 12,
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
         }}
       >
         <div
@@ -307,9 +307,9 @@ export default function UserDetailView({
           className="glass-card"
           style={{
             padding: 22,
-            background: 'rgba(255, 255, 255, 0.03)',
+            background: '#111026',
             borderRadius: 12,
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
           }}
         >
           <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 700, color: 'white' }}>
@@ -359,9 +359,9 @@ export default function UserDetailView({
           className="glass-card"
           style={{
             padding: 22,
-            background: 'rgba(255, 255, 255, 0.03)',
+            background: '#111026',
             borderRadius: 12,
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
           }}
         >
           <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 700, color: 'white' }}>

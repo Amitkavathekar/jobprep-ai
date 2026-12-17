@@ -470,7 +470,7 @@ export async function analyzeJdAndResume(
           : parsedData.skills;
       jobResumeDoc.work_experience =
         Array.isArray(jobResumeDoc.work_experience) &&
-        jobResumeDoc.work_experience.length > 0
+          jobResumeDoc.work_experience.length > 0
           ? jobResumeDoc.work_experience
           : parsedData.work_experience;
       jobResumeDoc.education =
@@ -483,12 +483,12 @@ export async function analyzeJdAndResume(
           : parsedData.projects;
       jobResumeDoc.certifications =
         Array.isArray(jobResumeDoc.certifications) &&
-        jobResumeDoc.certifications.length > 0
+          jobResumeDoc.certifications.length > 0
           ? jobResumeDoc.certifications
           : parsedData.certifications;
       jobResumeDoc.achievements =
         Array.isArray(jobResumeDoc.achievements) &&
-        jobResumeDoc.achievements.length > 0
+          jobResumeDoc.achievements.length > 0
           ? jobResumeDoc.achievements
           : parsedData.achievements;
       jobResumeDoc.resume_sections = parsedData.sections;
@@ -549,14 +549,15 @@ Return a valid JSON object matching this EXACT schema:
   "suggestions": [
     {
       "id": 1,
+      "section": "<Professional Summary | Work Experience | Projects | Skills | Education | Certifications>",
       "text": "<quantified, actionable resume bullet recommendation 1 tailored to this resume & JD>",
       "impact": "<high | medium | low>",
       "category": "<Impact | Keywords | Gaps | Leadership>"
     },
-    { "id": 2, "text": "<suggestion 2>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
-    { "id": 3, "text": "<suggestion 3>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
-    { "id": 4, "text": "<suggestion 4>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
-    { "id": 5, "text": "<suggestion 5>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" }
+    { "id": 2, "section": "<target resume section>", "text": "<suggestion 2>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
+    { "id": 3, "section": "<target resume section>", "text": "<suggestion 3>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
+    { "id": 4, "section": "<target resume section>", "text": "<suggestion 4>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" },
+    { "id": 5, "section": "<target resume section>", "text": "<suggestion 5>", "impact": "<high | medium | low>", "category": "<Impact | Keywords | Gaps | Leadership>" }
   ]
 }
 
@@ -617,17 +618,46 @@ Return ONLY the JSON object without markdown fences.
         detail: String(g.detail || "").trim(),
       }));
 
+  const inferSuggestionSection = (rawSection: unknown, text: string): string => {
+    const mapSection = (val: string): string => {
+      const v = val.toLowerCase();
+      if (/technical\s+skills|skills\s+list|skills\s+section/.test(v)) return "Skills";
+      if (/professional\s+summary|summary\s+section/.test(v)) return "Professional Summary";
+      if (/work\s+experience|experience\s+section/.test(v)) return "Work Experience";
+      if (/projects?\s+section|projects?\s+list|project\s+impact/.test(v)) return "Projects";
+      if (/summary|profile|headline|objective|about/.test(v)) return "Professional Summary";
+      if (/skill|stack|technolog|framework|language|tool|librar/.test(v)) return "Skills";
+      if (/project|portfolio|github|repo/.test(v)) return "Projects";
+      if (/work|experience|intern|employment|career|role/.test(v)) return "Work Experience";
+      if (/education|degree|university|college|academic|gpa/.test(v)) return "Education";
+      if (/certif|license|credential/.test(v)) return "Certifications";
+      if (/achiev|award|honor|accomplish/.test(v)) return "Achievements";
+      return "";
+    };
+    if (typeof rawSection === "string" && rawSection.trim()) {
+      const mapped = mapSection(rawSection);
+      if (mapped) return mapped;
+      return rawSection.trim();
+    }
+    return mapSection(text) || "Work Experience";
+  };
+
   const normalizeSuggestions = (items: any[]) =>
     items
       .filter((s: any) => s && typeof s.text === "string" && s.text.trim().length > 0)
-      .map((s: any, idx: number) => ({
-        id: idx + 1,
-        text: String(s.text).trim(),
-        impact: (["high", "medium", "low"].includes(String(s.impact).toLowerCase())
-          ? String(s.impact).toLowerCase()
-          : "medium") as "high" | "medium" | "low",
-        category: String(s.category || "Impact").trim(),
-      }));
+      .map((s: any, idx: number) => {
+        const cleanText = cleanSuggestionText(String(s.text));
+        return {
+          id: idx + 1,
+          section: inferSuggestionSection(s.section, cleanText),
+          text: cleanText,
+          impact: (["high", "medium", "low"].includes(String(s.impact).toLowerCase())
+            ? String(s.impact).toLowerCase()
+            : "medium") as "high" | "medium" | "low",
+          category: String(s.category || "Impact").trim(),
+        };
+      })
+      .filter((s) => s.text.length > 0);
 
   let workingPoints = Array.isArray(parsed.working_points)
     ? normalizeWorkingPoints(parsed.working_points)
@@ -672,7 +702,7 @@ Return ONLY valid JSON:
 {
   "additional_working_points": [<exactly ${needWorking} new specific working points>],
   "additional_gaps": [<exactly ${needGaps} new specific gap objects with {"area","severity","detail"}>],
-  "additional_suggestions": [<exactly ${needSuggestions} new specific suggestion objects with {"text","impact","category"}>]
+  "additional_suggestions": [<exactly ${needSuggestions} new specific suggestion objects with {"section","text","impact","category"}>]
 }
 `;
 
@@ -746,18 +776,18 @@ Return ONLY valid JSON:
     ? buildSectionsFromParsedResume(parsedData, keywords.matched)
     : Array.isArray(jobResumeDoc?.resume_sections) &&
       jobResumeDoc.resume_sections.length > 0
-    ? jobResumeDoc.resume_sections
-    : parseResumeSectionsFromRawText(resumeText, resumeFileName, keywords.matched);
+      ? jobResumeDoc.resume_sections
+      : parseResumeSectionsFromRawText(resumeText, resumeFileName, keywords.matched);
 
   const resumeSections = baseSections.map((sec: any) =>
     sec.isHeader
       ? sec
       : {
-          ...sec,
-          highlights: Array.from(
-            new Set([...(sec.highlights || []), ...keywords.matched])
-          ),
-        }
+        ...sec,
+        highlights: Array.from(
+          new Set([...(sec.highlights || []), ...keywords.matched])
+        ),
+      }
   );
 
   // Persist updates to existing JobResume (never duplicate) and save AiAnalysis
@@ -767,15 +797,19 @@ Return ONLY valid JSON:
   try {
     if (jobResumeDoc) {
       jobResumeDoc.job_description_raw = jobDescription;
-      jobResumeDoc.ats_score = score;
       await jobResumeDoc.save();
     } else {
+      const rawJobTitle = (parsedData?.job_title || "").trim();
+      const validJobTitle = /^(?:target\s*role|resume|n\/a|na|none|not\s*specified|untitled)$/i.test(rawJobTitle)
+        ? ""
+        : rawJobTitle;
       const createdJr = await JobResume.create({
         user_id: userObjectId,
         job_description_raw: jobDescription,
-        resume_title: parsedData?.personal_details?.full_name
-          ? `${parsedData.personal_details.full_name} - ${parsedData.job_title || "Resume"}`
-          : resumeFileName.replace(/\.[^/.]+$/, "") || "Resume",
+        resume_title: `${parsedData?.personal_details?.full_name ||
+          resumeFileName.replace(/\.[^/.]+$/, "").trim() ||
+          "Candidate"
+          } - ${validJobTitle || "[Job Role]"} - [Company Name]`,
         resume_summary: parsedData?.summary || "",
         total_experience: parsedData?.total_experience || 0,
         job_title: parsedData?.job_title || "",
@@ -795,7 +829,7 @@ Return ONLY valid JSON:
         file_name: resumeFileName,
         is_parsed: Boolean(parsedData),
         parsed_at: new Date(),
-        ats_score: score,
+        ats_score: 0,
       });
       jobResumeDoc = createdJr;
       jobResumeId = createdJr._id.toString();
@@ -1005,6 +1039,20 @@ export async function clearLatestAnalysis(userId?: string): Promise<void> {
   ]);
 }
 
+function stripLeadingBracketTag(text: string): string {
+  return String(text || "")
+    .replace(/^(?:\[\s*[^\]]+\s*\]\s*)+/g, "")
+    .trim();
+}
+
+function cleanSuggestionText(text: string): string {
+  const trimmed = String(text || "").trim();
+  const bulletMatch = trimmed.match(/^([•\-*]\s*)/);
+  const body = bulletMatch ? trimmed.slice(bulletMatch[0].length) : trimmed;
+  const stripped = stripLeadingBracketTag(body);
+  return bulletMatch ? `${bulletMatch[1]}${stripped}`.trim() : stripped;
+}
+
 export interface EditorSuggestionItem {
   id: number;
   section: string;
@@ -1045,8 +1093,8 @@ function collectEditableResumeSnippets(
       (Array.isArray(parsedResume.work_experience) && parsedResume.work_experience.length > 0
         ? parsedResume.work_experience
         : Array.isArray(parsedResume.workExperience) && parsedResume.workExperience.length > 0
-        ? parsedResume.workExperience
-        : pd.work_experience) || [];
+          ? parsedResume.workExperience
+          : pd.work_experience) || [];
 
     for (const exp of workExp) {
       const desc = String(exp?.description || "").trim();
@@ -1072,8 +1120,8 @@ function collectEditableResumeSnippets(
       const skills = Array.isArray(parsedResume.skills)
         ? parsedResume.skills
         : Array.isArray(pd.skills)
-        ? pd.skills
-        : [];
+          ? pd.skills
+          : [];
       if (skills.length > 0) {
         pushSnippet("Skills", skills.join(", "));
       }
@@ -1179,11 +1227,12 @@ ${snippetLinesPrompt}
 
 STRICT RULES:
 1. Return EXACTLY 5 suggestions (or fewer only if fewer than 5 snippets exist). Do NOT target the same snippet twice.
-2. Each suggestion's "original" MUST match one of the snippets above CHARACTER-FOR-CHARACTER (verbatim, including any leading "• " if present in the snippet).
+2. Each suggestion's "original" MUST match one of the snippets above CHARACTER-FOR-CHARACTER (verbatim, including any leading "• " if present in the snippet, and WITHOUT the bracketed "[Section Name]" label).
 3. Each suggestion's "suggested" MUST be a realistic, ATS-optimized rewrite of THAT exact "original" text:
    - Incorporate relevant missing/JD keywords only where truthful to the candidate's actual work/skills.
    - Replace weak/passive phrasing with strong ATS action verbs, clearer technical specificity, and better role alignment.
    - NEVER invent fake percentages, numbers, metrics (no fabricated "38%", "42%", "34%", etc.), or unrelated tools not supported by the candidate's resume/skills.
+   - NEVER include bracketed section prefixes like "[Professional Summary]", "[Work Experience]", "[Projects]", or "[Skills]" in "original" or "suggested".
    - Preserve leading "• " if the "original" starts with "• ".
 4. For "Skills", only suggest adding/organizing relevant ATS skills or clearer grouping aligned with the JD—never remove the candidate's real skills.
 5. "type" must be one of: "Impact", "Keywords", "Action Verbs", "Alignment", "ATS Clarity".
@@ -1240,8 +1289,8 @@ Return ONLY valid JSON:
       if (!item || typeof item.original !== "string" || typeof item.suggested !== "string") {
         continue;
       }
-      const rawOrig = item.original.trim();
-      const rawSuggested = item.suggested.trim();
+      const rawOrig = cleanSuggestionText(item.original);
+      const rawSuggested = cleanSuggestionText(item.suggested);
       if (!rawOrig || !rawSuggested || rawOrig === rawSuggested) continue;
 
       // Snap original to exact verbatim snippet so replacement on right-side preview is 100% exact
@@ -1317,8 +1366,8 @@ function buildPlainTextFromParsedAndSections(
     const skills = Array.isArray(parsedResume.skills)
       ? parsedResume.skills
       : Array.isArray(pd.skills)
-      ? pd.skills
-      : [];
+        ? pd.skills
+        : [];
     if (skills.length > 0) parts.push(skills.join(", "));
 
     const workExp = parsedResume.work_experience || parsedResume.workExperience || pd.work_experience || [];
@@ -1389,13 +1438,13 @@ export async function syncAnalysisResumeChanges(
 
   const appliedIds = Array.isArray(input.appliedSuggestionIds)
     ? Array.from(
-        new Set(
-          input.appliedSuggestionIds.filter((id): id is number => typeof id === "number" && Number.isFinite(id))
-        )
+      new Set(
+        input.appliedSuggestionIds.filter((id): id is number => typeof id === "number" && Number.isFinite(id))
       )
+    )
     : Array.isArray(doc.applied_suggestion_ids)
-    ? doc.applied_suggestion_ids
-    : [];
+      ? doc.applied_suggestion_ids
+      : [];
 
   const nextSections = Array.isArray(input.sections) ? input.sections : doc.parsed_resume?.sections || [];
   const pr = input.parsedResume && typeof input.parsedResume === "object" ? input.parsedResume : null;
@@ -1494,7 +1543,6 @@ export async function syncAnalysisResumeChanges(
       resume_sections: nextSections.length > 0 ? nextSections : undefined,
       parsed_data: pd,
       resume_raw_text: rebuiltRawText || undefined,
-      ats_score: nextScore,
     });
   }
 

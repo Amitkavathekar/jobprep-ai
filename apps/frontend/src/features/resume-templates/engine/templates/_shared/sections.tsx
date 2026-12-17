@@ -36,14 +36,7 @@ import { dateAlignOf, entryMetaOf, entryOrderOf, linkStyleOf, LOCATION_DATE_SEPA
 import { useLabel, type Label, type LabelText } from '@/features/resume-templates/engine/i18n/labels'
 import { useT } from '@/features/resume-templates/engine/i18n'
 import { keywordChunks } from '@/features/resume-templates/engine/lib/keywordChunks'
-import { validateJobRoleField, validateSkillField, validateTextContent } from '@/utils/resumeValidation'
-
-function validateCategoryName(v: string): string | null {
-  const trimmed = (v || '').trim()
-  if (!trimmed) return null
-  if (/^[\d\W_]+$/.test(trimmed)) return 'Category name cannot contain only numbers or symbols.'
-  return validateTextContent(trimmed, 'Skill Category')
-}
+import { validateJobRoleField } from '@/utils/resumeValidation'
 
 /**
  * A keyword list where each term is its own element.
@@ -2303,7 +2296,6 @@ function SkillsCompact({ doc, edit }: { doc: ResumeDocument; edit?: EditFn }) {
                 apply={(c, v) => {
                   c.skills[i].name = v
                 }}
-                validate={validateCategoryName}
                 className="rm-footer-label"
                 placeholder="Category"
                 chunk
@@ -2316,7 +2308,6 @@ function SkillsCompact({ doc, edit }: { doc: ResumeDocument; edit?: EditFn }) {
                   variant="inline"
                   items={s.keywords ?? []}
                   edit={edit}
-                  validate={validateSkillField}
                   setItem={(c, ki, v) => {
                     ;(c.skills[i].keywords ??= [])[ki] = v
                   }}
@@ -2475,7 +2466,6 @@ function Skills({
               apply={(c, v) => {
                 c.skills[i].name = v
               }}
-              validate={validateCategoryName}
               className="rm-skill-group-name"
               placeholder="Category"
               chunk
@@ -2519,7 +2509,6 @@ function Skills({
                 lead={!chipStyle && s.name && !stacked && !showMeter ? ': ' : ''}
                 items={s.keywords ?? []}
                 edit={edit}
-                validate={validateSkillField}
                 setItem={(c, ki, v) => {
                   ;(c.skills[i].keywords ??= [])[ki] = v
                 }}

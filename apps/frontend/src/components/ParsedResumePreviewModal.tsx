@@ -3,6 +3,7 @@
 import type { ReactNode } from "react"
 import { Award, ExternalLink, FileText, Globe, Mail, MapPin, Phone, Trophy, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { TemplateResumePreview } from "@/features/resume-templates/components/TemplateResumePreview"
 import {
   Tooltip,
   TooltipContent,
@@ -1493,7 +1494,7 @@ export function ParsedResumePreviewModal({
       <section
         aria-labelledby="parsed-resume-preview-title"
         aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12112b] shadow-2xl shadow-black/70"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12112b] shadow-2xl shadow-black/70"
         role="dialog"
       >
         {/* Header */}
@@ -1527,8 +1528,14 @@ export function ParsedResumePreviewModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-          <ParsedResumePreviewContent resume={resume} />
+        <div className="custom-scrollbar flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          <TemplateResumePreview
+            resume={resume}
+            templateId={resume.selected_template_id || "modern"}
+            sectionOrder={resume.parsed_data?.section_order}
+            editable={false}
+            hideTemplateMeta
+          />
         </div>
 
         {/* Footer */}

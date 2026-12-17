@@ -25,9 +25,10 @@ import {
   applyCVAurumDocumentToParsedResume,
 } from "@/features/resume-templates/adapter";
 import { TemplateRenderer } from "@/features/resume-templates/engine/templates/TemplateRenderer";
-import type {
-  EditFn,
-  MetaEditFn,
+import {
+  ValidationDisabledContext,
+  type EditFn,
+  type MetaEditFn,
 } from "@/features/resume-templates/engine/templates/_shared/Editable";
 import type { ResumeDocument } from "@/features/resume-templates/engine/types/document";
 import { PAGE_DIMENSIONS, MM_TO_PX } from "@/features/resume-templates/engine/types/metadata";
@@ -148,6 +149,8 @@ export interface TemplateResumePreviewProps {
   onRemoveSection?: (sectionKey: string, sectionTitle: string) => void;
   highlightTerms?: string[];
   latestAppliedTerm?: string | null;
+  hideTemplateMeta?: boolean;
+  disableValidation?: boolean;
   onToolbarStateChange?: (snapshot: ResumePreviewToolbarSnapshot) => void;
 }
 
@@ -219,6 +222,8 @@ export const TemplateResumePreview = memo(
         onRemoveSection,
         highlightTerms,
         latestAppliedTerm,
+        hideTemplateMeta = false,
+        disableValidation = false,
         onToolbarStateChange,
       },
       ref
@@ -1538,7 +1543,7 @@ export const TemplateResumePreview = memo(
 
   return (
     <div ref={containerRef} className={`flex w-full flex-col items-center ${className}`}>
-      {!editable && (
+      {!editable && !hideTemplateMeta && (
         <div className="mb-2.5 flex w-full items-center justify-between gap-2 text-[11px] text-slate-400">
           <span>
             Template: <strong className="text-violet-300">{tpl.name}</strong>
@@ -1650,16 +1655,18 @@ export const TemplateResumePreview = memo(
                 }}
               >
                 <div ref={sheetRef} style={{ width: A4_W, minHeight: A4_H }}>
-                  <TemplateRenderer
-                    doc={doc}
-                    mode={editable ? "preview" : "print"}
-                    edit={editable && onResumeChange ? handleEditContent : undefined}
-                    editMeta={editable && onResumeChange ? handleEditMeta : undefined}
-                    fitScale={1}
-                    onAddSection={editable ? onAddSection : undefined}
-                    onMoveSection={editable ? handleCanvasMoveSection : undefined}
-                    onRemoveSection={editable ? handleCanvasRemoveSection : undefined}
-                  />
+                  <ValidationDisabledContext.Provider value={disableValidation}>
+                    <TemplateRenderer
+                      doc={doc}
+                      mode={editable ? "preview" : "print"}
+                      edit={editable && onResumeChange ? handleEditContent : undefined}
+                      editMeta={editable && onResumeChange ? handleEditMeta : undefined}
+                      fitScale={1}
+                      onAddSection={editable ? onAddSection : undefined}
+                      onMoveSection={editable ? handleCanvasMoveSection : undefined}
+                      onRemoveSection={editable ? handleCanvasRemoveSection : undefined}
+                    />
+                  </ValidationDisabledContext.Provider>
                 </div>
               </div>
             </div>
@@ -1755,16 +1762,18 @@ export const TemplateResumePreview = memo(
                           } as React.CSSProperties
                         }
                       >
-                        <TemplateRenderer
-                          doc={doc}
-                          mode={editable ? "preview" : "print"}
-                          edit={editable && onResumeChange ? handleEditContent : undefined}
-                          editMeta={editable && onResumeChange ? handleEditMeta : undefined}
-                          fitScale={1}
-                          onAddSection={editable ? onAddSection : undefined}
-                          onMoveSection={editable ? handleCanvasMoveSection : undefined}
-                          onRemoveSection={editable ? handleCanvasRemoveSection : undefined}
-                        />
+                        <ValidationDisabledContext.Provider value={disableValidation}>
+                          <TemplateRenderer
+                            doc={doc}
+                            mode={editable ? "preview" : "print"}
+                            edit={editable && onResumeChange ? handleEditContent : undefined}
+                            editMeta={editable && onResumeChange ? handleEditMeta : undefined}
+                            fitScale={1}
+                            onAddSection={editable ? onAddSection : undefined}
+                            onMoveSection={editable ? handleCanvasMoveSection : undefined}
+                            onRemoveSection={editable ? handleCanvasRemoveSection : undefined}
+                          />
+                        </ValidationDisabledContext.Provider>
                       </div>
                     </div>
                   </div>

@@ -642,7 +642,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
       {/* Selected Candidate User Detail View Modal */}
       {selectedUserDetail && (
         <div
-          className="fixed inset-0 z-[10000] overflow-y-auto bg-[rgba(10,10,26,0.9)] p-4 backdrop-blur-md sm:p-6"
+          className="fixed inset-0 z-[10000] overflow-y-auto bg-[#090919] p-4 sm:p-6"
         >
           <div style={{ maxWidth: 1000, margin: "0 auto" }}>
             <UserDetailView
@@ -1408,10 +1408,7 @@ export default function AdminPanel({ onLogout, initialScreen = "admin-dashboard"
                         maxWidth: 48,
                         height: `${bar.heightPct}%`,
                         borderRadius: "8px 8px 0 0",
-                        background: bar.isHighlight
-                          ? "linear-gradient(180deg, #ec4899 0%, #a855f7 100%)"
-                          : "#1e1e3b",
-                        boxShadow: bar.isHighlight ? "0 0 20px rgba(236, 72, 153, 0.45)" : "none",
+                        background: "#1e1e3b",
                         transition: "all 0.3s ease",
                       }}
                     />

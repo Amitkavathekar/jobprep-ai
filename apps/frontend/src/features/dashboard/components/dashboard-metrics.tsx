@@ -68,11 +68,24 @@ export function DashboardMetrics() {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (!token) return
       try {
-        const result = await fetchLatestAiAnalysisApi()
-        const data = result?.data
-        if (data && typeof data.score === "number" && data.score > 0) {
-          setAtsScore(data.score)
-          setTargetRole(data.matchLevel || "Latest scan")
+        const [aiResult, atsHistoryRes] = await Promise.all([
+          fetchLatestAiAnalysisApi().catch(() => null),
+          api.get("/ats/history").catch(() => null),
+        ])
+        const aiData = aiResult?.data
+        const latestAtsScan = Array.isArray(atsHistoryRes?.data?.data?.scans)
+          ? atsHistoryRes.data.data.scans[0]
+          : null
+
+        const aiTime = aiData?.createdAt ? new Date(aiData.createdAt).getTime() : 0
+        const atsTime = latestAtsScan?.createdAt ? new Date(latestAtsScan.createdAt).getTime() : 0
+
+        if (latestAtsScan && typeof latestAtsScan.score === "number" && atsTime >= aiTime) {
+          setAtsScore(latestAtsScan.score)
+          setTargetRole(latestAtsScan.targetJobRole || "Latest ATS scan")
+        } else if (aiData && typeof aiData.score === "number" && aiData.score > 0) {
+          setAtsScore(aiData.score)
+          setTargetRole(aiData.matchLevel || "Latest scan")
         }
       } catch {}
     }
@@ -157,11 +170,13 @@ export function DashboardMetrics() {
     syncAllMetrics()
 
     window.addEventListener("jobprep_resumes_updated", fetchResumesCount)
+    window.addEventListener("ats-scans-updated", fetchLatestAnalysis)
     window.addEventListener("jobprep_interviews_updated", fetchInterviewsCount)
     window.addEventListener("subscription-usage-updated", fetchInterviewsCount)
     window.addEventListener("user-profile-updated", syncAllMetrics)
     return () => {
       window.removeEventListener("jobprep_resumes_updated", fetchResumesCount)
+      window.removeEventListener("ats-scans-updated", fetchLatestAnalysis)
       window.removeEventListener("jobprep_interviews_updated", fetchInterviewsCount)
       window.removeEventListener("subscription-usage-updated", fetchInterviewsCount)
       window.removeEventListener("user-profile-updated", syncAllMetrics)
@@ -183,7 +198,7 @@ export function DashboardMetrics() {
 
   const metrics = [
     {
-      label: "ATS Match",
+      label: "last Ats score",
       value: atsScore !== null ? String(atsScore) : "0",
       unit: "%",
       description: atsScore !== null ? targetRole || "Match Score" : "No scan yet",

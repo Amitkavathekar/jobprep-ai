@@ -80,6 +80,9 @@ function AdminUsersPageContent() {
     if (searchParams.get("tab") === "deletion-requests") {
       setSelectedUserDetail(null);
       setActiveTab("deletion-requests");
+    } else if (searchParams.get("status")) {
+      setSelectedUserDetail(null);
+      setActiveTab("directory");
     }
   }, [searchParams]);
 

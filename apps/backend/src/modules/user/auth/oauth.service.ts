@@ -4,6 +4,10 @@ import { BadRequestError } from "../../../errors/BadRequestError";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
 import { invalidateAdminUsersCache } from "../../admin/user/user.service";
+import {
+  buildSuspensionMessage,
+  resolveAndAutoUnlockSuspension,
+} from "./account-lock.util";
 
 // Helper function to find or create OAuth user in database
 async function findOrCreateOAuthUser(data: {
@@ -35,8 +39,11 @@ async function findOrCreateOAuthUser(data: {
     if ((user as any).isDeleted || user.status === "Deleted") {
       throw new BadRequestError("This account has been deleted and can no longer be accessed.");
     }
-    if (user.status === "Suspended") {
-      throw new BadRequestError("Your account has been suspended. Please contact support.");
+    const suspensionState = await resolveAndAutoUnlockSuspension(user);
+    if (suspensionState.isSuspended) {
+      throw new BadRequestError(
+        buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+      );
     }
     if (!user.providerId) {
       // Link existing account with OAuth provider if signed up via email previously

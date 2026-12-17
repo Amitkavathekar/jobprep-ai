@@ -102,9 +102,14 @@ export async function dismissUserNotificationApi(id: string): Promise<boolean> {
   return true;
 }
 
+export async function clearAllUserNotificationsApi(): Promise<boolean> {
+  await api.delete("/notifications/clear-all");
+  return true;
+}
+
 export interface AdminInboxNotificationItem {
   id: string;
-  type: "account_deletion" | "support_ticket";
+  type: "account_deletion" | "support_ticket" | "account_suspended";
   referenceId: string;
   title: string;
   message: string;
@@ -142,5 +147,10 @@ export async function markAdminInboxNotificationReadApi(id: string): Promise<boo
 
 export async function markAllAdminInboxNotificationsReadApi(): Promise<boolean> {
   await api.patch("/admin/notifications/inbox/read-all");
+  return true;
+}
+
+export async function clearAllAdminInboxNotificationsApi(): Promise<boolean> {
+  await api.delete("/admin/notifications/inbox/clear-all");
   return true;
 }

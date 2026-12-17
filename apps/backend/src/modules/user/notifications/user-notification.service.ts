@@ -390,3 +390,30 @@ export async function dismissUserNotificationService(userId: string, id: string)
 
   return updated;
 }
+
+export async function clearAllUserNotificationsService(userId: string) {
+  const now = new Date();
+  await UserNotificationModel.updateMany(
+    {
+      $and: [
+        { $or: buildUserAudienceFilter(userId) },
+        { dismissedBy: { $ne: String(userId) } },
+        {
+          $or: [
+            { expiresAt: null },
+            { expiresAt: { $exists: false } },
+            { expiresAt: { $gt: now } },
+          ],
+        },
+      ],
+    },
+    {
+      $addToSet: {
+        dismissedBy: String(userId),
+        readBy: String(userId),
+      },
+    }
+  );
+
+  return true;
+}

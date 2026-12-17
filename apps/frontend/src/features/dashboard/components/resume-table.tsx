@@ -2,27 +2,51 @@
 
 import {
   Check,
+  CheckCircle2,
   ChevronUp,
   Download,
   Eye,
   FilePenLine,
   FileText,
-  Globe,
   Loader2,
-  Mail,
-  MapPin,
-  Phone,
+  Pencil,
   Pin,
   Save,
   Trash2,
   X,
 } from "lucide-react"
-import { useEffect, useRef, useState, useMemo, useDeferredValue, memo } from "react"
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+} from "react"
 import { toast } from "sonner"
 import api from "@/lib/axios"
-import { fetchUserResumesApi } from "@/services/resumeService"
+import { clearLatestAiAnalysisCache } from "@/services/aiAnalysisService"
+import {
+  clearResumeListCache,
+  fetchUserResumesApi,
+} from "@/services/resumeService"
 import type { ExportSection } from "@/utils/resumeExport"
-import { validateModalResumeFields } from "@/utils/resumeValidation"
+import {
+  getVisibleSectionKeys,
+  type ParsedResumeRecord,
+} from "@/components/ParsedResumePreviewModal"
+import { TemplateResumePreview } from "@/features/resume-templates/components/TemplateResumePreview"
+import { mapParsedResumeToCVAurumDocument } from "@/features/resume-templates/adapter"
+import type { ResumeDocument } from "@/features/resume-templates/engine/types/document"
+import {
+  DEFAULT_TEMPLATE_ID,
+  appendAdditionalSectionToRecord,
+  attachSectionOrderToRecord,
+  buildOrderedSectionsFromRecord,
+  computeMovedSectionOrder,
+  stripSectionKeyFromRecord,
+} from "@/utils/resumeStructuredHelpers"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -100,9 +124,23 @@ export interface ResumeData {
   achievements?: string[]
   resume_sections?: ResumeSectionItem[]
   parsed_data?: {
+    personal_details?: ResumeData["personal_details"]
+    contact_info?: string
+    job_title?: string
+    summary?: string
+    skills?: string[]
     skill_categories?: Array<{ category?: string; items?: string[] }>
+    work_experience?: WorkExperienceItem[]
+    projects?: ProjectItem[]
+    education?: EducationItem[]
+    certifications?: CertificationItem[]
+    achievements?: string[]
     additional_sections?: Array<{ title?: string; content?: string }>
+    section_titles?: Record<string, string>
+    section_order?: string[]
   } | null
+  selected_template_id?: string
+  is_parsed?: boolean
   job_description_raw?: string
   resume_raw_text?: string
   ats_score?: number
@@ -113,6 +151,98 @@ export interface ResumeData {
 }
 
 const itemsPerPage = 4
+
+const PLACEHOLDER_ROLE_RE =
+  /^(?:target\s*role|resume|n\/a|na|none|not\s*specified|untitled(?:\s*resume)?)$/i
+
+function pickValidJobRole(...candidates: Array<string | undefined>): string {
+  for (const c of candidates) {
+    const trimmed = (c || "").trim()
+    if (trimmed && !PLACEHOLDER_ROLE_RE.test(trimmed)) {
+      return trimmed
+    }
+  }
+  return ""
+}
+
+function formatDashboardResumeTitle(resume: ResumeData): string {
+  const rawTitle = (resume.resume_title || "").trim()
+  const parts = rawTitle
+    .split(/\s+-\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+  if (parts.length >= 3) {
+    if (PLACEHOLDER_ROLE_RE.test(parts[1])) {
+      const realRole = pickValidJobRole(resume.job_title, resume.parsed_data?.job_title)
+      return `${parts[0]} - ${realRole || "[Job Role]"} - ${parts.slice(2).join(" - ")}`
+    }
+    return rawTitle
+  }
+
+  const namePart =
+    (resume.candidate_name || resume.personal_details?.full_name || "").trim() ||
+    parts[0] ||
+    (resume.file_name ? resume.file_name.replace(/\.[^/.]+$/, "").trim() : "") ||
+    "Candidate"
+  const rolePart =
+    pickValidJobRole(resume.job_title, resume.parsed_data?.job_title, parts[1]) ||
+    "[Job Role]"
+
+  return `${namePart} - ${rolePart} - [Company Name]`
+}
+
+function formatRelativeLastEdit(value?: string): { label: string; fullDateTime: string } {
+  if (!value) {
+    return { label: "Latest", fullDateTime: "Latest" }
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return { label: "Latest", fullDateTime: "Latest" }
+  }
+  const fullDateTime = `${date.toLocaleDateString()} · ${date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })}`
+  const diffMs = Math.max(0, Date.now() - date.getTime())
+  const diffMinutes = Math.floor(diffMs / 60_000)
+  if (diffMinutes < 1) {
+    return { label: "Just now", fullDateTime }
+  }
+  if (diffMinutes < 60) {
+    return {
+      label: diffMinutes === 1 ? "1 min ago" : `${diffMinutes} mins ago`,
+      fullDateTime,
+    }
+  }
+  const diffHours = Math.floor(diffMs / 3_600_000)
+  if (diffHours < 24) {
+    return {
+      label: diffHours === 1 ? "1 hour ago" : `${diffHours} hours ago`,
+      fullDateTime,
+    }
+  }
+  const diffDays = Math.floor(diffMs / 86_400_000)
+  if (diffDays < 30) {
+    return {
+      label: diffDays === 1 ? "1 day ago" : `${diffDays} days ago`,
+      fullDateTime,
+    }
+  }
+  const diffMonths = Math.floor(diffDays / 30)
+  if (diffMonths < 12) {
+    return {
+      label: diffMonths === 1 ? "1 month ago" : `${diffMonths} months ago`,
+      fullDateTime,
+    }
+  }
+  const diffYears = Math.floor(diffDays / 365)
+  return {
+    label: diffYears === 1 ? "1 year ago" : `${diffYears} years ago`,
+    fullDateTime,
+  }
+}
 
 export function ResumeTable() {
   const [resumes, setResumes] = useState<ResumeData[]>([])
@@ -127,12 +257,33 @@ export function ResumeTable() {
   } | null>(null)
   const [resumeToDelete, setResumeToDelete] = useState<ResumeData | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renamingValue, setRenamingValue] = useState("")
+  const [savingRenameId, setSavingRenameId] = useState<string | null>(null)
+  const [customRenamedIds, setCustomRenamedIds] = useState<Set<string>>(() => new Set())
+  const [, setTimeTick] = useState(0)
+  const cancellingRenameRef = useRef(false)
 
-  const fetchResumes = async () => {
+  const fetchResumes = async (force = false) => {
     try {
       setLoading(true)
-      const list = await fetchUserResumesApi<ResumeData>()
-      setResumes(list)
+      const list = await fetchUserResumesApi<ResumeData>({ force })
+      const realResumes = list.filter((r) =>
+        Boolean(
+          r.is_parsed ||
+            r.file_name?.trim() ||
+            r.resume_raw_text?.trim() ||
+            r.resume_summary?.trim() ||
+            (r.resume_sections && r.resume_sections.length > 0) ||
+            (r.work_experience && r.work_experience.length > 0) ||
+            (r.skills && r.skills.length > 0) ||
+            (r.education && r.education.length > 0) ||
+            (r.projects && r.projects.length > 0) ||
+            (r.certifications && r.certifications.length > 0) ||
+            (r.achievements && r.achievements.length > 0)
+        )
+      )
+      setResumes(realResumes)
     } catch (err) {
       console.error("Failed to fetch resumes:", err)
       setResumes([])
@@ -142,13 +293,22 @@ export function ResumeTable() {
   }
 
   useEffect(() => {
+    const interval = window.setInterval(() => {
+      setTimeTick((tick) => tick + 1)
+    }, 30_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  useEffect(() => {
     fetchResumes()
     const handleUpdated = () => {
-      fetchResumes()
+      fetchResumes(true)
     }
     window.addEventListener("jobprep_resumes_updated", handleUpdated)
+    window.addEventListener("ats-scans-updated", handleUpdated)
     return () => {
       window.removeEventListener("jobprep_resumes_updated", handleUpdated)
+      window.removeEventListener("ats-scans-updated", handleUpdated)
     }
   }, [])
 
@@ -159,12 +319,14 @@ export function ResumeTable() {
     if (!deferredSearchQuery.trim()) return resumes
     const query = deferredSearchQuery.toLowerCase().trim()
     return resumes.filter((r) => {
+      const displayTitle = formatDashboardResumeTitle(r).toLowerCase()
       const title = (r.resume_title || "").toLowerCase()
       const job = (r.job_title || "").toLowerCase()
       const candidate = (r.candidate_name || "").toLowerCase()
       const company = (r.latest_company_name || "").toLowerCase()
       const skillsStr = (r.skills || []).join(" ").toLowerCase()
       return (
+        displayTitle.includes(query) ||
         title.includes(query) ||
         job.includes(query) ||
         candidate.includes(query) ||
@@ -182,6 +344,57 @@ export function ResumeTable() {
   const notifyResumesUpdated = () => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("jobprep_resumes_updated"))
+    }
+  }
+
+  const startInlineRename = (resume: ResumeData, currentDisplayTitle: string) => {
+    cancellingRenameRef.current = false
+    setRenamingId(resume._id)
+    setRenamingValue(currentDisplayTitle)
+  }
+
+  const cancelInlineRename = () => {
+    cancellingRenameRef.current = true
+    setRenamingId(null)
+    setRenamingValue("")
+  }
+
+  const commitInlineRename = async (resume: ResumeData, fallbackTitle: string) => {
+    if (cancellingRenameRef.current) {
+      cancellingRenameRef.current = false
+      return
+    }
+    if (renamingId !== resume._id) return
+
+    const nextTitle = renamingValue.trim()
+    setRenamingId(null)
+
+    if (!nextTitle || nextTitle === fallbackTitle) {
+      return
+    }
+
+    setSavingRenameId(resume._id)
+    try {
+      const res = await api.put(`/resume/${resume._id}`, {
+        resume_title: nextTitle,
+        skipValidation: true,
+      })
+      if (res.data?.success && res.data.data) {
+        setCustomRenamedIds((prev) => new Set(prev).add(resume._id))
+        const updatedDoc = res.data.data as ResumeData
+        setResumes((current) =>
+          current.map((r) => (r._id === resume._id ? updatedDoc : r))
+        )
+        clearResumeListCache()
+        clearLatestAiAnalysisCache()
+        toast.success("Resume name updated")
+      } else {
+        toast.error(res.data?.message || "Failed to rename resume")
+      }
+    } catch {
+      toast.error("Failed to rename resume")
+    } finally {
+      setSavingRenameId(null)
     }
   }
 
@@ -233,10 +446,32 @@ export function ResumeTable() {
 
   const exportResume = async (
     resume: ResumeData,
-    format: "pdf" | "docx" | "txt" = "txt"
+    format: "pdf" | "docx" | "txt" = "txt",
+    templateDocOverride?: ResumeDocument | null
   ) => {
     const safeTitle = (resume.resume_title || "Resume").replace(/[^a-z0-9_-]+/gi, "_")
     const candidateHeading = resume.candidate_name || resume.resume_title || "Resume"
+
+    if (format === "pdf") {
+      try {
+        const templateId = resume.selected_template_id || DEFAULT_TEMPLATE_ID
+        const cvaDoc =
+          templateDocOverride && templateDocOverride.metadata?.template === templateId
+            ? templateDocOverride
+            : mapParsedResumeToCVAurumDocument(
+                resumeDataToParsedRecord(resume),
+                templateId,
+                resume.parsed_data?.section_order
+              )
+        const { exportTemplatePdf } = await import("@/features/resume-templates/pdfExport")
+        await exportTemplatePdf(cvaDoc, safeTitle)
+        toast.success(`Exported "${resume.resume_title}" as PDF`)
+      } catch (err: any) {
+        console.error("Dashboard template PDF export failed:", err)
+        toast.error(err?.message || "Failed to generate PDF.")
+      }
+      return
+    }
 
     if (format === "txt") {
       const lines: string[] = []
@@ -471,6 +706,7 @@ export function ResumeTable() {
               <thead>
                 <tr className="border-b border-white/10 text-[13px] font-semibold text-slate-200/80">
                   <th className="w-full px-3 py-3">Resume Name</th>
+                  <th className="w-px whitespace-nowrap px-3 py-3 text-center">ATS Score</th>
                   <th className="w-px whitespace-nowrap px-3 py-3 text-right">Created</th>
                   <th className="w-px whitespace-nowrap px-3 py-3 text-right">
                     Last edit <span aria-hidden="true">↓</span>
@@ -480,12 +716,16 @@ export function ResumeTable() {
               </thead>
               <tbody>
                 {visibleResumes.map((resume) => {
+                  const displayTitle = customRenamedIds.has(resume._id)
+                    ? resume.resume_title || formatDashboardResumeTitle(resume)
+                    : formatDashboardResumeTitle(resume)
+                  const isRenamingThis = renamingId === resume._id
+                  const isSavingThisRename = savingRenameId === resume._id
                   const createdDate = resume.createdAt
                     ? new Date(resume.createdAt).toLocaleDateString()
                     : "Recent"
-                  const updatedDate = resume.updatedAt
-                    ? new Date(resume.updatedAt).toLocaleDateString()
-                    : "Latest"
+                  const { label: updatedRelativeLabel, fullDateTime: updatedFullDateTime } =
+                    formatRelativeLastEdit(resume.updatedAt)
 
                   return (
                     <tr
@@ -493,37 +733,132 @@ export function ResumeTable() {
                       key={resume._id}
                     >
                       <td className="px-3 py-3.5 text-[13px] font-medium text-white">
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <button
-                                className="flex max-w-full items-center gap-2 text-left text-violet-300 hover:text-violet-200 hover:underline"
-                                onClick={() => setActiveModal({ resume, initialEditing: false })}
-                                type="button"
-                              >
-                                <FileText
-                                  aria-hidden="true"
-                                  className="size-4 shrink-0 text-slate-300/80"
+                        {isRenamingThis ? (
+                          <div className="flex max-w-[240px] items-center gap-1.5 sm:max-w-[300px]">
+                            <FileText
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-slate-300/80"
+                            />
+                            <input
+                              aria-label="Edit resume name"
+                              autoFocus
+                              className="min-w-0 flex-1 rounded-md border border-violet-400/60 bg-[#0d0c24] px-2 py-1 text-xs font-medium text-white outline-none focus:ring-1 focus:ring-violet-400"
+                              onBlur={() => void commitInlineRename(resume, displayTitle)}
+                              onChange={(e) => setRenamingValue(e.target.value)}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault()
+                                  void commitInlineRename(resume, displayTitle)
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault()
+                                  cancelInlineRename()
+                                }
+                              }}
+                              type="text"
+                              value={renamingValue}
+                            />
+                            <button
+                              aria-label="Save resume name"
+                              className="shrink-0 rounded-md p-1 text-emerald-400 transition hover:bg-emerald-500/15"
+                              onClick={() => void commitInlineRename(resume, displayTitle)}
+                              onMouseDown={(e) => e.preventDefault()}
+                              type="button"
+                            >
+                              <Check aria-hidden="true" className="size-3.5" />
+                            </button>
+                            <button
+                              aria-label="Cancel rename"
+                              className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-white/10 hover:text-rose-300"
+                              onClick={cancelInlineRename}
+                              onMouseDown={(e) => e.preventDefault()}
+                              type="button"
+                            >
+                              <X aria-hidden="true" className="size-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="group/name flex max-w-[190px] items-center gap-1.5 sm:max-w-[245px]">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left text-violet-300">
+                                    <FileText
+                                      aria-hidden="true"
+                                      className="size-4 shrink-0 text-slate-300/80"
+                                    />
+                                    <span className="min-w-0 flex-1 truncate">
+                                      {displayTitle}
+                                    </span>
+                                    {resume.is_pinned && (
+                                      <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
+                                    )}
+                                  </div>
+                                }
+                              />
+                              <TooltipContent side="top" sideOffset={6}>
+                                {displayTitle}
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {isSavingThisRename ? (
+                              <Loader2
+                                aria-hidden="true"
+                                className="size-3.5 shrink-0 animate-spin text-cyan-300"
+                              />
+                            ) : (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      aria-label={`Rename ${displayTitle}`}
+                                      className="shrink-0 rounded-md p-1 text-slate-400 opacity-0 transition group-hover/name:opacity-100 hover:bg-white/10 hover:text-cyan-300 focus:opacity-100"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        startInlineRename(resume, displayTitle)
+                                      }}
+                                      type="button"
+                                    >
+                                      <Pencil aria-hidden="true" className="size-3.5" />
+                                    </button>
+                                  }
                                 />
-                                <span className="truncate">{resume.resume_title || "Untitled Resume"}</span>
-                                {resume.is_pinned && (
-                                  <Pin className="size-3 shrink-0 fill-amber-400 text-amber-400" />
-                                )}
-                              </button>
-                            }
-                          />
-                          <TooltipContent side="top" sideOffset={6}>
-                            {`Preview ${resume.resume_title || "Untitled Resume"}`}
-                          </TooltipContent>
-                        </Tooltip>
+                                <TooltipContent side="top" sideOffset={6}>
+                                  Rename resume
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="whitespace-nowrap px-3 py-3.5 text-center">
+                        {typeof resume.ats_score === "number" && resume.ats_score > 0 ? (
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${
+                              resume.ats_score >= 80
+                                ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                                : resume.ats_score >= 60
+                                  ? "border-amber-400/30 bg-amber-400/10 text-amber-300"
+                                  : "border-rose-400/30 bg-rose-400/10 text-rose-300"
+                            }`}
+                          >
+                            {resume.ats_score}%
+                          </span>
+                        ) : (
+                          <span className="font-mono text-xs text-slate-500">—</span>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono text-xs text-slate-400">
                         {createdDate}
                       </td>
 
-                      <td className="whitespace-nowrap px-3 py-3.5 text-right text-xs text-slate-400">
-                        {updatedDate}
+                      <td
+                        className="whitespace-nowrap px-3 py-3.5 text-right text-xs text-slate-400"
+                        title={updatedFullDateTime}
+                      >
+                        {updatedRelativeLabel}
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3.5">
@@ -535,7 +870,12 @@ export function ResumeTable() {
                                 <Button
                                   aria-label={`Edit ${resume.resume_title}`}
                                   className="text-slate-300 hover:text-cyan-300"
-                                  onClick={() => setActiveModal({ resume, initialEditing: true })}
+                                  onClick={() =>
+                                    setActiveModal({
+                                      resume: { ...resume, resume_title: displayTitle },
+                                      initialEditing: true,
+                                    })
+                                  }
                                   size="icon-xs"
                                   variant="ghost"
                                 >
@@ -626,7 +966,7 @@ export function ResumeTable() {
 
                 {visibleResumes.length === 0 && (
                   <tr>
-                    <td className="py-8 text-center" colSpan={4}>
+                    <td className="py-8 text-center" colSpan={5}>
                       <EmptyState
                         icon={<FileText aria-hidden="true" className="size-6 text-violet-300" />}
                         title={searchQuery ? "No matching resumes found" : "No resumes saved yet"}
@@ -709,15 +1049,17 @@ export function ResumeTable() {
           initialEditing={activeModal.initialEditing}
           onClose={() => setActiveModal(null)}
           onExport={exportResume}
-          onSaved={(updatedResume) => {
+          onSaved={(updatedResume, isAutoSave) => {
             setResumes((current) =>
               current.map((r) => (r._id === updatedResume._id ? updatedResume : r))
             )
             setActiveModal((prev) =>
               prev ? { ...prev, resume: updatedResume } : null
             )
-            notifyResumesUpdated()
-            toast.success(`Resume "${updatedResume.resume_title}" updated successfully!`)
+            if (!isAutoSave) {
+              notifyResumesUpdated()
+              toast.success(`Resume "${updatedResume.resume_title}" updated successfully!`)
+            }
           }}
         />
       )}
@@ -789,8 +1131,12 @@ interface ResumePreviewEditModalProps {
   initialData: ResumeData
   initialEditing: boolean
   onClose: () => void
-  onSaved: (resume: ResumeData) => void
-  onExport: (resume: ResumeData, format: "pdf" | "docx" | "txt") => void
+  onSaved: (resume: ResumeData, isAutoSave?: boolean) => void
+  onExport: (
+    resume: ResumeData,
+    format: "pdf" | "docx" | "txt",
+    templateDocOverride?: ResumeDocument | null
+  ) => void
 }
 
 const EXPORT_FORMAT_OPTIONS = [
@@ -820,65 +1166,87 @@ const EXPORT_FORMAT_OPTIONS = [
   },
 ]
 
-const inlineDocInputClass =
-  "w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 -mx-1.5 text-white outline-none transition hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 focus:bg-white/[0.02]"
-
-function AutoResizeTextarea({
-  value,
-  onChange,
-  placeholder,
-  title,
-  className,
-}: {
-  value: string
-  onChange: (value: string) => void
-  placeholder?: string
-  title?: string
-  className?: string
-}) {
-  const ref = useRef<HTMLTextAreaElement | null>(null)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = "auto"
-    el.style.height = `${el.scrollHeight}px`
-  }, [value])
-
-  return (
-    <textarea
-      ref={ref}
-      rows={1}
-      title={title}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      className={`${className || ""} overflow-hidden resize-none`}
-    />
-  )
+function resumeDataToParsedRecord(data: ResumeData): ParsedResumeRecord {
+  const pd = data.parsed_data || undefined
+  return {
+    _id: data._id,
+    selected_template_id: data.selected_template_id || "",
+    resume_title: data.resume_title,
+    file_name: data.file_name,
+    candidate_name: data.candidate_name || data.personal_details?.full_name || "",
+    job_title: data.job_title || pd?.job_title || "",
+    contact_info: data.contact_info || pd?.contact_info || "",
+    personal_details: data.personal_details || pd?.personal_details,
+    resume_summary: data.resume_summary || pd?.summary || "",
+    skills: data.skills && data.skills.length > 0 ? data.skills : pd?.skills || [],
+    work_experience:
+      data.work_experience && data.work_experience.length > 0
+        ? data.work_experience
+        : pd?.work_experience || [],
+    projects:
+      data.projects && data.projects.length > 0 ? data.projects : pd?.projects || [],
+    education:
+      data.education && data.education.length > 0 ? data.education : pd?.education || [],
+    certifications:
+      data.certifications && data.certifications.length > 0
+        ? data.certifications
+        : pd?.certifications || [],
+    achievements:
+      data.achievements && data.achievements.length > 0
+        ? data.achievements
+        : pd?.achievements || [],
+    resume_sections: data.resume_sections || [],
+    parsed_data: pd
+      ? {
+          ...pd,
+          personal_details: pd.personal_details || data.personal_details,
+          contact_info: pd.contact_info || data.contact_info,
+          job_title: pd.job_title || data.job_title,
+          summary: pd.summary ?? data.resume_summary,
+          skills: pd.skills || data.skills,
+        }
+      : {
+          personal_details: data.personal_details,
+          contact_info: data.contact_info,
+          job_title: data.job_title,
+          summary: data.resume_summary,
+          skills: data.skills,
+        },
+  }
 }
 
-function renderContactItem(part: string, idx: number) {
-  const trimmed = part.trim()
-  if (!trimmed) return null
-  const isEmail = /@/.test(trimmed)
-  const isPhone = /\+?\d[\d\s()-]{6,}/.test(trimmed) && !/@/.test(trimmed) && !/^https?:/i.test(trimmed)
-  const isUrl = /^https?:\/\//i.test(trimmed) || /linkedin\.com|github\.com/i.test(trimmed)
-  const Icon = isEmail ? Mail : isPhone ? Phone : isUrl ? Globe : MapPin
-  const iconColor = isEmail
-    ? "text-violet-400"
-    : isPhone
-    ? "text-rose-400"
-    : isUrl
-    ? "text-cyan-400"
-    : "text-amber-400"
-
-  return (
-    <span key={idx} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
-      <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
-      <span>{trimmed}</span>
-    </span>
-  )
+function applyParsedRecordToResumeData(
+  base: ResumeData,
+  record: ParsedResumeRecord,
+  nextTitle?: string
+): ResumeData {
+  const pd = record.parsed_data || undefined
+  return {
+    ...base,
+    resume_title: (nextTitle ?? record.resume_title ?? base.resume_title) || "Untitled Resume",
+    selected_template_id:
+      record.selected_template_id ?? base.selected_template_id ?? "",
+    candidate_name:
+      record.candidate_name ?? record.personal_details?.full_name ?? base.candidate_name,
+    job_title: record.job_title ?? pd?.job_title ?? base.job_title,
+    contact_info: record.contact_info ?? pd?.contact_info ?? base.contact_info,
+    personal_details: record.personal_details ?? pd?.personal_details ?? base.personal_details,
+    resume_summary: record.resume_summary ?? pd?.summary ?? "",
+    skills: record.skills ?? pd?.skills ?? [],
+    work_experience: (record.work_experience ?? pd?.work_experience ?? []) as WorkExperienceItem[],
+    projects: (record.projects ?? pd?.projects ?? []) as ProjectItem[],
+    education: (record.education ?? pd?.education ?? []) as EducationItem[],
+    certifications: (record.certifications ?? pd?.certifications ?? []) as CertificationItem[],
+    achievements: record.achievements ?? pd?.achievements ?? [],
+    resume_sections: (record.resume_sections ?? base.resume_sections ?? []) as ResumeSectionItem[],
+    parsed_data: pd
+      ? ({
+          ...pd,
+          skill_categories: pd.skill_categories,
+          additional_sections: pd.additional_sections,
+        } as ResumeData["parsed_data"])
+      : base.parsed_data,
+  }
 }
 
 const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
@@ -888,219 +1256,269 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
   onSaved,
   onExport,
 }: ResumePreviewEditModalProps) {
+  const initialRecord = useMemo(
+    () => resumeDataToParsedRecord(initialData),
+    [initialData]
+  )
   const [isEditing, setIsEditing] = useState(initialEditing)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [dbSaveState, setDbSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle")
   const [formError, setFormError] = useState("")
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [exportFormat, setExportFormat] = useState<"pdf" | "docx" | "txt">("pdf")
   const [formatMenuOpen, setFormatMenuOpen] = useState(false)
-
-  // Editable resume fields
   const [resumeTitle, setResumeTitle] = useState(initialData.resume_title || "")
-  const [candidateName, setCandidateName] = useState(initialData.candidate_name || "")
-  const [contactInfo, setContactInfo] = useState(initialData.contact_info || "")
-  const [jobTitle, setJobTitle] = useState(initialData.job_title || "")
-  const [summary, setSummary] = useState(initialData.resume_summary || "")
-  const [skillsText, setSkillsText] = useState((initialData.skills || []).join(", "))
-
-  const [workExperiences, setWorkExperiences] = useState<WorkExperienceItem[]>(
-    initialData.work_experience && initialData.work_experience.length > 0
-      ? initialData.work_experience
-      : []
-  )
-  const [educations, setEducations] = useState<EducationItem[]>(
-    initialData.education && initialData.education.length > 0 ? initialData.education : []
-  )
-  const [projects, setProjects] = useState<ProjectItem[]>(
-    initialData.projects && initialData.projects.length > 0 ? initialData.projects : []
-  )
-  const [certifications, setCertifications] = useState<CertificationItem[]>(
-    initialData.certifications && initialData.certifications.length > 0
-      ? initialData.certifications
-      : []
-  )
-  const [achievementsText, setAchievementsText] = useState(
-    (initialData.achievements || []).join("\n")
-  )
-  const [resumeSections, setResumeSections] = useState<ResumeSectionItem[]>(
-    initialData.resume_sections && initialData.resume_sections.length > 0
-      ? initialData.resume_sections
-      : []
+  const [draftRecord, setDraftRecord] = useState<ParsedResumeRecord>(initialRecord)
+  const [sectionOrder, setSectionOrder] = useState<string[]>(() =>
+    getVisibleSectionKeys(initialRecord, initialRecord.parsed_data?.section_order)
   )
 
-  const markDirty = (clearFieldKey?: string) => {
-    if (!hasUnsavedChanges) setHasUnsavedChanges(true)
-    if (formError) setFormError("")
-    if (clearFieldKey && fieldErrors[clearFieldKey]) {
-      setFieldErrors((prev) => {
-        const next = { ...prev }
-        delete next[clearFieldKey]
-        return next
-      })
-    }
-  }
+  const draftRecordRef = useRef<ParsedResumeRecord>(draftRecord)
+  const sectionOrderRef = useRef<string[]>(sectionOrder)
+  const resumeTitleRef = useRef<string>(resumeTitle)
+  const activeTemplateDocRef = useRef<ResumeDocument | null>(null)
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hasUnsavedChangesRef = useRef<boolean>(false)
+  const persistChangesRef = useRef<(isAutoSave?: boolean, skipBlur?: boolean) => Promise<ResumeData | null>>(
+    async () => null
+  )
 
-  const buildDraftResume = (): ResumeData => {
-    const skillsArray = skillsText
-      .split(/[,\n]/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+  useEffect(() => {
+    draftRecordRef.current = draftRecord
+    sectionOrderRef.current = sectionOrder
+    resumeTitleRef.current = resumeTitle
+  }, [draftRecord, sectionOrder, resumeTitle])
 
-    const achievementsArray = achievementsText
-      .split(/\r?\n/)
-      .map((a) => a.replace(/^[•\-\*]\s*/, "").trim())
-      .filter(Boolean)
+  const persistChanges = useCallback(
+    async (isAutoSave = false, skipBlur = false): Promise<ResumeData | null> => {
+      if (
+        !skipBlur &&
+        typeof document !== "undefined" &&
+        document.activeElement instanceof HTMLElement
+      ) {
+        document.activeElement.blur()
+        await new Promise((r) => setTimeout(r, 0))
+      }
 
-    return {
-      ...initialData,
-      resume_title: resumeTitle.trim() || initialData.resume_title || "Untitled Resume",
-      candidate_name: candidateName.trim(),
-      contact_info: contactInfo.trim(),
-      job_title: jobTitle.trim(),
-      resume_summary: summary.trim(),
-      skills: skillsArray,
-      work_experience: workExperiences.filter((w) => w.company.trim() || w.position.trim()),
-      education: educations.filter((edu) => edu.degree.trim() || edu.institution.trim()),
-      projects: projects.filter((p) => p.name.trim()),
-      certifications: certifications.filter((c) => c.name.trim()),
-      achievements: achievementsArray,
-      resume_sections: resumeSections.filter((s) => s.title.trim() || s.content.trim()),
-    }
-  }
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
 
-  const persistChanges = async (): Promise<ResumeData | null> => {
-    const validation = validateModalResumeFields({
-      resumeTitle,
-      candidateName,
-      jobTitle,
-      contactInfo,
-      contactParts,
-      summary,
-      skillsText,
-      workExperiences,
-      educations,
-      projects,
-      certifications,
-      achievementsText,
-      resumeSections,
-    })
+      const trimmedTitle =
+        resumeTitleRef.current.trim() || initialData.resume_title || "Untitled Resume"
+      const latestRecord = draftRecordRef.current
 
-    if (!validation.isValid) {
-      setFieldErrors(validation.fieldErrors)
-      setFormError(validation.errors[0].message)
-      toast.error(validation.errors[0].message)
-      return null
-    }
+      if (!isAutoSave) setSubmitting(true)
+      setDbSaveState("saving")
+      setFormError("")
 
-    setFieldErrors({})
-    setSubmitting(true)
+      try {
+        const orderedSections = buildOrderedSectionsFromRecord(
+          latestRecord,
+          sectionOrderRef.current
+        )
+        const payload: Record<string, unknown> = {
+          resume_title: trimmedTitle,
+          candidate_name:
+            latestRecord.candidate_name ?? latestRecord.personal_details?.full_name ?? "",
+          job_title: latestRecord.job_title ?? latestRecord.parsed_data?.job_title ?? "",
+          contact_info:
+            latestRecord.contact_info ?? latestRecord.parsed_data?.contact_info ?? "",
+          personal_details:
+            latestRecord.personal_details ?? latestRecord.parsed_data?.personal_details,
+          resume_summary:
+            latestRecord.resume_summary ?? latestRecord.parsed_data?.summary ?? "",
+          skills: latestRecord.skills ?? latestRecord.parsed_data?.skills ?? [],
+          work_experience:
+            latestRecord.work_experience ?? latestRecord.parsed_data?.work_experience ?? [],
+          education: latestRecord.education ?? latestRecord.parsed_data?.education ?? [],
+          projects: latestRecord.projects ?? latestRecord.parsed_data?.projects ?? [],
+          certifications:
+            latestRecord.certifications ?? latestRecord.parsed_data?.certifications ?? [],
+          achievements:
+            latestRecord.achievements ?? latestRecord.parsed_data?.achievements ?? [],
+          resume_sections:
+            orderedSections.length > 0 ? orderedSections : latestRecord.resume_sections,
+          parsed_data: latestRecord.parsed_data,
+          selected_template_id:
+            latestRecord.selected_template_id || initialData.selected_template_id || "",
+          skipValidation: true,
+        }
+
+        const res = await api.put(`/resume/${initialData._id}`, payload)
+        if (res.data?.success && res.data.data) {
+          if (draftRecordRef.current === latestRecord) {
+            hasUnsavedChangesRef.current = false
+            setHasUnsavedChanges(false)
+          }
+          setDbSaveState("saved")
+          clearResumeListCache()
+          clearLatestAiAnalysisCache()
+          onSaved(res.data.data, isAutoSave)
+          return res.data.data
+        }
+        setDbSaveState("error")
+        setFormError(res.data?.message || "Failed to save resume.")
+        return null
+      } catch (err: any) {
+        const msg =
+          err.response?.data?.message || err.message || "An error occurred while saving."
+        setDbSaveState("error")
+        setFormError(msg)
+        toast.error(msg)
+        return null
+      } finally {
+        if (!isAutoSave) setSubmitting(false)
+      }
+    },
+    [initialData._id, initialData.resume_title, initialData.selected_template_id, onSaved]
+  )
+
+  useEffect(() => {
+    persistChangesRef.current = persistChanges
+  }, [persistChanges])
+
+  const scheduleAutoSave = useCallback(() => {
+    hasUnsavedChangesRef.current = true
+    setHasUnsavedChanges(true)
     setFormError("")
+    setDbSaveState("saving")
 
-    try {
-      const draft = buildDraftResume()
-      const payload: Record<string, unknown> = {
-        resume_title: draft.resume_title,
-        candidate_name: draft.candidate_name,
-        contact_info: draft.contact_info,
-        job_title: draft.job_title || "",
-        latest_company_name: draft.latest_company_name,
-        total_experience: draft.total_experience,
-        resume_summary: draft.resume_summary,
-        skills: draft.skills,
-        work_experience: draft.work_experience,
-        education: draft.education,
-        projects: draft.projects,
-        certifications: draft.certifications,
-        achievements: draft.achievements,
-      }
-
-      if ((draft.work_experience?.length || 0) === 0 && draft.resume_sections?.length) {
-        payload.resume_sections = draft.resume_sections
-      }
-
-      const res = await api.put(`/resume/${initialData._id}`, payload)
-      if (res.data?.success && res.data.data) {
-        setHasUnsavedChanges(false)
-        setFieldErrors({})
-        onSaved(res.data.data)
-        return res.data.data
-      }
-      setFormError(res.data?.message || "Failed to save resume.")
-      return null
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.message || err.message || "An error occurred while saving."
-      setFormError(msg)
-      toast.error(msg)
-      return null
-    } finally {
-      setSubmitting(false)
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
     }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null
+      void persistChangesRef.current(true, true)
+    }, 500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+      if (hasUnsavedChangesRef.current) {
+        void persistChangesRef.current(true, true)
+      }
+    }
+  }, [])
+
+  const handleClose = async () => {
+    if (submitting) return
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    if (hasUnsavedChangesRef.current) {
+      await persistChanges(true, true)
+    }
+    onClose()
   }
+
+  const handleStructuredResumeChange = useCallback(
+    (updated: ParsedResumeRecord) => {
+      const nextOrder = getVisibleSectionKeys(updated, sectionOrderRef.current)
+      draftRecordRef.current = updated
+      sectionOrderRef.current = nextOrder
+      setDraftRecord(updated)
+      setSectionOrder(nextOrder)
+      scheduleAutoSave()
+    },
+    [scheduleAutoSave]
+  )
+
+  const handleMoveStructuredSection = useCallback(
+    (sectionKey: string, direction: "up" | "down") => {
+      const currentRecord = draftRecordRef.current
+      const nextOrder = computeMovedSectionOrder(
+        currentRecord,
+        sectionOrderRef.current,
+        sectionKey,
+        direction
+      )
+      if (!nextOrder) return
+      const nextRecord = attachSectionOrderToRecord(currentRecord, nextOrder)
+      draftRecordRef.current = nextRecord
+      sectionOrderRef.current = nextOrder
+      setSectionOrder(nextOrder)
+      setDraftRecord(nextRecord)
+      scheduleAutoSave()
+    },
+    [scheduleAutoSave]
+  )
+
+  const handleRemoveStructuredSection = useCallback(
+    (sectionKey: string, sectionTitle: string) => {
+      const currentRecord = draftRecordRef.current
+      if (!confirm(`Remove "${sectionTitle}" section?`)) return
+      const stripped = stripSectionKeyFromRecord(currentRecord, sectionKey)
+      const nextOrder = getVisibleSectionKeys(
+        stripped,
+        sectionOrderRef.current.filter((k) => k !== sectionKey)
+      )
+      const nextRecord = attachSectionOrderToRecord(stripped, nextOrder)
+      draftRecordRef.current = nextRecord
+      sectionOrderRef.current = nextOrder
+      setSectionOrder(nextOrder)
+      setDraftRecord(nextRecord)
+      scheduleAutoSave()
+      toast.info(`Removed "${sectionTitle}" section.`)
+    },
+    [scheduleAutoSave]
+  )
+
+  const handleAddSection = useCallback(() => {
+    const currentRecord = draftRecordRef.current
+    const appended = appendAdditionalSectionToRecord(currentRecord)
+    const nextOrder = getVisibleSectionKeys(appended, sectionOrderRef.current)
+    const nextRecord = attachSectionOrderToRecord(appended, nextOrder)
+    draftRecordRef.current = nextRecord
+    sectionOrderRef.current = nextOrder
+    setSectionOrder(nextOrder)
+    setDraftRecord(nextRecord)
+    scheduleAutoSave()
+    toast.info("Added new section to your resume.")
+  }, [scheduleAutoSave])
 
   const handleSaveAndExport = async () => {
-    if (isEditing || hasUnsavedChanges) {
-      const saved = await persistChanges()
+    if (isEditing || hasUnsavedChanges || hasUnsavedChangesRef.current) {
+      const saved = await persistChanges(false, false)
       if (!saved) return
       setIsEditing(false)
-      onExport(saved, exportFormat)
+      onExport(saved, exportFormat, activeTemplateDocRef.current)
       return
     }
-    onExport(buildDraftResume(), exportFormat)
+    const currentDraft = applyParsedRecordToResumeData(
+      initialData,
+      draftRecordRef.current,
+      resumeTitle.trim()
+    )
+    onExport(currentDraft, exportFormat, activeTemplateDocRef.current)
   }
 
-  const currentSkills = skillsText
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  const currentAchievements = achievementsText
-    .split(/\r?\n/)
-    .map((a) => a.replace(/^[•\-\*]\s*/, "").trim())
-    .filter(Boolean)
-
-  const contactParts = contactInfo
-    ? contactInfo
-        .split(/\s*[·|]\s*/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : []
-
-  const knownStructuredTitles = new Set([
-    "professional summary",
-    "summary",
-    "work experience",
-    "skills",
-    "key skills",
-    "technical skills",
-    "projects",
-    "education",
-    "certifications",
-    "achievements & awards",
-    "achievements",
-  ])
-
-  const extraSections = resumeSections.filter((sec) => {
-    if (sec.isHeader || (!sec.title?.trim() && !sec.content?.trim())) return false
-    if (workExperiences.length === 0) return true
-    const lowerTitle = (sec.title || "").trim().toLowerCase()
-    return !knownStructuredTitles.has(lowerTitle)
-  })
-
-  const showFallbackSections = extraSections.length > 0
+  const activeTemplateId =
+    draftRecord.selected_template_id ||
+    initialData.selected_template_id ||
+    DEFAULT_TEMPLATE_ID
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#07071a]/80 p-4 backdrop-blur-md"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose()
+        if (e.target === e.currentTarget && !submitting) void handleClose()
       }}
     >
       <section
         aria-labelledby="resume-modal-title"
         aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12112b] shadow-2xl shadow-black/70"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12112b] shadow-2xl shadow-black/70"
         role="dialog"
       >
         {/* Top Modal Header */}
@@ -1114,17 +1532,14 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
                   type="text"
                   value={resumeTitle}
                   onChange={(e) => {
-                    setResumeTitle(e.target.value)
-                    markDirty("resumeTitle")
+                    const nextVal = e.target.value
+                    resumeTitleRef.current = nextVal
+                    setResumeTitle(nextVal)
+                    scheduleAutoSave()
                   }}
                   placeholder="Untitled Resume"
-                  className={`w-full rounded-lg border bg-white/[0.04] px-3 py-1.5 text-sm font-bold text-white outline-none transition focus:border-violet-400 ${
-                    fieldErrors.resumeTitle ? "border-rose-500/70" : "border-white/15"
-                  }`}
+                  className="w-full rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-sm font-bold text-white outline-none transition focus:border-violet-400"
                 />
-                {fieldErrors.resumeTitle && (
-                  <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.resumeTitle}</p>
-                )}
               </div>
             ) : (
               <h2
@@ -1134,14 +1549,29 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
                 {resumeTitle || initialData.resume_title || "Untitled Resume"}
               </h2>
             )}
+            {dbSaveState === "saving" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
+                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                Saving...
+              </span>
+            )}
+            {dbSaveState === "saved" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                <CheckCircle2 className="h-2.5 w-2.5" />
+                Saved
+              </span>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               disabled={submitting}
-              onClick={() => {
+              onClick={async () => {
                 setFormatMenuOpen(false)
+                if (isEditing && hasUnsavedChangesRef.current) {
+                  await persistChanges(true, false)
+                }
                 setIsEditing((prev) => !prev)
               }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
@@ -1166,7 +1596,7 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
               aria-label="Close resume modal"
               className="text-slate-300 hover:text-white"
               disabled={submitting}
-              onClick={onClose}
+              onClick={() => void handleClose()}
               size="icon-sm"
               variant="ghost"
             >
@@ -1175,24 +1605,7 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
           </div>
         </div>
 
-        {/* Mode Indicator Banner */}
-        <div className="flex justify-center px-6 pt-4">
-          {isEditing ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-4 py-1.5 text-center text-xs text-violet-200">
-              <FilePenLine aria-hidden="true" className="size-3.5 shrink-0 text-violet-300" />
-              <span>
-                Edit Mode Enabled: Click any text directly inside the resume to edit inline
-              </span>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-center text-xs text-emerald-300">
-              <Eye aria-hidden="true" className="size-3.5 shrink-0 text-emerald-400" />
-              <span>
-                View-Only Mode: Previewing resume. Click &quot;Enable Editing&quot; to make changes.
-              </span>
-            </div>
-          )}
-        </div>
+    
 
         {formError && (
           <div className="mx-6 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
@@ -1200,742 +1613,58 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
           </div>
         )}
 
-        {/* Scrollable Document Container (Unified View & Seamless Inline Edit UI) */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-          <div className="space-y-6 rounded-2xl border border-white/10 bg-[#0d0c24] p-4 sm:p-8">
-            {/* Candidate Header Block */}
-            <div>
-              {isEditing ? (
-                <div className="space-y-1">
-                  <input
-                    aria-label="Candidate name"
-                    title="Click to edit Candidate Name"
-                    type="text"
-                    value={candidateName}
-                    onChange={(e) => {
-                      setCandidateName(e.target.value)
-                      markDirty("candidateName")
-                    }}
-                    placeholder="Candidate Name"
-                    className={`${inlineDocInputClass} text-2xl font-extrabold tracking-tight ${
-                      fieldErrors.candidateName ? "border-rose-500/60 bg-rose-500/5" : ""
-                    }`}
-                  />
-                  {fieldErrors.candidateName && (
-                    <p className="text-[11px] text-rose-300">{fieldErrors.candidateName}</p>
-                  )}
-                  <input
-                    aria-label="Professional title"
-                    title="Click to edit Professional Title"
-                    type="text"
-                    value={jobTitle}
-                    onChange={(e) => {
-                      setJobTitle(e.target.value)
-                      markDirty("jobTitle")
-                    }}
-                    placeholder="Target Role (e.g. Senior Data Analyst)"
-                    className={`${inlineDocInputClass} text-sm font-semibold text-violet-400 ${
-                      fieldErrors.jobTitle ? "border-rose-500/60 bg-rose-500/5" : ""
-                    }`}
-                  />
-                  {fieldErrors.jobTitle && (
-                    <p className="text-[11px] text-rose-300">{fieldErrors.jobTitle}</p>
-                  )}
-                  {contactParts.length > 0 ? (
-                    <div className="mt-2 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        {contactParts.map((part, idx) => {
-                          const isEmail = /@/.test(part)
-                          const isPhone = /\+?\d[\d\s()-]{6,}/.test(part) && !/@/.test(part)
-                          const Icon = isEmail ? Mail : isPhone ? Phone : MapPin
-                          const iconColor = isEmail
-                            ? "text-violet-400"
-                            : isPhone
-                            ? "text-rose-400"
-                            : "text-amber-400"
-                          const errKey = `contactPart.${idx}`
-                          return (
-                            <div key={idx} className="inline-flex flex-col">
-                              <div className="inline-flex items-center gap-1.5">
-                                <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconColor}`} />
-                                <input
-                                  type="text"
-                                  value={part}
-                                  onChange={(e) => {
-                                    const next = [...contactParts]
-                                    next[idx] = e.target.value
-                                    setContactInfo(next.filter(Boolean).join(" · "))
-                                    markDirty(errKey)
-                                  }}
-                                  style={{ width: `${Math.max(part.length + 2, 12)}ch` }}
-                                  className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-xs text-slate-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
-                                    fieldErrors[errKey] ? "border-rose-500/70" : "border-transparent"
-                                  }`}
-                                />
-                              </div>
-                              {fieldErrors[errKey] && (
-                                <span className="text-[10px] text-rose-300">{fieldErrors[errKey]}</span>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-2">
-                      <div className="flex items-center gap-1.5">
-                        <Mail aria-hidden="true" className="size-3.5 shrink-0 text-violet-400" />
-                        <input
-                          aria-label="Contact info"
-                          title="Click to add Contact Info"
-                          type="text"
-                          value={contactInfo}
-                          onChange={(e) => {
-                            setContactInfo(e.target.value)
-                            markDirty("contactInfo")
-                          }}
-                          placeholder="email@domain.com · +91 98765 43210 · City, Country"
-                          className={`${inlineDocInputClass} text-xs text-slate-300 ${
-                            fieldErrors.contactInfo ? "border-rose-500/60" : ""
-                          }`}
-                        />
-                      </div>
-                      {fieldErrors.contactInfo && (
-                        <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.contactInfo}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <h3 className="text-2xl font-extrabold tracking-tight text-white">
-                    {candidateName || resumeTitle || "Untitled Resume"}
-                  </h3>
-                  {jobTitle && (
-                    <p className="mt-1 text-sm font-semibold text-violet-400">
-                      {jobTitle}
-                    </p>
-                  )}
-                  {contactParts.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                      {contactParts.map((part, idx) => renderContactItem(part, idx))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+        {/* Scrollable Template Document Container (View & Inline Edit in Selected Template) */}
+        <div className="custom-scrollbar flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <TemplateResumePreview
+            resume={draftRecord}
+            templateId={activeTemplateId}
+            sectionOrder={sectionOrder}
+            editable={isEditing}
+            hideTemplateMeta
+            disableValidation
+            onResumeChange={handleStructuredResumeChange}
+            onDocChange={(doc) => {
+              activeTemplateDocRef.current = doc
+            }}
+            onMoveSection={handleMoveStructuredSection}
+            onRemoveSection={handleRemoveStructuredSection}
+          />
 
-            <hr className="border-white/10" />
-
-            {/* Professional Summary */}
-            {summary && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Professional Summary
-                </h4>
-                {isEditing ? (
-                  <div>
-                    <AutoResizeTextarea
-                      title="Click to edit Professional Summary"
-                      value={summary}
-                      onChange={(val) => {
-                        setSummary(val)
-                        markDirty("summary")
-                      }}
-                      placeholder="Write your professional summary..."
-                      className={`${inlineDocInputClass} text-sm leading-relaxed text-slate-300 ${
-                        fieldErrors.summary ? "border-rose-500/60" : ""
-                      }`}
-                    />
-                    {fieldErrors.summary && (
-                      <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.summary}</p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">
-                    {summary}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Work Experience */}
-            {workExperiences.length > 0 && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Work Experience
-                </h4>
-                <div className="space-y-3">
-                  {workExperiences.map((exp, idx) => (
-                    <div
-                      key={idx}
-                      className={
-                        isEditing
-                          ? "rounded-xl border border-transparent p-2.5 -mx-2.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50 focus-within:bg-white/[0.015]"
-                          : "space-y-1"
-                      }
-                    >
-                      {isEditing ? (
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-slate-400">•</span>
-                            <input
-                              type="text"
-                              placeholder="Role"
-                              value={exp.position}
-                              onChange={(e) => {
-                                const updated = [...workExperiences]
-                                updated[idx] = { ...updated[idx], position: e.target.value }
-                                setWorkExperiences(updated)
-                                markDirty(`work.${idx}.position`)
-                              }}
-                              style={{ width: `${Math.max((exp.position || "Role").length + 1, 10)}ch` }}
-                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-sm font-semibold text-white outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
-                                fieldErrors[`work.${idx}.position`] ? "border-rose-500/70" : "border-transparent"
-                              }`}
-                            />
-                            <span className="text-slate-400">—</span>
-                            <input
-                              type="text"
-                              placeholder="Company"
-                              value={exp.company}
-                              onChange={(e) => {
-                                const updated = [...workExperiences]
-                                updated[idx] = { ...updated[idx], company: e.target.value }
-                                setWorkExperiences(updated)
-                                markDirty(`work.${idx}.company`)
-                              }}
-                              style={{ width: `${Math.max((exp.company || "Company").length + 1, 10)}ch` }}
-                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 text-sm font-medium text-violet-300 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
-                                fieldErrors[`work.${idx}.company`] ? "border-rose-500/70" : "border-transparent"
-                              }`}
-                            />
-                            <input
-                              type="text"
-                              placeholder="(Duration)"
-                              value={exp.duration}
-                              onChange={(e) => {
-                                const updated = [...workExperiences]
-                                updated[idx] = { ...updated[idx], duration: e.target.value }
-                                setWorkExperiences(updated)
-                                markDirty(`work.${idx}.duration`)
-                              }}
-                              style={{ width: `${Math.max((exp.duration || "(Duration)").length + 2, 12)}ch` }}
-                              className={`max-w-full rounded border bg-transparent px-1 py-0.5 font-mono text-xs text-slate-400 outline-none hover:border-dashed hover:border-violet-400/40 focus:border-dashed focus:border-violet-400/60 ${
-                                fieldErrors[`work.${idx}.duration`] ? "border-rose-500/70" : "border-transparent"
-                              }`}
-                            />
-                          </div>
-                          {(fieldErrors[`work.${idx}.position`] ||
-                            fieldErrors[`work.${idx}.company`] ||
-                            fieldErrors[`work.${idx}.duration`]) && (
-                            <p className="text-[11px] text-rose-300">
-                              {[
-                                fieldErrors[`work.${idx}.position`],
-                                fieldErrors[`work.${idx}.company`],
-                                fieldErrors[`work.${idx}.duration`],
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                          <AutoResizeTextarea
-                            placeholder="- Achievements and responsibilities..."
-                            value={exp.description}
-                            onChange={(val) => {
-                              const updated = [...workExperiences]
-                              updated[idx] = { ...updated[idx], description: val }
-                              setWorkExperiences(updated)
-                              markDirty(`work.${idx}.description`)
-                            }}
-                            className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300 ${
-                              fieldErrors[`work.${idx}.description`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          {fieldErrors[`work.${idx}.description`] && (
-                            <p className="text-[11px] text-rose-300">{fieldErrors[`work.${idx}.description`]}</p>
-                          )}
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <p className="text-sm font-semibold text-white">
-                              {exp.position}
-                              {exp.company && (
-                                <span className="font-medium text-violet-300">
-                                  {" "}
-                                  · {exp.company}
-                                </span>
-                              )}
-                            </p>
-                            {exp.duration && (
-                              <span className="font-mono text-xs text-slate-400">
-                                {exp.duration}
-                              </span>
-                            )}
-                          </div>
-                          {exp.description && (
-                            <p className="whitespace-pre-line text-xs leading-relaxed text-slate-300">
-                              {exp.description}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Technical / Key Skills */}
-            {currentSkills.length > 0 && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Technical Skills
-                </h4>
-                {isEditing ? (
-                  <div>
-                    <input
-                      type="text"
-                      title="Click to edit Skills"
-                      value={skillsText}
-                      onChange={(e) => {
-                        setSkillsText(e.target.value)
-                        markDirty("skillsText")
-                      }}
-                      placeholder="SQL, Python, Power BI, Excel..."
-                      className={`${inlineDocInputClass} text-xs text-cyan-200 ${
-                        fieldErrors.skillsText ? "border-rose-500/60" : ""
-                      }`}
-                    />
-                    {fieldErrors.skillsText && (
-                      <p className="mt-1 text-[11px] text-rose-300">{fieldErrors.skillsText}</p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentSkills.map((skill, idx) => (
-                      <span
-                        key={idx}
-                        className="rounded-md border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-xs font-medium text-cyan-200"
-                      >
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Projects */}
-            {projects.length > 0 && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Projects
-                </h4>
-                <div className="space-y-3">
-                  {projects.map((proj, idx) => (
-                    <div
-                      key={idx}
-                      className={
-                        isEditing
-                          ? "space-y-1 rounded-xl border border-transparent p-2.5 -mx-2.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50 focus-within:bg-white/[0.015]"
-                          : "space-y-1"
-                      }
-                    >
-                      {isEditing ? (
-                        <>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              type="text"
-                              placeholder="Project Name"
-                              value={proj.name}
-                              onChange={(e) => {
-                                const updated = [...projects]
-                                updated[idx] = { ...updated[idx], name: e.target.value }
-                                setProjects(updated)
-                                markDirty(`project.${idx}.name`)
-                              }}
-                              className={`${inlineDocInputClass} text-sm font-semibold ${
-                                fieldErrors[`project.${idx}.name`] ? "border-rose-500/60" : ""
-                              }`}
-                            />
-                            <input
-                              type="text"
-                              placeholder="Technologies"
-                              value={proj.technologies}
-                              onChange={(e) => {
-                                const updated = [...projects]
-                                updated[idx] = { ...updated[idx], technologies: e.target.value }
-                                setProjects(updated)
-                                markDirty()
-                              }}
-                              className={`${inlineDocInputClass} text-xs text-cyan-300`}
-                            />
-                            <input
-                              type="url"
-                              placeholder="Project URL (https://...)"
-                              value={proj.url || ""}
-                              onChange={(e) => {
-                                const updated = [...projects]
-                                updated[idx] = { ...updated[idx], url: e.target.value }
-                                setProjects(updated)
-                                markDirty(`project.${idx}.url`)
-                              }}
-                              className={`${inlineDocInputClass} text-xs text-cyan-300 ${
-                                fieldErrors[`project.${idx}.url`] ? "border-rose-500/60" : ""
-                              }`}
-                            />
-                          </div>
-                          {(fieldErrors[`project.${idx}.name`] || fieldErrors[`project.${idx}.url`]) && (
-                            <p className="text-[11px] text-rose-300">
-                              {[fieldErrors[`project.${idx}.name`], fieldErrors[`project.${idx}.url`]]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                          <AutoResizeTextarea
-                            placeholder="Project description..."
-                            value={proj.description}
-                            onChange={(val) => {
-                              const updated = [...projects]
-                              updated[idx] = { ...updated[idx], description: val }
-                              setProjects(updated)
-                              markDirty()
-                            }}
-                            className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300`}
-                          />
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <p className="text-sm font-semibold text-white">{proj.name}</p>
-                            {proj.url && (
-                              <a
-                                href={/^https?:\/\//i.test(proj.url) ? proj.url : `https://${proj.url}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs text-cyan-300 hover:underline break-all"
-                              >
-                                {proj.url}
-                              </a>
-                            )}
-                          </div>
-                          {proj.technologies && (
-                            <p className="text-xs text-cyan-300">
-                              Tech: {proj.technologies}
-                            </p>
-                          )}
-                          {proj.description && (
-                            <p className="whitespace-pre-line text-xs leading-relaxed text-slate-300">
-                              {proj.description}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Education */}
-            {educations.length > 0 && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Education
-                </h4>
-                <div className="space-y-2">
-                  {educations.map((edu, idx) =>
-                    isEditing ? (
-                      <div key={idx} className="space-y-1 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50">
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            placeholder="Degree"
-                            value={edu.degree}
-                            onChange={(e) => {
-                              const updated = [...educations]
-                              updated[idx] = { ...updated[idx], degree: e.target.value }
-                              setEducations(updated)
-                              markDirty(`education.${idx}.degree`)
-                            }}
-                            className={`${inlineDocInputClass} text-sm font-semibold ${
-                              fieldErrors[`education.${idx}.degree`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          <input
-                            type="text"
-                            placeholder="Institution"
-                            value={edu.institution}
-                            onChange={(e) => {
-                              const updated = [...educations]
-                              updated[idx] = { ...updated[idx], institution: e.target.value }
-                              setEducations(updated)
-                              markDirty(`education.${idx}.institution`)
-                            }}
-                            className={`${inlineDocInputClass} text-xs text-slate-300 ${
-                              fieldErrors[`education.${idx}.institution`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          <input
-                            type="text"
-                            placeholder="Year"
-                            value={edu.year}
-                            onChange={(e) => {
-                              const updated = [...educations]
-                              updated[idx] = { ...updated[idx], year: e.target.value }
-                              setEducations(updated)
-                              markDirty(`education.${idx}.year`)
-                            }}
-                            className={`${inlineDocInputClass} max-w-[100px] font-mono text-xs text-slate-300 ${
-                              fieldErrors[`education.${idx}.year`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                        </div>
-                        {(fieldErrors[`education.${idx}.degree`] ||
-                          fieldErrors[`education.${idx}.institution`] ||
-                          fieldErrors[`education.${idx}.year`] ||
-                          fieldErrors[`education.${idx}.gpa`]) && (
-                          <p className="text-[11px] text-rose-300">
-                            {[
-                              fieldErrors[`education.${idx}.degree`],
-                              fieldErrors[`education.${idx}.institution`],
-                              fieldErrors[`education.${idx}.year`],
-                              fieldErrors[`education.${idx}.gpa`],
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-baseline justify-between gap-2"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-white">{edu.degree}</p>
-                          {edu.institution && (
-                            <p className="text-xs text-slate-400">{edu.institution}</p>
-                          )}
-                        </div>
-                        {edu.year && (
-                          <span className="font-mono text-xs text-slate-400">
-                            {edu.year}
-                          </span>
-                        )}
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Certifications */}
-            {certifications.length > 0 && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Certifications
-                </h4>
-                <div className="space-y-2">
-                  {certifications.map((cert, idx) =>
-                    isEditing ? (
-                      <div key={idx} className="space-y-1 rounded-xl border border-transparent p-1.5 -mx-1.5 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            placeholder="Certification Name"
-                            value={cert.name}
-                            onChange={(e) => {
-                              const updated = [...certifications]
-                              updated[idx] = { ...updated[idx], name: e.target.value }
-                              setCertifications(updated)
-                              markDirty(`cert.${idx}.name`)
-                            }}
-                            className={`${inlineDocInputClass} text-sm font-semibold ${
-                              fieldErrors[`cert.${idx}.name`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          <input
-                            type="text"
-                            placeholder="Issuer"
-                            value={cert.issuer || ""}
-                            onChange={(e) => {
-                              const updated = [...certifications]
-                              updated[idx] = { ...updated[idx], issuer: e.target.value }
-                              setCertifications(updated)
-                              markDirty()
-                            }}
-                            className={`${inlineDocInputClass} text-xs text-slate-300`}
-                          />
-                          <input
-                            type="text"
-                            placeholder="Date"
-                            value={cert.date || ""}
-                            onChange={(e) => {
-                              const updated = [...certifications]
-                              updated[idx] = { ...updated[idx], date: e.target.value }
-                              setCertifications(updated)
-                              markDirty(`cert.${idx}.date`)
-                            }}
-                            className={`${inlineDocInputClass} max-w-[120px] font-mono text-xs text-slate-300 ${
-                              fieldErrors[`cert.${idx}.date`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          <input
-                            type="url"
-                            placeholder="Credential URL (https://...)"
-                            value={cert.credential_url || ""}
-                            onChange={(e) => {
-                              const updated = [...certifications]
-                              updated[idx] = { ...updated[idx], credential_url: e.target.value }
-                              setCertifications(updated)
-                              markDirty(`cert.${idx}.credential_url`)
-                            }}
-                            className={`${inlineDocInputClass} text-xs text-cyan-300 ${
-                              fieldErrors[`cert.${idx}.credential_url`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                        </div>
-                        {(fieldErrors[`cert.${idx}.name`] ||
-                          fieldErrors[`cert.${idx}.date`] ||
-                          fieldErrors[`cert.${idx}.credential_url`]) && (
-                          <p className="text-[11px] text-rose-300">
-                            {[
-                              fieldErrors[`cert.${idx}.name`],
-                              fieldErrors[`cert.${idx}.date`],
-                              fieldErrors[`cert.${idx}.credential_url`],
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-baseline justify-between gap-2"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-white">
-                            {cert.name}
-                            {cert.issuer && (
-                              <span className="font-normal text-slate-300">
-                                {" "}
-                                · {cert.issuer}
-                              </span>
-                            )}
-                          </p>
-                          {cert.credential_url && (
-                            <a
-                              href={/^https?:\/\//i.test(cert.credential_url) ? cert.credential_url : `https://${cert.credential_url}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs text-cyan-300 hover:underline break-all"
-                            >
-                              {cert.credential_url}
-                            </a>
-                          )}
-                        </div>
-                        {cert.date && (
-                          <span className="font-mono text-xs text-slate-400">
-                            {cert.date}
-                          </span>
-                        )}
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Achievements & Awards */}
-            {(currentAchievements.length > 0 || isEditing && achievementsText.length > 0) && (
-              <div>
-                <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                  Achievements &amp; Awards
-                </h4>
-                {isEditing ? (
-                  <AutoResizeTextarea
-                    title="Click to edit Achievements (one per line)"
-                    value={achievementsText}
-                    onChange={(val) => {
-                      setAchievementsText(val)
-                      markDirty()
-                    }}
-                    placeholder="One achievement per line..."
-                    className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300`}
-                  />
-                ) : (
-                  <ul className="space-y-1 text-xs leading-relaxed text-slate-300">
-                    {currentAchievements.map((ach, idx) => (
-                      <li key={idx}>• {ach}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {/* Additional / Fallback Resume Sections */}
-            {showFallbackSections && (
-              <div className="space-y-4">
-                {extraSections.map((sec, extraIdx) => {
-                  const idx = resumeSections.indexOf(sec)
-                  return (
-                    <div
-                      key={extraIdx}
-                      className={
-                        isEditing
-                          ? "rounded-xl border border-transparent p-2 -mx-2 transition hover:border-dashed hover:border-violet-400/35 focus-within:border-dashed focus-within:border-violet-400/50 focus-within:bg-white/[0.015]"
-                          : "space-y-1.5"
-                      }
-                    >
-                      {isEditing && idx !== -1 ? (
-                        <>
-                          <input
-                            type="text"
-                            value={sec.title}
-                            onChange={(e) => {
-                              const updated = [...resumeSections]
-                              updated[idx] = { ...updated[idx], title: e.target.value }
-                              setResumeSections(updated)
-                              markDirty(`section.${idx}.title`)
-                            }}
-                            className={`${inlineDocInputClass} text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400 ${
-                              fieldErrors[`section.${idx}.title`] ? "border-rose-500/60" : ""
-                            }`}
-                          />
-                          {fieldErrors[`section.${idx}.title`] && (
-                            <p className="text-[11px] text-rose-300">{fieldErrors[`section.${idx}.title`]}</p>
-                          )}
-                          <AutoResizeTextarea
-                            value={sec.content}
-                            onChange={(val) => {
-                              const updated = [...resumeSections]
-                              updated[idx] = { ...updated[idx], content: val }
-                              setResumeSections(updated)
-                              markDirty()
-                            }}
-                            className={`${inlineDocInputClass} text-xs leading-relaxed text-slate-300`}
-                          />
-                        </>
-                      ) : (
-                        <>
-                          <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-400">
-                            {sec.title}
-                          </h4>
-                          <p className="whitespace-pre-line text-xs leading-relaxed text-slate-300">
-                            {sec.content}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+          {isEditing && (
+            <button
+              type="button"
+              onClick={handleAddSection}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                padding: "12px 18px",
+                borderRadius: 10,
+                border: "1px dashed rgba(124, 58, 237, 0.45)",
+                background: "rgba(124, 58, 237, 0.05)",
+                color: "#c4b5fd",
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+                transition: "all 0.2s ease",
+                marginTop: 14,
+                marginBottom: 8,
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(124, 58, 237, 0.14)"
+                e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.75)"
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "rgba(124, 58, 237, 0.05)"
+                e.currentTarget.style.borderColor = "rgba(124, 58, 237, 0.45)"
+              }}
+            >
+              <span style={{ fontSize: 16 }}>+</span>
+              <span>Add New Resume Section</span>
+            </button>
+          )}
         </div>
 
         {/* Footer with Upward Export Format Selector + Save & Export + Close + Save Changes */}
@@ -2037,30 +1766,11 @@ const ResumePreviewEditModal = memo(function ResumePreviewEditModal({
             <Button
               className="border-white/15 bg-white/[0.04] text-slate-200 hover:bg-white/10"
               disabled={submitting}
-              onClick={onClose}
+              onClick={() => void handleClose()}
               variant="outline"
             >
               Close
             </Button>
-
-            {isEditing && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={async () => {
-                  const saved = await persistChanges()
-                  if (saved) setIsEditing(false)
-                }}
-                className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-cyan-500 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition hover:brightness-110 disabled:opacity-60"
-              >
-                {submitting ? (
-                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                ) : (
-                  <Save aria-hidden="true" className="size-3.5" />
-                )}
-                <span>Save Changes</span>
-              </button>
-            )}
           </div>
         </div>
       </section>

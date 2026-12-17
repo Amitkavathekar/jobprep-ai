@@ -36,7 +36,7 @@ export default function UserLayout({
             </span>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-8 pt-3 sm:px-6 md:px-7 lg:px-8">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-3 sm:px-6 md:px-7 lg:px-8">
           <AccountStatusGate>{children}</AccountStatusGate>
         </div>
       </SidebarInset>

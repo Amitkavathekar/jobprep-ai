@@ -171,19 +171,42 @@ export async function getUserResumes(
   }
 
   const userObjectId = new Types.ObjectId(userId);
-  const query: Record<string, any> = { user_id: userObjectId };
+  const realResumeFilter: Record<string, any> = {
+    $or: [
+      { is_parsed: true },
+      { file_name: { $exists: true, $nin: ["", null] } },
+      { resume_raw_text: { $exists: true, $nin: ["", null] } },
+      { resume_summary: { $exists: true, $nin: ["", null] } },
+      { "resume_sections.0": { $exists: true } },
+      { "work_experience.0": { $exists: true } },
+      { "skills.0": { $exists: true } },
+      { "education.0": { $exists: true } },
+      { "projects.0": { $exists: true } },
+      { "certifications.0": { $exists: true } },
+      { "achievements.0": { $exists: true } },
+    ],
+  };
+  const conditions: Record<string, any>[] = [
+    { user_id: userObjectId },
+    realResumeFilter,
+  ];
 
   if (options.search && options.search.trim()) {
     const escaped = options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const searchRegex = new RegExp(escaped, "i");
-    query.$or = [
-      { resume_title: searchRegex },
-      { job_title: searchRegex },
-      { candidate_name: searchRegex },
-      { latest_company_name: searchRegex },
-      { skills: searchRegex },
-    ];
+    conditions.push({
+      $or: [
+        { resume_title: searchRegex },
+        { job_title: searchRegex },
+        { candidate_name: searchRegex },
+        { latest_company_name: searchRegex },
+        { skills: searchRegex },
+      ],
+    });
   }
+
+  const query: Record<string, any> =
+    conditions.length === 1 ? conditions[0] : { $and: conditions };
 
   const projection = options.summary
     ? "_id resume_title candidate_name job_title latest_company_name total_experience ats_score is_pinned selected_template_id file_name createdAt updatedAt"
@@ -474,12 +497,12 @@ export async function uploadAndCreateResume(
     const parsed = await parseResumeText(rawText, file.originalname);
     const candidateName = parsed.personal_details.full_name || "";
     const cleanFileName = file.originalname.replace(/\.[^/.]+$/, "").trim();
-    const resolvedJobTitle = options.jobTitle?.trim() || parsed.job_title || "";
+    const rawJobTitle = (options.jobTitle?.trim() || parsed.job_title || "").trim();
+    const isPlaceholderRole = /^(?:target\s*role|resume|n\/a|na|none|not\s*specified|untitled)$/i.test(rawJobTitle);
+    const resolvedJobTitle = isPlaceholderRole ? "" : rawJobTitle;
     const title =
       options.title?.trim() ||
-      (candidateName && resolvedJobTitle
-        ? `${candidateName} - ${resolvedJobTitle}`
-        : cleanFileName || candidateName || "Uploaded Resume");
+      `${candidateName || cleanFileName || "Candidate"} - ${resolvedJobTitle || "[Job Role]"} - [Company Name]`;
 
     const doc = await JobResume.create({
       user_id: userObjectId,

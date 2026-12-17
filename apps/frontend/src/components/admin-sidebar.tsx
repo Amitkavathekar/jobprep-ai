@@ -125,7 +125,8 @@ export default function AdminSidebar({
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 800, fontSize: 13, color: "white", lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                Admin Portal
+                Admin module 
+
               </div>
               <div style={{ fontSize: 10, color: "#ec4899", fontFamily: "JetBrains Mono", fontWeight: 700 }}>
 
@@ -155,7 +156,7 @@ export default function AdminSidebar({
               }
             />
             <TooltipContent side="right" sideOffset={8}>
-             Admin Portal
+              Admin Portal
             </TooltipContent>
           </Tooltip>
         )}
@@ -291,7 +292,7 @@ export default function AdminSidebar({
       {/* System Version String at Sidebar Bottom */}
       {isOpen ? (
         <div style={{ padding: "10px 12px", fontSize: 10, color: "#94a3b8", fontFamily: "JetBrains Mono", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          
+
         </div>
       ) : (
         <Tooltip>
