@@ -37,9 +37,7 @@ export default function DeletionRequestsSection({
           <h3 className="text-base font-bold text-white">
             Account Deletion &amp; Recovery History
           </h3>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Users who request deletion enter a 30-day recovery window. Accounts not recovered within 30 days are automatically permanently deleted.
-          </p>
+
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -48,11 +46,10 @@ export default function DeletionRequestsSection({
               key={tab.key}
               type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                statusFilter === tab.key
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${statusFilter === tab.key
                   ? "border-pink-500/50 bg-pink-500/20 text-pink-300"
                   : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-              }`}
+                }`}
             >
               {tab.label}
               {typeof tab.count === "number" && tab.count > 0 ? ` (${tab.count})` : ""}
@@ -71,27 +68,27 @@ export default function DeletionRequestsSection({
             const badgeConfig =
               reqItem.status === "Pending"
                 ? {
-                    style: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-                    label: "Pending Auto-Deletion (30-Day Grace)",
-                    Icon: Clock,
-                  }
+                  style: "border-amber-500/40 bg-amber-500/15 text-amber-300",
+                  label: "Pending Auto-Deletion (30-Day Grace)",
+                  Icon: Clock,
+                }
                 : reqItem.status === "Recovered"
-                ? {
+                  ? {
                     style: "border-cyan-500/40 bg-cyan-500/15 text-cyan-300",
                     label: "Recovered by User",
                     Icon: RotateCcw,
                   }
-                : reqItem.status === "Confirmed"
-                ? {
-                    style: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-                    label: "Permanently Deleted",
-                    Icon: XCircle,
-                  }
-                : {
-                    style: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-                    label: reqItem.status,
-                    Icon: CheckCircle2,
-                  };
+                  : reqItem.status === "Confirmed"
+                    ? {
+                      style: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+                      label: "Permanently Deleted",
+                      Icon: XCircle,
+                    }
+                    : {
+                      style: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+                      label: reqItem.status,
+                      Icon: CheckCircle2,
+                    };
             const StatusIcon = badgeConfig.Icon;
 
             return (

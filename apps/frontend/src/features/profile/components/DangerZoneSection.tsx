@@ -145,14 +145,14 @@ export function DangerZoneSection({
 
       toast.success(
         res?.message ||
-          "Your account is scheduled for permanent deletion in 30 days. Signing out..."
+        "Your account is scheduled for permanent deletion in 30 days. Signing out..."
       )
       setIsDeleteModalOpen(false)
       clearAuthSession()
       try {
         localStorage.clear()
         sessionStorage.clear()
-      } catch {}
+      } catch { }
       window.location.assign("/login")
     } catch (error: unknown) {
       const apiMessage =
@@ -219,13 +219,12 @@ export function DangerZoneSection({
             </h4>
             {latestRequest && (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  latestRequest.status === "Pending"
-                    ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                    : latestRequest.status === "Confirmed"
-                      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                      : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${latestRequest.status === "Pending"
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                  : latestRequest.status === "Confirmed"
+                    ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  }`}
               >
                 {latestRequest.status === "Pending" ? (
                   <Clock aria-hidden="true" className="size-3.5" />
@@ -234,7 +233,7 @@ export function DangerZoneSection({
                 ) : (
                   <CheckCircle2 aria-hidden="true" className="size-3.5" />
                 )}
-                {latestRequest.status} ({latestRequest.requestId})
+                {latestRequest.status}
               </span>
             )}
           </div>
@@ -251,17 +250,9 @@ export function DangerZoneSection({
           <div className="mt-3 space-y-2.5">
             {deletionRequests.map((reqItem) => (
               <div
-                key={reqItem.requestId}
-                className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-3 text-xs text-slate-300"
+
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white">
-                    Request {reqItem.requestId}
-                  </span>
-                  <span className="text-slate-400">
-                    Submitted {new Date(reqItem.requestedAt).toLocaleString()}
-                  </span>
-                </div>
+
                 {reqItem.reason && (
                   <p className="mt-1 text-slate-300">
                     <span className="text-slate-400">Reason:</span> {reqItem.reason}
@@ -317,9 +308,7 @@ export function DangerZoneSection({
                   >
                     Delete My Account
                   </h3>
-                  <p className="text-xs text-slate-400">
-                    30-day recovery window · Immediate sign-out
-                  </p>
+
                 </div>
               </div>
               <button
@@ -334,11 +323,10 @@ export function DangerZoneSection({
 
             <form onSubmit={handleSubmitDeletionRequest} className="mt-4 space-y-4">
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs leading-relaxed text-red-200">
-                <p className="font-semibold text-red-300">Warning — Please read carefully:</p>
+                <p className="font-semibold text-red-300">Warning</p>
                 <ul className="mt-1.5 list-disc space-y-1 pl-4 text-red-200/90">
-                  <li>Your account will immediately enter <strong>DELETION_PENDING</strong> and all active sessions will be logged out.</li>
-                  <li>You have <strong>30 days</strong> to restore your account via &quot;Recover My Account&quot; on the sign-in page.</li>
-                  <li>After 30 days, personal resumes and analyses are permanently deleted (financial/audit records retained where required by law).</li>
+                  <li>                  <li>After 30 days, personal resumes and analyses are permanently deleted (financial/audit records retained where required by law).</li>
+                  </li>
                 </ul>
               </div>
 
@@ -355,11 +343,10 @@ export function DangerZoneSection({
                         setActionError("")
                         setVerificationMethod("password")
                       }}
-                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
-                        verificationMethod === "password"
-                          ? "bg-red-500/25 text-red-200 border border-red-500/40"
-                          : "text-slate-400 hover:text-white"
-                      }`}
+                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${verificationMethod === "password"
+                        ? "bg-red-500/25 text-red-200 border border-red-500/40"
+                        : "text-slate-400 hover:text-white"
+                        }`}
                     >
                       <KeyRound className="size-3.5" />
                       Password
@@ -371,11 +358,10 @@ export function DangerZoneSection({
                       setActionError("")
                       setVerificationMethod("otp")
                     }}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
-                      verificationMethod === "otp"
-                        ? "bg-red-500/25 text-red-200 border border-red-500/40"
-                        : "text-slate-400 hover:text-white"
-                    }`}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${verificationMethod === "otp"
+                      ? "bg-red-500/25 text-red-200 border border-red-500/40"
+                      : "text-slate-400 hover:text-white"
+                      }`}
                   >
                     <Mail className="size-3.5" />
                     Email OTP
