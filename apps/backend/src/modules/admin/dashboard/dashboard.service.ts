@@ -64,25 +64,32 @@ export interface DashboardStatsResponse {
   planDistribution: PlanDistributionStats;
 }
 
-function normalizeStatusFilter(status?: string): "all" | "active" | "suspended" | "deleted" {
+function normalizeStatusFilter(status?: string): "all" | "active" | "suspended" | "deleted" | "deletion_pending" {
   const norm = typeof status === "string" ? status.trim().toLowerCase() : "all";
   if (norm === "active") return "active";
   if (norm === "suspended") return "suspended";
   if (norm === "deleted") return "deleted";
+  if (norm === "deletion_pending") return "deletion_pending";
   return "all";
 }
 
 function matchesUserStatusFilter(user: AdminUserResponse, status?: string): boolean {
   const norm = normalizeStatusFilter(status);
-  // "Active" filter excludes only Suspended and Deleted accounts (keeps Active, Expired, Deactivated)
-  if (norm === "active") return user.status !== "Suspended" && user.status !== "Deleted";
+  // "Active" filter excludes Suspended, DELETION_PENDING, and Deleted accounts
+  if (norm === "active")
+    return user.status !== "Suspended" && user.status !== "Deleted" && user.status !== "DELETION_PENDING";
   if (norm === "suspended") return user.status === "Suspended";
   if (norm === "deleted") return user.status === "Deleted";
+  if (norm === "deletion_pending") return user.status === "DELETION_PENDING";
   return true;
 }
 
 function isDeletedUser(user: AdminUserResponse): boolean {
   return user.status === "Deleted";
+}
+
+function isPendingDeletionUser(user: AdminUserResponse): boolean {
+  return user.status === "DELETION_PENDING";
 }
 
 function hasPaidPlan(user: AdminUserResponse): boolean {
@@ -91,7 +98,7 @@ function hasPaidPlan(user: AdminUserResponse): boolean {
 }
 
 function isActivePlanMember(user: AdminUserResponse): boolean {
-  return !isDeletedUser(user) && user.status === "Active" && hasPaidPlan(user);
+  return !isDeletedUser(user) && !isPendingDeletionUser(user) && user.status === "Active" && hasPaidPlan(user);
 }
 
 function isSuspendedUser(user: AdminUserResponse): boolean {
@@ -99,7 +106,7 @@ function isSuspendedUser(user: AdminUserResponse): boolean {
 }
 
 function isNonPlanMember(user: AdminUserResponse): boolean {
-  return !isDeletedUser(user) && !isSuspendedUser(user) && !isActivePlanMember(user);
+  return !isDeletedUser(user) && !isPendingDeletionUser(user) && !isSuspendedUser(user) && !isActivePlanMember(user);
 }
 
 function matchesActivePlanCard(user: AdminUserResponse, normalizedStatus: string): boolean {

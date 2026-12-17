@@ -127,19 +127,70 @@ export async function changeUserPasswordApi(payload: {
   return res.data;
 }
 
+export async function sendAccountDeletionOtpApi(): Promise<{
+  success: boolean;
+  message: string;
+  data: { email: string; message: string };
+}> {
+  const res = await api.post("/users/account/deletion-otp");
+  return res.data;
+}
+
+export async function deleteMyAccountApi(payload: {
+  verificationMethod: "password" | "otp";
+  password?: string;
+  otp?: string;
+  reason?: string;
+}): Promise<{
+  success: boolean;
+  message: string;
+  data: {
+    accountStatus: string;
+    deletionRequestedAt: string;
+    scheduledDeletionAt: string;
+    deletionRequestedBy: "user" | "admin";
+    requestId: string;
+    emailSent: boolean;
+    message: string;
+  };
+}> {
+  const res = await api.post("/users/account/delete", payload);
+  clearCachedUser();
+  return res.data;
+}
+
+export async function sendRecoverAccountOtpApi(email: string): Promise<{
+  success: boolean;
+  message: string;
+  data: { email: string; scheduledDeletionAt?: string | null; message: string };
+}> {
+  const res = await api.post("/auth/recover-account/send-otp", { email });
+  return res.data;
+}
+
+export async function verifyRecoverAccountOtpApi(
+  email: string,
+  otp: string
+): Promise<{
+  success: boolean;
+  message: string;
+  data: { recovered: boolean; accountStatus: string; recoveredAt: string; message: string };
+}> {
+  const res = await api.post("/auth/recover-account/verify", { email, otp });
+  return res.data;
+}
+
 export async function requestAccountDeletionApi(reason = ""): Promise<{
   success: boolean;
   message: string;
   data: {
-    deletionRequested: boolean;
-    request: AccountDeletionRequestItem;
+    deletionRequested?: boolean;
+    request?: AccountDeletionRequestItem;
     message: string;
   };
 }> {
   const res = await api.post("/users/account/deletion-request", { reason });
-  if (res.data?.success) {
-    await fetchCurrentUserApi({ force: true });
-  }
+  clearCachedUser();
   return res.data;
 }
 
@@ -147,6 +198,10 @@ export async function getAccountDeletionStatusApi(): Promise<{
   accountStatus: string;
   deletionStatus: string;
   deletionRequestedAt: string | null;
+  scheduledDeletionAt: string | null;
+  deletionReason?: string;
+  deletionRequestedBy?: "user" | "admin" | null;
+  recoveredAt?: string | null;
   isDeleted: boolean;
   deletedAt: string | null;
   retentionUntil: string | null;
@@ -162,7 +217,7 @@ export async function deleteUserAccountApi(reason = ""): Promise<{
   message: string;
 }> {
   const res = await api.delete("/users/account", { data: { reason } });
-  await fetchCurrentUserApi({ force: true });
+  clearCachedUser();
   return res.data;
 }
 

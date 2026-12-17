@@ -65,7 +65,7 @@ function getTypeStyle(type: AdminInboxNotificationItem["type"]) {
   if (type === "account_deletion") {
     return {
       label: "Account Deletion",
-      actionLabel: "Review Deletion",
+      actionLabel: "View History",
       icon: UserX,
       border: "rgba(244, 63, 94, 0.4)",
       bg: "rgba(244, 63, 94, 0.14)",

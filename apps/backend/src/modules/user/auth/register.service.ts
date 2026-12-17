@@ -3,6 +3,11 @@ import { RegisterUserInput } from "./register.types";
 import { BadRequestError } from "../../../errors/BadRequestError";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { invalidateAdminUsersCache } from "../../admin/user/user.service";
+import {
+  buildDeletionPendingMessage,
+  isDeletionPendingUser,
+  isPermanentlyDeletedUser,
+} from "../users/account-lifecycle.service";
 
 export const registerUser = async (data: RegisterUserInput) => {
   const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
@@ -32,9 +37,14 @@ export const registerUser = async (data: RegisterUserInput) => {
   });
 
   if (existingUser) {
-    if ((existingUser as any).isDeleted || existingUser.status === "Deleted") {
+    if (isPermanentlyDeletedUser(existingUser)) {
       throw new BadRequestError(
-        "This email belongs to a deleted account under the 5-year retention policy and cannot be re-registered."
+        "This email belongs to a permanently deleted account and cannot be re-registered."
+      );
+    }
+    if (isDeletionPendingUser(existingUser)) {
+      throw new BadRequestError(
+        buildDeletionPendingMessage((existingUser as any).scheduledDeletionAt)
       );
     }
     throw new BadRequestError("User already exists in database");

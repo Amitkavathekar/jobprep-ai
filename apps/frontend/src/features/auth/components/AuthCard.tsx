@@ -180,8 +180,24 @@ export default function AuthCard({ type }: AuthCardProps) {
       }
     } catch (error: any) {
       console.error("login error:", error);
+      const responseData = error.response?.data;
       const message =
-        error.response?.data?.message || "Invalid emailid or password";
+        responseData?.message || "Invalid emailid or password";
+
+      if (responseData?.accountDeletionPending) {
+        const targetEmail = responseData.email || data.email.trim();
+        const scheduledParam = responseData.scheduledDeletionAt
+          ? `&scheduledDeletionAt=${encodeURIComponent(
+              String(responseData.scheduledDeletionAt)
+            )}`
+          : "";
+        toast.warning(message);
+        router.push(
+          `/recover-account?email=${encodeURIComponent(targetEmail)}${scheduledParam}`
+        );
+        return;
+      }
+
       toast.error(message);
     }
   };

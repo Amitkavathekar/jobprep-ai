@@ -89,12 +89,12 @@ api.interceptors.response.use(
         return Promise.reject(error);
       }
 
-      if (error.response?.status === 403 && data?.accountDeleted) {
+      if (error.response?.status === 403 && (data?.accountDeleted || data?.accountDeletionPending)) {
         const msg =
           data?.message ||
-          "Your account has been deleted and can no longer be accessed.";
+          "Your account cannot be accessed right now.";
         clearAuthSession();
-        if (!window.location.pathname.startsWith("/login")) {
+        if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/recover-account")) {
           window.location.assign(`/login?error=${encodeURIComponent(msg)}`);
         }
         return Promise.reject(error);

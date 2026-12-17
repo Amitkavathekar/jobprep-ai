@@ -6,6 +6,7 @@ import {
   toggleUserAccountStatus,
   requestAccountDeletion,
   getUserDeletionStatus,
+  sendAccountDeletionOtpService,
 } from "./user.service";
 import { UserModel } from "./user.model";
 import { getUserActivities, logUserActivity } from "./user-activity.service";
@@ -397,7 +398,39 @@ export const toggleAccountStatusHandler = async (
   }
 };
 
-// POST /api/users/account/deletion-request - submit deletion request to Admin (no immediate deletion)
+// POST /api/users/account/deletion-otp - send OTP to verify identity before self-deletion
+export const sendAccountDeletionOtpHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const result = await sendAccountDeletionOtpService(String(userId));
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error: any) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// POST /api/users/account/deletion-request - verify password or OTP and schedule permanent deletion (30-day grace)
 export const requestAccountDeletionHandler = async (
   req: Request,
   res: Response,
@@ -413,7 +446,16 @@ export const requestAccountDeletionHandler = async (
     }
 
     const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
-    const result = await requestAccountDeletion(userId, reason);
+    const verificationMethod =
+      req.body?.verificationMethod === "otp" ? "otp" : req.body?.verificationMethod === "password" ? "password" : undefined;
+    const password = typeof req.body?.password === "string" ? req.body.password : undefined;
+    const otp = typeof req.body?.otp === "string" ? req.body.otp : undefined;
+
+    const result = await requestAccountDeletion(String(userId), reason, {
+      verificationMethod,
+      password,
+      otp,
+    });
 
     return res.status(HTTP_STATUS.OK).json({
       success: true,
@@ -464,7 +506,7 @@ export const getAccountDeletionStatusHandler = async (
   }
 };
 
-// DELETE /api/users/account - submits account deletion request for admin approval (soft deletion + 5-year retention)
+// POST /api/users/account/delete & DELETE /api/users/account - schedule permanent deletion with 30-day recovery window
 export const deleteCurrentUserHandler = async (
   req: Request,
   res: Response,
@@ -480,7 +522,16 @@ export const deleteCurrentUserHandler = async (
     }
 
     const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
-    const result = await deleteUserAccount(userId, reason);
+    const verificationMethod =
+      req.body?.verificationMethod === "otp" ? "otp" : req.body?.verificationMethod === "password" ? "password" : undefined;
+    const password = typeof req.body?.password === "string" ? req.body.password : undefined;
+    const otp = typeof req.body?.otp === "string" ? req.body.otp : undefined;
+
+    const result = await deleteUserAccount(String(userId), reason, {
+      verificationMethod,
+      password,
+      otp,
+    });
 
     return res.status(HTTP_STATUS.OK).json({
       success: true,

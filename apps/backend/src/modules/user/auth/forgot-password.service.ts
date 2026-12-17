@@ -12,6 +12,15 @@ import {
   resetFailedAuthAttempts,
   resolveAndAutoUnlockSuspension,
 } from "./account-lock.util";
+import {
+  buildDeletionPendingMessage,
+  isDeletionPendingUser,
+  isPermanentlyDeletedUser,
+} from "../users/account-lifecycle.service";
+
+const PASSWORD_RESET_PURPOSE_FILTER = {
+  $or: [{ purpose: "password_reset" }, { purpose: { $exists: false } }],
+};
 
 export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   const email = data.email?.toLowerCase().trim();
@@ -24,8 +33,13 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   if (!user) {
     throw new NotFoundError("No account found with this email address");
   }
-  if ((user as any).isDeleted || user.status === "Deleted") {
-    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  if (isPermanentlyDeletedUser(user)) {
+    throw new BadRequestError("This account has been permanently deleted and can no longer be accessed.");
+  }
+  if (isDeletionPendingUser(user)) {
+    throw new ForbiddenError(
+      buildDeletionPendingMessage((user as any).scheduledDeletionAt)
+    );
   }
 
   const suspensionState = await resolveAndAutoUnlockSuspension(user);
@@ -39,13 +53,14 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
 
-  // Remove existing OTPs for this email to avoid duplicates
-  await OtpModel.deleteMany({ email });
+  // Remove existing password reset OTPs for this email to avoid duplicates
+  await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
 
   // Store new OTP
   await OtpModel.create({
     email,
     otp,
+    purpose: "password_reset",
     expiresAt,
   });
 
@@ -82,6 +97,7 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
   const existingOtp = await OtpModel.findOne({
     email,
     otp,
+    ...PASSWORD_RESET_PURPOSE_FILTER,
     expiresAt: { $gt: new Date() },
   });
 
@@ -138,8 +154,13 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   if (!user) {
     throw new NotFoundError("User account not found");
   }
-  if ((user as any).isDeleted || user.status === "Deleted") {
-    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  if (isPermanentlyDeletedUser(user)) {
+    throw new BadRequestError("This account has been permanently deleted and can no longer be accessed.");
+  }
+  if (isDeletionPendingUser(user)) {
+    throw new ForbiddenError(
+      buildDeletionPendingMessage((user as any).scheduledDeletionAt)
+    );
   }
 
   const suspensionState = await resolveAndAutoUnlockSuspension(user);
@@ -153,6 +174,7 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   const existingOtp = await OtpModel.findOne({
     email,
     otp,
+    ...PASSWORD_RESET_PURPOSE_FILTER,
     expiresAt: { $gt: new Date() },
   });
 
@@ -175,7 +197,7 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   await user.save();
 
   // Delete used OTP
-  await OtpModel.deleteMany({ email });
+  await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
 
   return {
     success: true,

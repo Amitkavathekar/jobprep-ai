@@ -8,6 +8,11 @@ import {
   buildSuspensionMessage,
   resolveAndAutoUnlockSuspension,
 } from "./account-lock.util";
+import {
+  buildDeletionPendingMessage,
+  isDeletionPendingUser,
+  isPermanentlyDeletedUser,
+} from "../users/account-lifecycle.service";
 
 // Helper function to find or create OAuth user in database
 async function findOrCreateOAuthUser(data: {
@@ -36,8 +41,18 @@ async function findOrCreateOAuthUser(data: {
     });
     invalidateAdminUsersCache();
   } else {
-    if ((user as any).isDeleted || user.status === "Deleted") {
-      throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+    if (isPermanentlyDeletedUser(user)) {
+      throw new BadRequestError("This account has been permanently deleted and can no longer be accessed.");
+    }
+    if (isDeletionPendingUser(user)) {
+      throw new ForbiddenError(
+        buildDeletionPendingMessage((user as any).scheduledDeletionAt),
+        {
+          accountDeletionPending: true,
+          email: user.email,
+          scheduledDeletionAt: (user as any).scheduledDeletionAt || null,
+        }
+      );
     }
     const suspensionState = await resolveAndAutoUnlockSuspension(user);
     if (suspensionState.isSuspended) {
@@ -60,6 +75,7 @@ async function findOrCreateOAuthUser(data: {
     id: user._id.toString(),
     email: user.email,
     role: "user",
+    tokenVersion: Number((user as any).tokenVersion || 0),
   });
 
   return {
@@ -71,6 +87,7 @@ async function findOrCreateOAuthUser(data: {
       avatarUrl: user.avatarUrl,
       profile_completed: Boolean(user.profile_completed),
       status: user.status || "Active",
+      accountStatus: (user as any).accountStatus || "ACTIVE",
       deletionStatus: (user as any).deletionStatus || "None",
       role: "user",
     },

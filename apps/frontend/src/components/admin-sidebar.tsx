@@ -244,7 +244,7 @@ export default function AdminSidebar({
                             </span>
                             {item.id === "admin-users" && pendingDeletionCount > 0 && (
                               <span
-                                title={`${pendingDeletionCount} pending account deletion request(s)`}
+                                title={`${pendingDeletionCount} account(s) pending automatic deletion`}
                                 style={{
                                   fontSize: 10,
                                   fontFamily: "JetBrains Mono",

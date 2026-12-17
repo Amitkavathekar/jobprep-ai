@@ -33,6 +33,18 @@ export const googleAuthCallback = async (req: Request, res: Response) => {
       `${frontendUrl}/callback?token=${encodeURIComponent(result.token)}&role=${encodeURIComponent(result.user.role)}`
     );
   } catch (error: any) {
+    if (error?.details?.accountDeletionPending) {
+      const scheduledParam = error.details.scheduledDeletionAt
+        ? `&scheduledDeletionAt=${encodeURIComponent(
+            new Date(error.details.scheduledDeletionAt).toISOString()
+          )}`
+        : "";
+      return res.redirect(
+        `${frontendUrl}/recover-account?email=${encodeURIComponent(
+          error.details.email || ""
+        )}${scheduledParam}`
+      );
+    }
     const message = error?.message || "Google authentication failed";
     return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(message)}`);
   }
@@ -61,6 +73,18 @@ export const linkedinAuthCallback = async (req: Request, res: Response) => {
       `${frontendUrl}/callback?token=${encodeURIComponent(result.token)}&role=${encodeURIComponent(result.user.role)}`
     );
   } catch (error: any) {
+    if (error?.details?.accountDeletionPending) {
+      const scheduledParam = error.details.scheduledDeletionAt
+        ? `&scheduledDeletionAt=${encodeURIComponent(
+            new Date(error.details.scheduledDeletionAt).toISOString()
+          )}`
+        : "";
+      return res.redirect(
+        `${frontendUrl}/recover-account?email=${encodeURIComponent(
+          error.details.email || ""
+        )}${scheduledParam}`
+      );
+    }
     const message = error?.message || "LinkedIn authentication failed";
     return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(message)}`);
   }

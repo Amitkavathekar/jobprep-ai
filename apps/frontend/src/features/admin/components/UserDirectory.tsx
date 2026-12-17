@@ -314,6 +314,7 @@ export default function UserDirectory({
             options={[
               { label: 'All Statuses', value: 'All' },
               { label: 'Active', value: 'Active' },
+              { label: 'Pending Deletion', value: 'DELETION_PENDING' },
               { label: 'Deactivated', value: 'Deactivated' },
               { label: 'Deleted', value: 'Deleted' },
               { label: 'Suspended', value: 'Suspended' },
@@ -430,22 +431,31 @@ export default function UserDirectory({
                                 ? 'rgba(16, 185, 129, 0.15)'
                                 : usr.status === 'Suspended' || usr.status === 'Deleted'
                                   ? 'rgba(239, 68, 68, 0.15)'
-                                  : usr.status === 'Deactivated'
-                                    ? 'rgba(249, 115, 22, 0.15)'
-                                    : 'rgba(234, 179, 8, 0.15)',
+                                  : usr.status === 'DELETION_PENDING'
+                                    ? 'rgba(245, 158, 11, 0.16)'
+                                    : usr.status === 'Deactivated'
+                                      ? 'rgba(249, 115, 22, 0.15)'
+                                      : 'rgba(234, 179, 8, 0.15)',
                             color:
                               usr.status === 'Active'
                                 ? '#34d399'
                                 : usr.status === 'Suspended' || usr.status === 'Deleted'
                                   ? '#f87171'
-                                  : usr.status === 'Deactivated'
-                                    ? '#fb923c'
-                                    : '#facc15',
+                                  : usr.status === 'DELETION_PENDING'
+                                    ? '#fbbf24'
+                                    : usr.status === 'Deactivated'
+                                      ? '#fb923c'
+                                      : '#facc15',
                           }}
                         >
-                          {usr.status}
+                          {usr.status === 'DELETION_PENDING' ? 'Pending Deletion' : usr.status}
                         </span>
-                        {usr.deletionStatus === 'Pending' && (
+                        {usr.status === 'DELETION_PENDING' && usr.scheduledDeletionAt && (
+                          <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 600 }}>
+                            Deletes {new Date(usr.scheduledDeletionAt).toLocaleDateString()}
+                          </span>
+                        )}
+                        {usr.deletionStatus === 'Pending' && usr.status !== 'DELETION_PENDING' && (
                           <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 600 }}>
                             Deletion Pending
                           </span>
