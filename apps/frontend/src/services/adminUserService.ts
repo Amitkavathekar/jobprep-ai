@@ -6,6 +6,12 @@ import { logAdminActivity } from "./activityLogService";
 const ADMIN_USERS_CACHE_KEY = "admin:users";
 const ADMIN_DELETION_REQUESTS_CACHE_KEY = "admin:deletion-requests";
 
+function notifyAdminUsersUpdated() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("admin-users-updated"));
+  }
+}
+
 /**
  * Fetch all registered candidates directly from MongoDB via backend API
  */
@@ -73,6 +79,7 @@ export async function suspendUserApi(id: string): Promise<AdminUser> {
   const res = await api.patch(`/admin/users/${id}/suspend`);
   if (res.data?.success && res.data.data) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data.data;
   }
   throw new Error(res.data?.message || "Failed to update account status");
@@ -85,6 +92,7 @@ export async function changeUserPlanApi(id: string, newPlan: string): Promise<Ad
   const res = await api.patch(`/admin/users/${id}/plan`, { plan: newPlan });
   if (res.data?.success && res.data.data) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data.data;
   }
   throw new Error(res.data?.message || "Failed to update subscription plan");
@@ -100,6 +108,7 @@ export async function issueUserRefundApi(
   const res = await api.post(`/admin/users/${id}/refund`, { amount });
   if (res.data?.success) {
     invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
+    notifyAdminUsersUpdated();
     return res.data;
   }
   throw new Error(res.data?.message || "Failed to issue refund");
@@ -119,7 +128,7 @@ export async function resetUserPasswordApi(
 }
 
 /**
- * Fetch all account deletion requests for Admin approval queue
+ * Fetch read-only account deletion & recovery history for Admin view
  */
 export async function fetchDeletionRequestsApi(options?: { force?: boolean }): Promise<{
   requests: AccountDeletionRequestItem[];
@@ -145,51 +154,7 @@ export async function fetchDeletionRequestsApi(options?: { force?: boolean }): P
     );
     return cached || { requests: [], pendingCount: 0 };
   } catch (err) {
-    console.error("Failed to fetch account deletion requests:", err);
+    console.error("Failed to fetch account deletion history:", err);
   }
   return { requests: [], pendingCount: 0 };
-}
-
-/**
- * Confirm soft deletion + 5-year retention + user confirmation email
- */
-export async function confirmDeletionRequestApi(
-  requestId: string,
-  adminNote = ""
-): Promise<{
-  success: boolean;
-  message: string;
-  data?: { request: AccountDeletionRequestItem; confirmationEmailSent: boolean };
-}> {
-  const res = await api.patch(`/admin/users/deletion-requests/${encodeURIComponent(requestId)}/confirm`, {
-    adminNote,
-  });
-  invalidateRequestCache(ADMIN_DELETION_REQUESTS_CACHE_KEY);
-  invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("admin-deletion-requests-updated"));
-  }
-  return res.data;
-}
-
-/**
- * Reject account deletion request (keeps account active & notifies user)
- */
-export async function rejectDeletionRequestApi(
-  requestId: string,
-  adminNote = ""
-): Promise<{
-  success: boolean;
-  message: string;
-  data?: { request: AccountDeletionRequestItem };
-}> {
-  const res = await api.patch(`/admin/users/deletion-requests/${encodeURIComponent(requestId)}/reject`, {
-    adminNote,
-  });
-  invalidateRequestCache(ADMIN_DELETION_REQUESTS_CACHE_KEY);
-  invalidateRequestCache(ADMIN_USERS_CACHE_KEY);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("admin-deletion-requests-updated"));
-  }
-  return res.data;
 }

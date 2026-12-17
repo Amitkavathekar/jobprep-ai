@@ -288,19 +288,8 @@ export function validateLocationField(raw: string): string | null {
   return validateTextContent(trimmed, "Location");
 }
 
-export function validateSkillField(raw: string): string | null {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return null;
-  if (trimmed.length > 60) {
-    return `Skill "${trimmed.slice(0, 24)}..." must be 60 characters or fewer.`;
-  }
-  if (!/[A-Za-z]/.test(trimmed) || /^[^A-Za-z0-9+#.]+$/.test(trimmed)) {
-    return `Skill "${trimmed}" must be a meaningful technology or skill name.`;
-  }
-  if (/[^A-Za-z0-9+#.\s/&()'-]/.test(trimmed)) {
-    return `Skill "${trimmed}" contains invalid characters.`;
-  }
-  return validateTextContent(trimmed, "Skill");
+export function validateSkillField(): string | null {
+  return null;
 }
 
 function parseSingleDateToken(
@@ -536,47 +525,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
     if (sumErr) add("resume_summary", "Professional Summary", sumErr);
   }
 
-  // 5. Skills (flat skills + categorized skills: Languages, Frameworks & Libraries, Tools & Platforms)
-  const skills =
-    (Array.isArray(record.skills) && record.skills.length > 0 ? record.skills : pd.skills) || [];
-  for (let i = 0; i < skills.length; i++) {
-    const sk = String(skills[i] || "").trim();
-    if (!sk) continue;
-    const skErr = validateSkillField(sk);
-    if (skErr) {
-      add(`skills.${i}`, "Skills", skErr);
-      break;
-    }
-  }
-
-  const skillCategories = Array.isArray(pd.skill_categories) ? pd.skill_categories : [];
-  for (let ci = 0; ci < skillCategories.length; ci++) {
-    const cat = skillCategories[ci];
-    const catName = String(cat?.category || "").trim();
-    if (catName) {
-      if (/^[\d\W_]+$/.test(catName)) {
-        add(
-          `skill_categories.${ci}.category`,
-          "Skill Category",
-          `Skill category "${catName}" cannot contain only numbers or symbols.`
-        );
-      } else {
-        const catErr = validateTextContent(catName, "Skill Category");
-        if (catErr) add(`skill_categories.${ci}.category`, "Skill Category", catErr);
-      }
-    }
-    const items = Array.isArray(cat?.items) ? cat.items : [];
-    for (let si = 0; si < items.length; si++) {
-      const sk = String(items[si] || "").trim();
-      if (!sk) continue;
-      const skErr = validateSkillField(sk);
-      if (skErr) {
-        add(`skill_categories.${ci}.items.${si}`, catName || "Skills", skErr);
-        break;
-      }
-    }
-  }
-
   // 6. Work Experience
   const workExp =
     (Array.isArray(record.work_experience) && record.work_experience.length > 0
@@ -688,7 +636,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
   projects.forEach((proj, idx) => {
     const name = (proj.name || "").trim();
     const url = (proj.url || "").trim();
-    const dur = (proj.duration || "").trim();
     const desc = (proj.description || "").trim();
     const tech = (proj.technologies || "").trim();
 
@@ -722,12 +669,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
         `Project #${idx + 1} URL`,
         `Project #${idx + 1}: Enter a valid project URL.`
       );
-    }
-    if (dur) {
-      const dateErr = validateDateRangeValue(dur, { allowPresent: true, maxFutureYears: 2 });
-      if (dateErr) {
-        add(`projects.${idx}.duration`, `Project #${idx + 1} Dates`, `Project #${idx + 1}: ${dateErr}`);
-      }
     }
   });
 
@@ -922,28 +863,6 @@ export function validateModalResumeFields(fields: ModalResumeFormFields): Resume
   } else if (fields.summary.trim()) {
     const sumErr = validateTextContent(fields.summary, "Professional Summary");
     if (sumErr) add("summary", "Professional Summary", sumErr);
-  }
-
-  if (fields.skillsText.trim()) {
-    const skillItems = fields.skillsText
-      .split(/[,\n]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (skillItems.length === 0) {
-      add("skillsText", "Skills", "Enter at least one valid skill separated by commas.");
-    } else {
-      for (const sk of skillItems) {
-        if (sk.length > 60 || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
-          add("skillsText", "Skills", `Skill "${sk}" is invalid (max 60 characters).`);
-          break;
-        }
-        const skErr = validateTextContent(sk, "Skills");
-        if (skErr) {
-          add("skillsText", "Skills", skErr);
-          break;
-        }
-      }
-    }
   }
 
   fields.workExperiences.forEach((exp, idx) => {

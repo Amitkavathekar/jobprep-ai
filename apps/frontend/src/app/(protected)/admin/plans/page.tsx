@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import AdminMembershipScreen from "@/components/admin/AdminMembershipScreen";
@@ -39,45 +39,63 @@ export default function AdminPlansPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
-      try {
-        const [dbPlans, dbCoupons, dbUsers] = await Promise.all([
-          fetchPlansApi({ force: true }),
-          fetchCouponsApi(),
-          fetchAdminUsersApi().catch(() => []),
-        ]);
+  const loadData = useCallback(async (showLoader = true) => {
+    if (showLoader) setIsLoading(true);
+    try {
+      const [dbPlans, dbCoupons, dbUsers] = await Promise.all([
+        fetchPlansApi({ force: true }),
+        fetchCouponsApi(),
+        fetchAdminUsersApi({ force: true }).catch(() => []),
+      ]);
 
-        const activeCountByPlan = new Map<string, number>();
-        for (const u of dbUsers) {
-          if (u.status === "Active" && u.plan && u.plan !== "None") {
-            const key = u.plan.trim().toLowerCase();
-            activeCountByPlan.set(key, (activeCountByPlan.get(key) || 0) + 1);
-          }
+      const activeCountByPlan = new Map<string, number>();
+      for (const u of dbUsers) {
+        if (u.status === "Active" && u.plan && u.plan !== "None") {
+          const key = u.plan.trim().toLowerCase();
+          activeCountByPlan.set(key, (activeCountByPlan.get(key) || 0) + 1);
         }
-
-        const plansWithRealSubscribers =
-          dbUsers.length > 0
-            ? dbPlans.map((p) => ({
-                ...p,
-                subscribersCount: activeCountByPlan.get(p.name.trim().toLowerCase()) || 0,
-              }))
-            : dbPlans;
-
-        setPlans(plansWithRealSubscribers);
-        setCoupons(dbCoupons);
-        setUsers(dbUsers);
-      } catch (err) {
-        console.error("Error loading plans from database:", err);
-        toast.error("Failed to load membership plans from database.");
-      } finally {
-        setIsLoading(false);
       }
-    }
 
-    loadData();
+      const plansWithRealSubscribers =
+        dbUsers.length > 0
+          ? dbPlans.map((p) => ({
+              ...p,
+              subscribersCount: activeCountByPlan.get(p.name.trim().toLowerCase()) || 0,
+            }))
+          : dbPlans;
+
+      setPlans(plansWithRealSubscribers);
+      setCoupons(dbCoupons);
+      setUsers(dbUsers);
+    } catch (err) {
+      console.error("Error loading plans from database:", err);
+      toast.error("Failed to load membership plans from database.");
+    } finally {
+      if (showLoader) setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadData(true);
+    const handleSync = () => {
+      void loadData(false);
+    };
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void loadData(false);
+    }, 30_000);
+    window.addEventListener("admin-users-updated", handleSync);
+    window.addEventListener("admin-deletion-requests-updated", handleSync);
+    window.addEventListener("plans-updated", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("admin-users-updated", handleSync);
+      window.removeEventListener("admin-deletion-requests-updated", handleSync);
+      window.removeEventListener("plans-updated", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [loadData]);
 
   const handleOpenAdd = () => {
     setEditingPlan(null);
@@ -101,6 +119,7 @@ export default function AdminPlansPage() {
       setPlans((prev) =>
         prev.map((p) => (p.id === plan.id || p.id === updated.id ? updated : p))
       );
+      await loadData(false);
       toast.success(`Plan "${plan.name}" status updated to ${nextStatus} in database.`);
     } catch (err) {
       console.error("Failed to toggle status in database:", err);
@@ -140,6 +159,7 @@ export default function AdminPlansPage() {
         }
         toast.success(`New plan "${plan.name}" stored in database.`, { id: toastId });
       }
+      await loadData(false);
       return true;
     } catch (err) {
       console.error("Failed to save plan in database:", err);
@@ -154,6 +174,7 @@ export default function AdminPlansPage() {
     try {
       await deletePlanApi(planToDelete.id);
       setPlans((prev) => prev.filter((p) => p.id !== planToDelete.id));
+      await loadData(false);
       toast.success(`Plan "${planToDelete.name}" deleted from database.`);
       setPlanToDelete(null);
       setIsModalOpen(false);
@@ -171,6 +192,7 @@ export default function AdminPlansPage() {
     try {
       const updated = await suspendUserApi(user.id);
       setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+      await loadData(false);
       toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       logAdminActivity({
         action: `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
@@ -186,6 +208,7 @@ export default function AdminPlansPage() {
   const handleIssueRefund = async (user: AdminUser, amount: string) => {
     try {
       await issueUserRefundApi(user.id, amount);
+      await loadData(false);
       toast.success(`Refund of ${amount} issued to ${user.name}`);
       logAdminActivity({
         action: `Issued refund of ${amount} to ${user.name}`,

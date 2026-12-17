@@ -385,69 +385,6 @@ export function validateResumePayload(
     }
   }
 
-  if (payload.skills !== undefined) {
-    const skillsArr = Array.isArray(payload.skills)
-      ? payload.skills.map((s) => String(s).trim()).filter(Boolean)
-      : typeof payload.skills === "string"
-      ? payload.skills
-          .split(/[,\n]/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [];
-    for (let i = 0; i < skillsArr.length; i++) {
-      const sk = skillsArr[i];
-      if (sk.length > 60 || !/[A-Za-z]/.test(sk) || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
-        addError(
-          `skills.${i}`,
-          "Skills",
-          `Skill "${sk}" must be a meaningful technology or skill name (max 60 characters).`
-        );
-        break;
-      }
-      const skErr = validateMeaningfulText(sk, "Skill");
-      if (skErr) {
-        addError(`skills.${i}`, "Skills", skErr);
-        break;
-      }
-    }
-  }
-
-  if (payload.parsed_data && Array.isArray(payload.parsed_data.skill_categories)) {
-    payload.parsed_data.skill_categories.forEach((cat: any, ci: number) => {
-      const catName = String(cat?.category || "").trim();
-      if (catName) {
-        if (/^[\d\W_]+$/.test(catName)) {
-          addError(
-            `parsed_data.skill_categories.${ci}.category`,
-            "Skill Category",
-            `Skill category "${catName}" cannot contain only numbers or symbols.`
-          );
-        } else {
-          const catErr = validateMeaningfulText(catName, "Skill Category");
-          if (catErr) addError(`parsed_data.skill_categories.${ci}.category`, "Skill Category", catErr);
-        }
-      }
-      const items = Array.isArray(cat?.items) ? cat.items : [];
-      for (let si = 0; si < items.length; si++) {
-        const sk = String(items[si] || "").trim();
-        if (!sk) continue;
-        if (sk.length > 60 || !/[A-Za-z]/.test(sk) || /^[^A-Za-z0-9+#.]+$/.test(sk)) {
-          addError(
-            `parsed_data.skill_categories.${ci}.items.${si}`,
-            catName || "Skills",
-            `Skill "${sk}" must be a meaningful technology or skill name.`
-          );
-          break;
-        }
-        const skErr = validateMeaningfulText(sk, "Skill");
-        if (skErr) {
-          addError(`parsed_data.skill_categories.${ci}.items.${si}`, catName || "Skills", skErr);
-          break;
-        }
-      }
-    });
-  }
-
   if (Array.isArray(payload.work_experience)) {
     payload.work_experience.forEach((exp: any, idx: number) => {
       if (!exp || typeof exp !== "object") return;
@@ -559,7 +496,6 @@ export function validateResumePayload(
       if (!proj || typeof proj !== "object") return;
       const name = String(proj.name || "").trim();
       const url = String(proj.url || "").trim();
-      const dur = String(proj.duration || "").trim();
 
       if (!name || name.length < 2 || name.length > 150) {
         addError(
@@ -574,16 +510,6 @@ export function validateResumePayload(
           `Project #${idx + 1} URL`,
           `Project #${idx + 1}: Enter a valid project URL.`
         );
-      }
-      if (dur) {
-        const dateErr = validateDateRangeString(dur, { allowPresent: true, maxFutureYears: 2 });
-        if (dateErr) {
-          addError(
-            `projects.${idx}.duration`,
-            `Project #${idx + 1} Dates`,
-            `Project #${idx + 1}: ${dateErr}`
-          );
-        }
       }
     });
   }

@@ -10,7 +10,10 @@ export interface DashboardFilterQuery {
   period?: "1 Week" | "1 Month" | "6 Months" | "1 Year" | "All Time" | "Custom" | string;
   startDate?: string;
   endDate?: string;
-  status?: "All" | "Active" | "Suspended" | string;
+  status?: "All" | "Active" | "Suspended" | "Deleted" | string;
+  cardFilter?: "all" | "active" | "non-plan" | string;
+  plan?: string;
+  search?: string;
   page?: number;
   limit?: number;
 }
@@ -52,6 +55,7 @@ export interface DashboardStatsResponse {
   conversionRate: string;
   freeOrExpiredUsers: number;
   suspendedUsers: number;
+  deletedUsers: number;
   mocksCompleted: number;
   mocksGrowth: string;
   totalRevenue: string;
@@ -60,18 +64,85 @@ export interface DashboardStatsResponse {
   planDistribution: PlanDistributionStats;
 }
 
-function normalizeStatusFilter(status?: string): "all" | "active" | "suspended" {
+function normalizeStatusFilter(status?: string): "all" | "active" | "suspended" | "deleted" | "deletion_pending" {
   const norm = typeof status === "string" ? status.trim().toLowerCase() : "all";
   if (norm === "active") return "active";
   if (norm === "suspended") return "suspended";
+  if (norm === "deleted") return "deleted";
+  if (norm === "deletion_pending") return "deletion_pending";
   return "all";
 }
 
 function matchesUserStatusFilter(user: AdminUserResponse, status?: string): boolean {
   const norm = normalizeStatusFilter(status);
-  if (norm === "active") return user.status === "Active";
+  // "Active" filter excludes Suspended, DELETION_PENDING, and Deleted accounts
+  if (norm === "active")
+    return user.status !== "Suspended" && user.status !== "Deleted" && user.status !== "DELETION_PENDING";
   if (norm === "suspended") return user.status === "Suspended";
+  if (norm === "deleted") return user.status === "Deleted";
+  if (norm === "deletion_pending") return user.status === "DELETION_PENDING";
   return true;
+}
+
+function isDeletedUser(user: AdminUserResponse): boolean {
+  return user.status === "Deleted";
+}
+
+function isPendingDeletionUser(user: AdminUserResponse): boolean {
+  return user.status === "DELETION_PENDING";
+}
+
+function hasPaidPlan(user: AdminUserResponse): boolean {
+  const plan = String(user.plan || "").trim().toLowerCase();
+  return Boolean(plan && plan !== "none" && plan !== "free");
+}
+
+function isActivePlanMember(user: AdminUserResponse): boolean {
+  return !isDeletedUser(user) && !isPendingDeletionUser(user) && user.status === "Active" && hasPaidPlan(user);
+}
+
+function isSuspendedUser(user: AdminUserResponse): boolean {
+  return !isDeletedUser(user) && user.status === "Suspended";
+}
+
+function isNonPlanMember(user: AdminUserResponse): boolean {
+  return !isDeletedUser(user) && !isPendingDeletionUser(user) && !isSuspendedUser(user) && !isActivePlanMember(user);
+}
+
+function matchesActivePlanCard(user: AdminUserResponse, normalizedStatus: string): boolean {
+  if (normalizedStatus === "suspended" || normalizedStatus === "deleted") {
+    return hasPaidPlan(user);
+  }
+  return isActivePlanMember(user);
+}
+
+function matchesNonPlanCard(user: AdminUserResponse, normalizedStatus: string): boolean {
+  if (normalizedStatus === "suspended" || normalizedStatus === "deleted") {
+    return !hasPaidPlan(user);
+  }
+  return isNonPlanMember(user);
+}
+
+/**
+ * Filter users consistently across dashboard stats, table, and drilldowns
+ */
+function filterDashboardUsers(
+  users: AdminUserResponse[],
+  query: DashboardFilterQuery,
+  start?: Date,
+  end?: Date,
+  includeDeleted = true
+): AdminUserResponse[] {
+  const normalizedStatus = normalizeStatusFilter(query.status);
+  return users.filter((u) => {
+    if (!includeDeleted && isDeletedUser(u)) return false;
+    if (!matchesUserStatusFilter(u, normalizedStatus)) return false;
+    if (!start || !end) return true;
+    if (!u.joined || u.joined === "N/A") return false;
+    const jDate = new Date(u.joined);
+    if (Number.isNaN(jDate.getTime())) return false;
+    return jDate >= start && jDate <= end;
+  });
 }
 
 /**
@@ -90,7 +161,7 @@ export function getDateRange(query: DashboardFilterQuery): { start?: Date; end?:
     if (startDate >= endDate || start.getTime() >= end.getTime()) {
       throw new BadRequestError("Start date must be earlier than end date");
     }
-    end.setHours(23, 59, 59, 999);
+    end.setUTCHours(23, 59, 59, 999);
     const duration = end.getTime() - start.getTime();
     const prevStart = new Date(start.getTime() - duration);
     const prevEnd = new Date(start.getTime() - 1);
@@ -105,7 +176,8 @@ export function getDateRange(query: DashboardFilterQuery): { start?: Date; end?:
 
   if (days > 0) {
     const start = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    const prevStart = new Date(now.getTime() - days * 2 * 24 * 60 * 60 * 1000);
+    start.setUTCHours(0, 0, 0, 0);
+    const prevStart = new Date(start.getTime() - days * 24 * 60 * 60 * 1000);
     const prevEnd = new Date(start.getTime() - 1);
     return { start, end: now, prevStart, prevEnd };
   }
@@ -136,16 +208,10 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     }),
   ]);
 
-  // Filter users based on registration date window and dashboard user status filter
-  const filteredUsers = allUsers.filter((u) => {
-    if (!matchesUserStatusFilter(u, normalizedStatus)) return false;
-    if (!start || !end) return true;
-    if (!u.joined || u.joined === "N/A") return true;
-    const jDate = new Date(u.joined);
-    return jDate >= start && jDate <= end;
-  });
+  // Include all database users matching date & status filters
+  const allFilteredUsers = filterDashboardUsers(allUsers, query, start, end, true);
 
-  const totalUsers = filteredUsers.length;
+  const totalUsers = allFilteredUsers.length;
 
   // Calculate actual user growth comparing to previous period
   let totalUsersGrowth = "+0.0%";
@@ -166,9 +232,9 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     }
   }
 
-  // Active Paid Subscribers (users with active paid plan)
-  const activeSubscribers = filteredUsers.filter(
-    (u) => u.plan && u.plan !== "None" && u.status === "Active"
+  // Active Paid Subscribers (within Suspended/Deleted filters, counts users in that group with a paid plan)
+  const activeSubscribers = allFilteredUsers.filter((u) =>
+    matchesActivePlanCard(u, normalizedStatus)
   ).length;
 
   // Real conversion rate
@@ -176,18 +242,19 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     ? `${((activeSubscribers / totalUsers) * 100).toFixed(1)}%`
     : "0.0%";
 
-  // Free Tier / Expired accounts
-  const freeOrExpiredUsers = filteredUsers.filter(
-    (u) => !u.plan || u.plan === "None" || u.status === "Expired"
+  // Non-Plan Members (within Suspended/Deleted filters, counts users in that group without a paid plan)
+  const freeOrExpiredUsers = allFilteredUsers.filter((u) =>
+    matchesNonPlanCard(u, normalizedStatus)
   ).length;
 
   // Suspended accounts
-  const suspendedUsers = filteredUsers.filter(
-    (u) => u.status === "Suspended"
-  ).length;
+  const suspendedUsers = allFilteredUsers.filter(isSuspendedUser).length;
+
+  // Soft-deleted accounts
+  const deletedUsers = allFilteredUsers.filter(isDeletedUser).length;
 
   // Real Mock Interviews completed count
-  const mocksCompleted = filteredUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
+  const mocksCompleted = allFilteredUsers.reduce((acc, u) => acc + (u.mockCount || 0), 0);
 
   // Mocks volume growth comparing to previous period
   let mocksGrowth = "+0.0%";
@@ -354,8 +421,11 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     yoyGrowth = "0.0% Growth";
   }
 
-  // Calculate real Plan Distribution dynamically from Admin plans & user subscriptions
-  const withPlan = filteredUsers.filter((u) => u.plan && u.plan !== "None");
+  // Calculate real Plan Distribution dynamically from Admin plans & filtered user subscriptions
+  const withPlan =
+    normalizedStatus === "all"
+      ? allFilteredUsers.filter((u) => !isDeletedUser(u) && hasPaidPlan(u))
+      : allFilteredUsers.filter(hasPaidPlan);
   const totalWithPlan = withPlan.length;
 
   const sumTierSpent = (list: AdminUserResponse[]) =>
@@ -444,6 +514,7 @@ export async function getDashboardStatsService(query: DashboardFilterQuery): Pro
     conversionRate,
     freeOrExpiredUsers,
     suspendedUsers,
+    deletedUsers,
     mocksCompleted,
     mocksGrowth,
     totalRevenue,
@@ -463,20 +534,43 @@ export async function getDashboardCandidatesService(query: DashboardFilterQuery)
   limit: number;
   totalPages: number;
 }> {
-  const { page = 1, limit = 8 } = query;
+  const { page = 1, limit = 8, cardFilter = "all", plan, search } = query;
   const { start, end } = getDateRange(query);
 
   const [allUsers] = await Promise.all([
     getAdminUsersService(),
   ]);
 
-  const filtered = allUsers.filter((u) => {
-    if (!matchesUserStatusFilter(u, query.status)) return false;
-    if (!start || !end) return true;
-    if (!u.joined || u.joined === "N/A") return true;
-    const jDate = new Date(u.joined);
-    return jDate >= start && jDate <= end;
-  });
+  let filtered = filterDashboardUsers(allUsers, query, start, end, true);
+  const normalizedStatus = normalizeStatusFilter(query.status);
+
+  const normalizedCard = String(cardFilter || "all").trim().toLowerCase();
+  if (normalizedCard === "active") {
+    filtered = filtered.filter((u) => matchesActivePlanCard(u, normalizedStatus));
+  } else if (normalizedCard === "non-plan") {
+    filtered = filtered.filter((u) => matchesNonPlanCard(u, normalizedStatus));
+  } else if (normalizedCard === "suspended") {
+    filtered = filtered.filter(isSuspendedUser);
+  } else if (normalizedCard === "deleted") {
+    filtered = filtered.filter(isDeletedUser);
+  }
+
+  const normalizedPlan = typeof plan === "string" ? plan.trim().toLowerCase() : "";
+  if (normalizedPlan && normalizedPlan !== "all") {
+    filtered = filtered.filter(
+      (u) => String(u.plan || "").trim().toLowerCase() === normalizedPlan
+    );
+  }
+
+  const normalizedSearch = typeof search === "string" ? search.trim().toLowerCase() : "";
+  if (normalizedSearch) {
+    filtered = filtered.filter(
+      (u) =>
+        u.name.toLowerCase().includes(normalizedSearch) ||
+        u.email.toLowerCase().includes(normalizedSearch) ||
+        u.id.toLowerCase().includes(normalizedSearch)
+    );
+  }
 
   const total = filtered.length;
   const totalPages = Math.ceil(total / limit) || 1;
@@ -496,7 +590,7 @@ export async function getDashboardCandidatesService(query: DashboardFilterQuery)
  * Fetch candidates matching a specific KPI modal drill-down
  */
 export async function getDashboardDrilldownService(
-  type: "total" | "active" | "unsubscribed" | "suspended" | "interviews",
+  type: "total" | "active" | "unsubscribed" | "suspended" | "deleted" | "interviews",
   query: DashboardFilterQuery
 ): Promise<AdminUserResponse[]> {
   const { start, end } = getDateRange(query);
@@ -504,23 +598,20 @@ export async function getDashboardDrilldownService(
     getAdminUsersService(),
   ]);
 
-  const filtered = allUsers.filter((u) => {
-    if (!matchesUserStatusFilter(u, query.status)) return false;
-    if (!start || !end) return true;
-    if (!u.joined || u.joined === "N/A") return true;
-    const jDate = new Date(u.joined);
-    return jDate >= start && jDate <= end;
-  });
+  const filtered = filterDashboardUsers(allUsers, query, start, end, true);
+  const normalizedStatus = normalizeStatusFilter(query.status);
 
   switch (type) {
     case "total":
       return filtered;
     case "active":
-      return filtered.filter((u) => u.plan && u.plan !== "None" && u.status === "Active");
+      return filtered.filter((u) => matchesActivePlanCard(u, normalizedStatus));
     case "unsubscribed":
-      return filtered.filter((u) => !u.plan || u.plan === "None" || u.status === "Expired");
+      return filtered.filter((u) => matchesNonPlanCard(u, normalizedStatus));
     case "suspended":
-      return filtered.filter((u) => u.status === "Suspended");
+      return filtered.filter(isSuspendedUser);
+    case "deleted":
+      return filtered.filter(isDeletedUser);
     case "interviews":
       return filtered.filter((u) => (u.mockCount || 0) > 0);
     default:

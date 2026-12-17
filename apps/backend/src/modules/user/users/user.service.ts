@@ -13,6 +13,11 @@ import { MockInterviewsReport } from "../reports/mock-interview-report.model";
 import { MailService } from "../../../services/mail.service";
 import { ENV } from "../../../config/env";
 import { invalidateAuthUserCache } from "../../../middlewares/auth.middleware";
+import { invalidateAdminUsersCache } from "../../admin/user/user.service";
+import {
+  sendAccountDeletionOtp as sendAccountDeletionOtpLifecycle,
+  scheduleAccountDeletion as scheduleAccountDeletionLifecycle,
+} from "./account-lifecycle.service";
 
 export const getAllUsers = async () => {
   const users = await UserModel.find().select("-passwordHash").lean();
@@ -115,21 +120,24 @@ export const toggleUserAccountStatus = async (
     action === "deactivate"
       ? "Deactivated"
       : action === "reactivate"
-      ? "Active"
-      : currentStatus === "Deactivated"
-      ? "Active"
-      : "Deactivated";
+        ? "Active"
+        : currentStatus === "Deactivated"
+          ? "Active"
+          : "Deactivated";
 
   if (nextStatus === "Deactivated") {
     user.status = "Deactivated";
+    (user as any).accountStatus = "DEACTIVATED";
     (user as any).deactivatedAt = new Date();
   } else {
     user.status = "Active";
+    (user as any).accountStatus = "ACTIVE";
     (user as any).reactivatedAt = new Date();
   }
 
   await user.save();
   invalidateAuthUserCache(userId);
+  invalidateAdminUsersCache();
 
   await logUserActivity(
     userId,
@@ -151,112 +159,25 @@ export const toggleUserAccountStatus = async (
   };
 };
 
-export const requestAccountDeletion = async (userId: string, reason = "") => {
-  if (userId === "admin") {
-    throw new ForbiddenError("System admin account cannot be deleted");
-  }
-  if (!Types.ObjectId.isValid(userId)) {
-    throw new BadRequestError("Invalid user identifier");
-  }
+export const sendAccountDeletionOtpService = sendAccountDeletionOtpLifecycle;
 
-  const user = await UserModel.findById(userId);
-  if (!user) {
-    throw new NotFoundError("User not found");
+export const requestAccountDeletion = async (
+  userId: string,
+  reason = "",
+  options?: {
+    verificationMethod?: "password" | "otp";
+    password?: string;
+    otp?: string;
   }
-
-  if ((user as any).isDeleted || user.status === "Deleted") {
-    throw new BadRequestError("This account has already been deleted.");
-  }
-
-  const existingPending = await AccountDeletionRequestModel.findOne({
-    userId: user._id,
-    status: "Pending",
+) => {
+  return scheduleAccountDeletionLifecycle({
+    userId,
+    actor: "user",
+    reason,
+    verificationMethod: options?.verificationMethod,
+    password: options?.password,
+    otp: options?.otp,
   });
-
-  if (existingPending) {
-    throw new BadRequestError(
-      `An account deletion request (${existingPending.requestId}) is already pending admin review.`
-    );
-  }
-
-  const now = new Date();
-  const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
-  const requestId = `DEL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  const [resumeCount, atsCount, mockCount] = await Promise.all([
-    JobResume.countDocuments({ user_id: user._id }),
-    AtsAnalysesCombinedReport.countDocuments({ user_id: user._id }),
-    MockInterviewsReport.countDocuments({ user_id: user._id }),
-  ]);
-
-  const createdRequest = await AccountDeletionRequestModel.create({
-    requestId,
-    userId: user._id,
-    userName: user.fullName || "Candidate",
-    userEmail: user.email,
-    reason: cleanReason,
-    status: "Pending",
-    requestedAt: now,
-    archivedSnapshot: {
-      fullName: user.fullName,
-      email: user.email,
-      plan: user.plan || "None",
-      statusAtRequest: user.status || "Active",
-      resumeCount,
-      atsCount,
-      mockCount,
-    },
-    history: [
-      {
-        status: "Pending",
-        action: "Account deletion request submitted",
-        actor: "user",
-        actorLabel: user.email,
-        note: cleanReason || "Requested by account owner",
-        timestamp: now,
-      },
-    ],
-  });
-
-  (user as any).deletionStatus = "Pending";
-  (user as any).deletionRequestedAt = now;
-  await user.save();
-  invalidateAuthUserCache(userId);
-
-  await Promise.all([
-    logUserActivity(
-      userId,
-      "security",
-      "Account deletion requested",
-      `Submitted deletion request ${requestId} for admin review`
-    ),
-    logAdminActivity(
-      `New account deletion request (${requestId}) from ${user.fullName || user.email}`,
-      `User: ${user.email}`,
-      "User Action"
-    ),
-  ]);
-
-  const adminNotifyEmail = process.env.ADMIN_EMAIL || ENV.SMTP_USER;
-  if (adminNotifyEmail) {
-    MailService.sendAdminDeletionRequestEmail({
-      to: adminNotifyEmail,
-      requestId,
-      userName: user.fullName || "Candidate",
-      userEmail: user.email,
-      reason: cleanReason,
-      requestedAt: now,
-    }).catch((err) => {
-      console.warn("[AccountDeletion] Failed to send admin notification email:", err);
-    });
-  }
-
-  return {
-    deletionRequested: true,
-    request: createdRequest.toObject(),
-    message:
-      "Your account deletion request has been submitted to the Admin for approval. Your data remains safe until reviewed.",
-  };
 };
 
 export const getUserDeletionStatus = async (userId: string) => {
@@ -266,7 +187,9 @@ export const getUserDeletionStatus = async (userId: string) => {
 
   const [user, requests] = await Promise.all([
     UserModel.findById(userId)
-      .select("status deletionStatus deletionRequestedAt isDeleted deletedAt retentionUntil")
+      .select(
+        "status accountStatus deletionStatus deletionRequestedAt scheduledDeletionAt deletionReason deletionRequestedBy recoveredAt isDeleted deletedAt retentionUntil"
+      )
       .lean(),
     AccountDeletionRequestModel.find({ userId: new Types.ObjectId(userId) })
       .sort({ requestedAt: -1, createdAt: -1 })
@@ -278,9 +201,13 @@ export const getUserDeletionStatus = async (userId: string) => {
   }
 
   return {
-    accountStatus: user.status || "Active",
+    accountStatus: (user as any).accountStatus || user.status || "Active",
     deletionStatus: (user as any).deletionStatus || "None",
     deletionRequestedAt: (user as any).deletionRequestedAt || null,
+    scheduledDeletionAt: (user as any).scheduledDeletionAt || null,
+    deletionReason: (user as any).deletionReason || "",
+    deletionRequestedBy: (user as any).deletionRequestedBy || null,
+    recoveredAt: (user as any).recoveredAt || null,
     isDeleted: Boolean((user as any).isDeleted),
     deletedAt: (user as any).deletedAt || null,
     retentionUntil: (user as any).retentionUntil || null,
@@ -289,6 +216,14 @@ export const getUserDeletionStatus = async (userId: string) => {
   };
 };
 
-export const deleteUserAccount = async (userId: string, reason = "") => {
-  return requestAccountDeletion(userId, reason);
+export const deleteUserAccount = async (
+  userId: string,
+  reason = "",
+  options?: {
+    verificationMethod?: "password" | "otp";
+    password?: string;
+    otp?: string;
+  }
+) => {
+  return requestAccountDeletion(userId, reason, options);
 };

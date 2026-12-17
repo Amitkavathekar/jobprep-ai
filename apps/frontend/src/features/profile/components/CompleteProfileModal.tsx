@@ -407,9 +407,7 @@ export function CompleteProfileModal({
             >
               Complete Your Profile
             </h2>
-            <p style={{ fontSize: 13, color: "rgba(148, 163, 184, 0.7)", margin: "4px 0 0" }}>
-              Please review and update your profile details to personalize your AI job prep recommendations.
-            </p>
+        
           </div>
           <button
             type="button"

@@ -10,6 +10,7 @@ import {
   toggleAccountStatusHandler,
   requestAccountDeletionHandler,
   getAccountDeletionStatusHandler,
+  sendAccountDeletionOtpHandler,
   deleteCurrentUserHandler,
 } from "./user.controller";
 
@@ -38,7 +39,9 @@ router.post("/account/reactivate", authenticate, (req, res, next) => {
   return toggleAccountStatusHandler(req, res, next);
 });
 
-// Danger Zone: account deletion request & status/history (Admin approval + 5-year retention workflow)
+// Danger Zone: account deletion OTP, scheduled deletion (DELETION_PENDING, 30-day recovery) & status
+router.post("/account/deletion-otp", authenticate, sendAccountDeletionOtpHandler);
+router.post("/account/delete", authenticate, deleteCurrentUserHandler);
 router.post("/account/deletion-request", authenticate, requestAccountDeletionHandler);
 router.get("/account/deletion-status", authenticate, getAccountDeletionStatusHandler);
 router.delete("/account", authenticate, deleteCurrentUserHandler);

@@ -91,25 +91,104 @@ const GATED_HREFS = new Set([
   "/user/mock-interview",
 ])
 
+function getStoredUserIdForSidebar(): string {
+  if (typeof window === "undefined") return ""
+  try {
+    const raw = localStorage.getItem("user")
+    if (raw) {
+      const u = JSON.parse(raw)
+      return String(u?.id || u?._id || "")
+    }
+  } catch {}
+  return ""
+}
+
 function getIsAnalysisUnlocked(): boolean {
   if (typeof window === "undefined") return false
   try {
-    const raw = localStorage.getItem("user")
-    let userId = ""
-    if (raw) {
-      const u = JSON.parse(raw)
-      userId = u?.id || u?._id || ""
-    }
+    const userId = getStoredUserIdForSidebar()
     if (userId) {
       return (
         localStorage.getItem(`jobprep_analysis_unlocked_${userId}`) === "true" ||
         Boolean(localStorage.getItem(`jobprep_latest_analysis_${userId}`))
       )
     }
-    return false
+    return localStorage.getItem("jobprep_analysis_unlocked") === "true"
   } catch {
     return false
   }
+}
+
+function getIsEditorUnlocked(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (!getIsAnalysisUnlocked()) return false
+    const userId = getStoredUserIdForSidebar()
+    if (userId) {
+      return localStorage.getItem(`jobprep_editor_unlocked_${userId}`) === "true"
+    }
+    return localStorage.getItem("jobprep_editor_unlocked") === "true"
+  } catch {
+    return false
+  }
+}
+
+function getIsAtsUnlocked(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (!getIsEditorUnlocked()) return false
+    const userId = getStoredUserIdForSidebar()
+    if (userId) {
+      return localStorage.getItem(`jobprep_ats_unlocked_${userId}`) === "true"
+    }
+    return localStorage.getItem("jobprep_ats_unlocked") === "true"
+  } catch {
+    return false
+  }
+}
+
+function getRouteLockState(
+  href: string,
+  flags: {
+    isAnalysisUnlocked: boolean
+    isEditorUnlocked: boolean
+    isAtsUnlocked: boolean
+    hasJobDescription: boolean
+  }
+): { locked: boolean; fallbackRoute: string } {
+  if (href === "/ai-analysis" || href === "/user/ai-analysis") {
+    return flags.isAnalysisUnlocked
+      ? { locked: false, fallbackRoute: "/ai-analysis" }
+      : { locked: true, fallbackRoute: "/resume" }
+  }
+  if (href === "/resume-editor" || href === "/user/resume-editor") {
+    return flags.isAnalysisUnlocked && flags.isEditorUnlocked
+      ? { locked: false, fallbackRoute: "/resume-editor" }
+      : { locked: true, fallbackRoute: flags.isAnalysisUnlocked ? "/ai-analysis" : "/resume" }
+  }
+  if (href === "/ats-analysis" || href === "/user/ats-analysis") {
+    return flags.isAnalysisUnlocked && flags.isEditorUnlocked && flags.isAtsUnlocked
+      ? { locked: false, fallbackRoute: "/ats-analysis" }
+      : {
+          locked: true,
+          fallbackRoute: flags.isAnalysisUnlocked
+            ? flags.isEditorUnlocked
+              ? "/resume-editor"
+              : "/ai-analysis"
+            : "/resume",
+        }
+  }
+  if (
+    href === "/interview-prep" ||
+    href === "/mock-interview" ||
+    href === "/user/interview-prep" ||
+    href === "/user/mock-interview"
+  ) {
+    return flags.isAnalysisUnlocked || flags.hasJobDescription
+      ? { locked: false, fallbackRoute: href }
+      : { locked: true, fallbackRoute: "/resume" }
+  }
+  return { locked: false, fallbackRoute: href }
 }
 
 function getHasJobDescription(): boolean {
@@ -348,6 +427,16 @@ export function AppSidebar() {
     getIsAnalysisUnlocked,
     () => false
   )
+  const isEditorUnlocked = useSyncExternalStore(
+    subscribeToUnlockedState,
+    getIsEditorUnlocked,
+    () => false
+  )
+  const isAtsUnlocked = useSyncExternalStore(
+    subscribeToUnlockedState,
+    getIsAtsUnlocked,
+    () => false
+  )
   const hasJobDescription = useSyncExternalStore(
     subscribeToUnlockedState,
     getHasJobDescription,
@@ -373,7 +462,8 @@ export function AppSidebar() {
   }, [storedUser, profileTick])
   const unlockCheckDone = Boolean(user?.id && checkedUserId === user.id)
   const routeStep = getRouteStep(pathname)
-  const currentStep = !isUnlocked ? 1 : (routeStep ?? storedActiveStep)
+  const maxUnlockedStep = isAtsUnlocked ? 4 : isEditorUnlocked ? 3 : isUnlocked ? 2 : 1
+  const currentStep = !isUnlocked ? 1 : (routeStep ?? Math.min(storedActiveStep, maxUnlockedStep))
 
   useEffect(() => {
     if (routeStep === null) return
@@ -418,8 +508,12 @@ export function AppSidebar() {
         } else {
           localStorage.removeItem(`jobprep_analysis_unlocked_${currentUserId}`)
           localStorage.removeItem(`jobprep_latest_analysis_${currentUserId}`)
+          localStorage.removeItem(`jobprep_editor_unlocked_${currentUserId}`)
+          localStorage.removeItem(`jobprep_ats_unlocked_${currentUserId}`)
           localStorage.removeItem("jobprep_analysis_unlocked")
           localStorage.removeItem("jobprep_latest_analysis")
+          localStorage.removeItem("jobprep_editor_unlocked")
+          localStorage.removeItem("jobprep_ats_unlocked")
           window.dispatchEvent(new Event("jobprep_unlocked"))
         }
       })
@@ -436,18 +530,25 @@ export function AppSidebar() {
   }, [user?.id])
 
   useEffect(() => {
-    if (unlockCheckDone && !isUnlocked && GATED_HREFS.has(pathname)) {
-      if (
-        (pathname === "/interview-prep" ||
-          pathname === "/mock-interview" ||
-          pathname === "/user/interview-prep" ||
-          pathname === "/user/mock-interview") &&
-        hasJobDescription
-      )
-        return
-      router.replace("/resume")
+    if (!unlockCheckDone || !GATED_HREFS.has(pathname)) return
+    const lockState = getRouteLockState(pathname, {
+      isAnalysisUnlocked: isUnlocked,
+      isEditorUnlocked,
+      isAtsUnlocked,
+      hasJobDescription,
+    })
+    if (lockState.locked) {
+      router.replace(lockState.fallbackRoute)
     }
-  }, [unlockCheckDone, isUnlocked, hasJobDescription, pathname, router])
+  }, [
+    unlockCheckDone,
+    isUnlocked,
+    isEditorUnlocked,
+    isAtsUnlocked,
+    hasJobDescription,
+    pathname,
+    router,
+  ])
 
   const initials =
     user?.fullName
@@ -538,16 +639,15 @@ export function AppSidebar() {
                   )}
                   {section.items.map((item) => {
                     const isGated = GATED_HREFS.has(item.href)
-                    const isItemDisabled =
-                      isGated &&
-                      !isUnlocked &&
-                      !(
-                        (item.href === "/interview-prep" ||
-                          item.href === "/mock-interview" ||
-                          item.href === "/user/interview-prep" ||
-                          item.href === "/user/mock-interview") &&
-                        hasJobDescription
-                      )
+                    const itemLockState = isGated
+                      ? getRouteLockState(item.href, {
+                          isAnalysisUnlocked: isUnlocked,
+                          isEditorUnlocked,
+                          isAtsUnlocked,
+                          hasJobDescription,
+                        })
+                      : { locked: false, fallbackRoute: item.href }
+                    const isItemDisabled = itemLockState.locked
 
                     const isActive =
                       pathname === item.href ||
@@ -608,7 +708,7 @@ export function AppSidebar() {
                             onClick={(e) => {
                               e.preventDefault()
                               if (isMobile) setOpenMobile(false)
-                              router.push("/resume")
+                              router.push(itemLockState.fallbackRoute)
                             }}
                           >
                             <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:gap-0">

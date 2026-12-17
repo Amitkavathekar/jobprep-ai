@@ -1,7 +1,7 @@
 import { model, Schema, Types } from "mongoose";
 
 export interface IDeletionHistoryEntry {
-  status: "Pending" | "Confirmed" | "Rejected";
+  status: "Pending" | "Confirmed" | "Rejected" | "Recovered";
   action: string;
   actor: "user" | "admin" | "system";
   actorLabel?: string;
@@ -13,7 +13,7 @@ const DeletionHistoryEntrySchema = new Schema<IDeletionHistoryEntry>(
   {
     status: {
       type: String,
-      enum: ["Pending", "Confirmed", "Rejected"],
+      enum: ["Pending", "Confirmed", "Rejected", "Recovered"],
       required: true,
     },
     action: { type: String, required: true, trim: true },
@@ -61,9 +61,17 @@ const AccountDeletionRequestSchema = new Schema(
     },
     status: {
       type: String,
-      enum: ["Pending", "Confirmed", "Rejected"],
+      enum: ["Pending", "Confirmed", "Rejected", "Recovered"],
       default: "Pending",
       index: true,
+    },
+    requestedBy: {
+      type: String,
+      enum: ["user", "admin"],
+      default: "user",
+    },
+    scheduledDeletionAt: {
+      type: Date,
     },
     requestedAt: {
       type: Date,

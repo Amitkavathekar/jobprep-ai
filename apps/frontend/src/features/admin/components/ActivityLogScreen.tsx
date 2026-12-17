@@ -50,9 +50,7 @@ export default function ActivityLogScreen({ logs = [] }: ActivityLogScreenProps)
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "white" }}>
           📜 System & Admin Activity Audit Log
         </h3>
-        <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8" }}>
-          Comprehensive real-time history of configuration changes, pricing updates, user suspensions, and coupon operations
-        </p>
+
       </div>
 
       {/* Filters Bar */}

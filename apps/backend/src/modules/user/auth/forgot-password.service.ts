@@ -2,9 +2,25 @@ import { UserModel } from "../users/user.model";
 import { OtpModel } from "./otp.model";
 import { MailService } from "../../../services/mail.service";
 import { BadRequestError } from "../../../errors/BadRequestError";
+import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { NotFoundError } from "../../../errors/NotFoundError";
 import { hashPassword } from "../../../shared/utils/password.util";
 import { ResetPasswordInput, SendOtpInput, VerifyOtpInput } from "./forgot-password.types";
+import {
+  buildSuspensionMessage,
+  recordFailedAuthAttempt,
+  resetFailedAuthAttempts,
+  resolveAndAutoUnlockSuspension,
+} from "./account-lock.util";
+import {
+  buildDeletionPendingMessage,
+  isDeletionPendingUser,
+  isPermanentlyDeletedUser,
+} from "../users/account-lifecycle.service";
+
+const PASSWORD_RESET_PURPOSE_FILTER = {
+  $or: [{ purpose: "password_reset" }, { purpose: { $exists: false } }],
+};
 
 export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   const email = data.email?.toLowerCase().trim();
@@ -17,21 +33,34 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
   if (!user) {
     throw new NotFoundError("No account found with this email address");
   }
-  if ((user as any).isDeleted || user.status === "Deleted") {
-    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  if (isPermanentlyDeletedUser(user)) {
+    throw new BadRequestError("This account has been permanently deleted and can no longer be accessed.");
+  }
+  if (isDeletionPendingUser(user)) {
+    throw new ForbiddenError(
+      buildDeletionPendingMessage((user as any).scheduledDeletionAt)
+    );
+  }
+
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended) {
+    throw new ForbiddenError(
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+    );
   }
 
   // Generate 6-digit numeric OTP
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
 
-  // Remove existing OTPs for this email to avoid duplicates
-  await OtpModel.deleteMany({ email });
+  // Remove existing password reset OTPs for this email to avoid duplicates
+  await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
 
   // Store new OTP
   await OtpModel.create({
     email,
     otp,
+    purpose: "password_reset",
     expiresAt,
   });
 
@@ -52,14 +81,42 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
     throw new BadRequestError("Email and 6-digit verification code are required");
   }
 
+  const user = await UserModel.findOne({ email });
+  if (user) {
+    if ((user as any).isDeleted || user.status === "Deleted") {
+      throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+    }
+    const suspensionState = await resolveAndAutoUnlockSuspension(user);
+    if (suspensionState.isSuspended) {
+      throw new ForbiddenError(
+        buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+      );
+    }
+  }
+
   const existingOtp = await OtpModel.findOne({
     email,
     otp,
+    ...PASSWORD_RESET_PURPOSE_FILTER,
     expiresAt: { $gt: new Date() },
   });
 
   if (!existingOtp) {
+    if (user) {
+      const attemptResult = await recordFailedAuthAttempt(user, "otp");
+      if (attemptResult.suspended && attemptResult.message) {
+        await OtpModel.deleteMany({ email });
+        throw new ForbiddenError(attemptResult.message);
+      }
+      throw new BadRequestError(
+        `Invalid or expired verification code. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+      );
+    }
     throw new BadRequestError("Invalid or expired verification code");
+  }
+
+  if (user) {
+    await resetFailedAuthAttempts(user, ["otp"]);
   }
 
   return {
@@ -92,33 +149,55 @@ export const resetPassword = async (data: ResetPasswordInput) => {
     );
   }
 
-  // Verify OTP
-  const existingOtp = await OtpModel.findOne({
-    email,
-    otp,
-    expiresAt: { $gt: new Date() },
-  });
-
-  if (!existingOtp) {
-    throw new BadRequestError("Invalid or expired verification code");
-  }
-
   // Find user
   const user = await UserModel.findOne({ email });
   if (!user) {
     throw new NotFoundError("User account not found");
   }
-  if ((user as any).isDeleted || user.status === "Deleted") {
-    throw new BadRequestError("This account has been deleted and can no longer be accessed.");
+  if (isPermanentlyDeletedUser(user)) {
+    throw new BadRequestError("This account has been permanently deleted and can no longer be accessed.");
+  }
+  if (isDeletionPendingUser(user)) {
+    throw new ForbiddenError(
+      buildDeletionPendingMessage((user as any).scheduledDeletionAt)
+    );
   }
 
-  // Hash new password and update user
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended) {
+    throw new ForbiddenError(
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+    );
+  }
+
+  // Verify OTP
+  const existingOtp = await OtpModel.findOne({
+    email,
+    otp,
+    ...PASSWORD_RESET_PURPOSE_FILTER,
+    expiresAt: { $gt: new Date() },
+  });
+
+  if (!existingOtp) {
+    const attemptResult = await recordFailedAuthAttempt(user, "otp");
+    if (attemptResult.suspended && attemptResult.message) {
+      await OtpModel.deleteMany({ email });
+      throw new ForbiddenError(attemptResult.message);
+    }
+    throw new BadRequestError(
+      `Invalid or expired verification code. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+    );
+  }
+
+  // Hash new password, reset failed attempt counters, and update user
   const passwordHash = await hashPassword(newPassword);
   user.passwordHash = passwordHash;
+  (user as any).failedLoginAttempts = 0;
+  (user as any).failedOtpAttempts = 0;
   await user.save();
 
   // Delete used OTP
-  await OtpModel.deleteMany({ email });
+  await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
 
   return {
     success: true,

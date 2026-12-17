@@ -599,4 +599,191 @@ export class MailService {
       html,
     });
   }
+
+  /**
+   * Sends an OTP to verify user identity before scheduling account deletion.
+   */
+  static async sendAccountDeletionOtpEmail(email: string, otp: string): Promise<void> {
+    const safeOtp = this.escapeHtml(otp);
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #f87171;">JobPrep AI · Security Verification</h1>
+        </div>
+        <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(244,63,94,0.25); border-radius: 12px; padding: 24px; text-align: center;">
+          <h2 style="font-size: 18px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Confirm Account Deletion</h2>
+          <p style="font-size: 14px; color: rgba(148,163,184,0.85); line-height: 1.5; margin: 0 0 20px 0;">
+            Enter the verification code below to confirm scheduling your JobPrep AI account for permanent deletion:
+          </p>
+          <div style="display: inline-block; padding: 14px 28px; background: rgba(244,63,94,0.14); border: 1px solid rgba(244,63,94,0.45); border-radius: 10px; font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #fda4af; margin: 0 auto 20px auto;">
+            ${safeOtp}
+          </div>
+          <p style="font-size: 12px; color: rgba(148,163,184,0.7); margin: 0;">This code expires in <strong>10 minutes</strong>.</p>
+        </div>
+      </div>
+    `;
+    await this.sendMail({
+      to: email,
+      subject: "JobPrep AI - Verification Code to Delete Your Account",
+      text: `Your JobPrep AI account deletion verification code is: ${otp}. It expires in 10 minutes.`,
+      html,
+    });
+  }
+
+  /**
+   * Notifies user that account status is set to DELETION_PENDING with a 30-day recovery window.
+   */
+  static async sendAccountDeletionScheduledEmail(options: {
+    to: string;
+    candidateName: string;
+    scheduledDeletionAt: Date;
+    initiatedBy: "user" | "admin";
+    reason?: string;
+    requestId?: string;
+  }) {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const safeReason = options.reason ? this.escapeHtml(options.reason) : "";
+    const scheduledDateStr = options.scheduledDeletionAt.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    const recoverUrl = `${ENV.FRONTEND_URL.replace(/\/$/, "")}/recover-account`;
+    const intro =
+      options.initiatedBy === "admin"
+        ? "An administrator has scheduled your JobPrep AI account for permanent deletion."
+        : "We have received your confirmation to permanently delete your JobPrep AI account.";
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Account Scheduled for Deletion (30-Day Grace Period)</h1>
+        <p style="margin: 0 0 14px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
+        <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">${intro}</p>
+        <div style="background: rgba(244,63,94,0.08); border: 1px solid rgba(244,63,94,0.28); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+          <p style="margin: 0 0 8px; font-size: 13px; color: #fda4af;">
+            <strong>Status:</strong> Pending Permanent Deletion (all active sessions signed out &amp; login blocked)
+          </p>
+          <p style="margin: 0 0 8px; font-size: 13px; color: #e2e8f0;">
+            <strong>Scheduled Permanent Deletion Date:</strong> ${this.escapeHtml(scheduledDateStr)}
+          </p>
+          ${safeReason ? `<p style="margin: 0; font-size: 12.5px; color: #cbd5e1;"><strong>Reason:</strong> ${safeReason}</p>` : ""}
+        </div>
+        <p style="margin: 0 0 16px; font-size: 13px; color: #cbd5e1; line-height: 1.6;">
+          Changed your mind? You can recover your account and restore access to all your resumes and reports at any time before <strong>${this.escapeHtml(scheduledDateStr)}</strong>:
+        </p>
+        <a href="${recoverUrl}" style="display: inline-block; padding: 10px 20px; border-radius: 8px; background: #7c3aed; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+          Recover My Account
+        </a>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: `JobPrep AI Account Scheduled for Deletion on ${scheduledDateStr}`,
+      text: `Hi ${options.candidateName || "Candidate"}, ${intro} Your account is scheduled for permanent deletion on ${scheduledDateStr}. You can recover your account within 30 days at ${recoverUrl}.`,
+      html,
+    });
+  }
+
+  /**
+   * Sends a 6-digit OTP to verify email ownership for 30-day account recovery.
+   */
+  static async sendAccountRecoveryOtpEmail(email: string, otp: string): Promise<void> {
+    const safeOtp = this.escapeHtml(otp);
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; background: #07071a; color: #f1f5f9; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #38bdf8;">JobPrep AI · Account Recovery</h1>
+        </div>
+        <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(56,189,248,0.3); border-radius: 12px; padding: 24px; text-align: center;">
+          <h2 style="font-size: 18px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Recover Your Account</h2>
+          <p style="font-size: 14px; color: rgba(148,163,184,0.85); line-height: 1.5; margin: 0 0 20px 0;">
+            Use the verification code below to cancel your pending deletion and restore your JobPrep AI account:
+          </p>
+          <div style="display: inline-block; padding: 14px 28px; background: rgba(6,182,212,0.15); border: 1px solid rgba(6,182,212,0.45); border-radius: 10px; font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #67e8f9; margin: 0 auto 20px auto;">
+            ${safeOtp}
+          </div>
+          <p style="font-size: 12px; color: rgba(148,163,184,0.7); margin: 0;">This code expires in <strong>10 minutes</strong>.</p>
+        </div>
+      </div>
+    `;
+    await this.sendMail({
+      to: email,
+      subject: "JobPrep AI - Account Recovery Verification Code",
+      text: `Your JobPrep AI account recovery code is: ${otp}. This code expires in 10 minutes.`,
+      html,
+    });
+  }
+
+  /**
+   * Sends confirmation email after successful account recovery within 30 days.
+   */
+  static async sendAccountRecoverySuccessEmail(options: {
+    to: string;
+    candidateName: string;
+    recoveredAt: Date;
+  }) {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const loginUrl = `${ENV.FRONTEND_URL.replace(/\/$/, "")}/login`;
+    const recoveredStr = options.recoveredAt.toLocaleString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #34d399;">Your JobPrep AI Account Has Been Restored</h1>
+        <p style="margin: 0 0 14px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
+        <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">
+          Your account recovery was verified on <strong>${this.escapeHtml(recoveredStr)}</strong>. Your scheduled deletion has been cancelled, your account is now <strong>Active</strong>, and all your existing resumes, analyses, and reports are fully accessible.
+        </p>
+        <a href="${loginUrl}" style="display: inline-block; padding: 10px 20px; border-radius: 8px; background: #10b981; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;">
+          Sign In to JobPrep AI
+        </a>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: "JobPrep AI - Your Account Has Been Recovered",
+      text: `Hi ${options.candidateName || "Candidate"}, your JobPrep AI account was restored on ${recoveredStr}. Scheduled deletion has been cancelled and you can sign in at ${loginUrl}.`,
+      html,
+    });
+  }
+
+  /**
+   * Notifies the user right when permanent deletion/anonymization completes after 30 days.
+   */
+  static async sendPermanentDeletionCompletedEmail(options: {
+    to: string;
+    candidateName: string;
+    deletedAt: Date;
+  }) {
+    const safeName = this.escapeHtml(options.candidateName || "Candidate");
+    const deletedStr = options.deletedAt.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+
+    const html = `
+      <div style="font-family: 'Inter', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #0d0d1f; color: #e2e8f0; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08);">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: #ffffff;">Permanent Account Deletion Completed</h1>
+        <p style="margin: 0 0 14px; font-size: 14px; color: #cbd5e1;">Hi ${safeName},</p>
+        <p style="margin: 0 0 16px; font-size: 13.5px; color: #cbd5e1; line-height: 1.6;">
+          Following the end of the 30-day recovery period, your JobPrep AI account and personal profile/resume data were permanently deleted or anonymized on <strong>${this.escapeHtml(deletedStr)}</strong>. Financial invoices and compliance audit records required by law remain securely retained in anonymized form.
+        </p>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: options.to,
+      subject: "JobPrep AI - Permanent Account Deletion Completed",
+      text: `Hi ${options.candidateName || "Candidate"}, following the 30-day grace period, your JobPrep AI account and personal data were permanently deleted or anonymized on ${deletedStr}.`,
+      html,
+    });
+  }
 }

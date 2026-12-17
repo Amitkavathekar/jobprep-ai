@@ -7,8 +7,6 @@ import {
   issueAdminUserRefundService,
   resetAdminUserPasswordService,
   getAdminDeletionRequestsService,
-  confirmDeletionRequestService,
-  rejectDeletionRequestService,
 } from "./user.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 
@@ -82,7 +80,7 @@ export const suspendAdminUser = async (
   }
 };
 
-// PATCH /api/admin/users/:id/plan
+// GET /api/admin/users/deletion-requests (read-only deletion & recovery history)
 export const changeAdminUserPlan = async (
   req: Request,
   res: Response,
@@ -155,7 +153,7 @@ export const resetAdminUserPassword = async (
   }
 };
 
-// GET /api/admin/users/deletion-requests
+// GET /api/admin/users/deletion-requests (read-only deletion & recovery history)
 export const getAdminDeletionRequests = async (
   req: Request,
   res: Response,
@@ -165,68 +163,10 @@ export const getAdminDeletionRequests = async (
     const result = await getAdminDeletionRequestsService();
     res.status(HTTP_STATUS.OK).json({
       success: true,
-      message: "Account deletion requests fetched successfully",
+      message: "Account deletion history fetched successfully",
       data: result,
     });
   } catch (error) {
-    next(error);
-  }
-};
-
-// PATCH /api/admin/users/deletion-requests/:requestId/confirm
-export const confirmAdminDeletionRequest = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const requestId = String(req.params.requestId || "");
-    const adminNote = typeof req.body?.adminNote === "string" ? req.body.adminNote : "";
-    const adminEmail = (req as any).user?.email || "System Admin";
-    const result = await confirmDeletionRequestService(requestId, adminNote, adminEmail);
-    res.status(HTTP_STATUS.OK).json({
-      success: true,
-      message: result.message,
-      data: result,
-    });
-  } catch (error: any) {
-    if (error?.message?.includes("not found")) {
-      res.status(HTTP_STATUS.NOT_FOUND).json({ success: false, message: error.message });
-      return;
-    }
-    if (error?.message?.includes("already been")) {
-      res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: error.message });
-      return;
-    }
-    next(error);
-  }
-};
-
-// PATCH /api/admin/users/deletion-requests/:requestId/reject
-export const rejectAdminDeletionRequest = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const requestId = String(req.params.requestId || "");
-    const adminNote = typeof req.body?.adminNote === "string" ? req.body.adminNote : "";
-    const adminEmail = (req as any).user?.email || "System Admin";
-    const result = await rejectDeletionRequestService(requestId, adminNote, adminEmail);
-    res.status(HTTP_STATUS.OK).json({
-      success: true,
-      message: result.message,
-      data: result,
-    });
-  } catch (error: any) {
-    if (error?.message?.includes("not found")) {
-      res.status(HTTP_STATUS.NOT_FOUND).json({ success: false, message: error.message });
-      return;
-    }
-    if (error?.message?.includes("already been")) {
-      res.status(HTTP_STATUS.BAD_REQUEST).json({ success: false, message: error.message });
-      return;
-    }
     next(error);
   }
 };

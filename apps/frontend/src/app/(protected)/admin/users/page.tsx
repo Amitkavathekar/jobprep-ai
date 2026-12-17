@@ -59,9 +59,9 @@ function AdminUsersPageContent() {
   const loadData = useCallback(async () => {
     try {
       const [userData, planData, delData] = await Promise.all([
-        fetchAdminUsersApi(),
-        fetchPlansApi(),
-        fetchDeletionRequestsApi(),
+        fetchAdminUsersApi({ force: true }),
+        fetchPlansApi({ force: true }),
+        fetchDeletionRequestsApi({ force: true }),
       ]);
       setUsers(userData);
       setPlans(planData);
@@ -80,6 +80,9 @@ function AdminUsersPageContent() {
     if (searchParams.get("tab") === "deletion-requests") {
       setSelectedUserDetail(null);
       setActiveTab("deletion-requests");
+    } else if (searchParams.get("status")) {
+      setSelectedUserDetail(null);
+      setActiveTab("directory");
     }
   }, [searchParams]);
 
@@ -94,9 +97,11 @@ function AdminUsersPageContent() {
     };
     window.addEventListener("focus", handleRefresh);
     window.addEventListener("admin-deletion-requests-updated", handleRefresh);
+    window.addEventListener("admin-users-updated", handleRefresh);
     return () => {
       window.removeEventListener("focus", handleRefresh);
       window.removeEventListener("admin-deletion-requests-updated", handleRefresh);
+      window.removeEventListener("admin-users-updated", handleRefresh);
     };
   }, [loadData]);
 
@@ -110,6 +115,7 @@ function AdminUsersPageContent() {
       if (selectedUserDetail && selectedUserDetail.id === user.id) {
         setSelectedUserDetail(updated);
       }
+      await loadData();
       toast.success(`Account status for ${user.name} is now ${updated.status}`, { id: toastId });
       addAuditLog(
         `${updated.status === "Suspended" ? "Suspended" : "Activated"} candidate account ${user.email}`,
@@ -130,20 +136,17 @@ function AdminUsersPageContent() {
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "white" }}>
             👥 Candidate &amp; User Directory
           </h2>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-            Manage registered candidate accounts, active subscriptions, payment adjustments, deletion approvals, and security privileges.
-          </p>
+
         </div>
 
         <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-1">
           <button
             type="button"
             onClick={() => setActiveTab("directory")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              activeTab === "directory"
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${activeTab === "directory"
                 ? "bg-pink-500/20 text-pink-300 border border-pink-500/40"
                 : "text-slate-300 hover:bg-white/5"
-            }`}
+              }`}
           >
             All Candidates ({users.length})
           </button>
@@ -153,13 +156,12 @@ function AdminUsersPageContent() {
               setSelectedUserDetail(null);
               setActiveTab("deletion-requests");
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              activeTab === "deletion-requests"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${activeTab === "deletion-requests"
                 ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
                 : "text-slate-300 hover:bg-white/5"
-            }`}
+              }`}
           >
-            Deletion Requests
+            Deleted History
             {pendingDeletionCount > 0 && (
               <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pendingDeletionCount}
@@ -186,52 +188,16 @@ function AdminUsersPageContent() {
           activeTab === "deletion-requests" ? (
             <DeletionRequestsSection
               requests={deletionRequests}
-              onUpdated={loadData}
             />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {selectedUserDetail ? (
-              <UserDetailView
-                user={selectedUserDetail}
-                deletionRequests={deletionRequests}
-                onDeletionUpdated={loadData}
-                onBack={() => setSelectedUserDetail(null)}
-                onSuspend={promptSuspendUser}
-                onIssueRefund={async (usr, amt) => {
-                  try {
-                    await issueUserRefundApi(usr.id, amt);
-                    toast.success(`Refund of ${amt} issued to ${usr.name}`);
-                    addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, 'User Action');
-                  } catch (err: any) {
-                    console.error("Failed to issue refund:", err);
-                    toast.error(err?.message || "Failed to issue refund in database");
-                  }
-                }}
-                onResetPassword={async (usr) => {
-                  try {
-                    await resetUserPasswordApi(usr.id);
-                    toast.success(`Password reset link emailed to ${usr.email}`);
-                    addAuditLog(`Reset password for ${usr.name}`, usr.id, 'User Action');
-                  } catch (err: any) {
-                    console.error("Failed to reset password:", err);
-                    toast.error(err?.message || "Failed to send reset link");
-                  }
-                }}
-              />
-            ) : (
-              <Suspense
-                fallback={
-                  <div className="glass-card" style={{ padding: 40, textAlign: "center", color: "#94a3b8" }}>
-                    <SquareSpin size="md" text="Loading candidate directory..." />
-                  </div>
-                }
-              >
-                <UserDirectory
-                  users={users}
-                  plans={plans}
+              {selectedUserDetail ? (
+                <UserDetailView
+                  user={selectedUserDetail}
                   deletionRequests={deletionRequests}
                   onDeletionUpdated={loadData}
-                  onSuspendUser={promptSuspendUser}
+                  onBack={() => setSelectedUserDetail(null)}
+                  onSuspend={promptSuspendUser}
                   onIssueRefund={async (usr, amt) => {
                     try {
                       await issueUserRefundApi(usr.id, amt);
@@ -253,8 +219,43 @@ function AdminUsersPageContent() {
                     }
                   }}
                 />
-              </Suspense>
-            )}
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="glass-card" style={{ padding: 40, textAlign: "center", color: "#94a3b8" }}>
+                      <SquareSpin size="md" text="Loading candidate directory..." />
+                    </div>
+                  }
+                >
+                  <UserDirectory
+                    users={users}
+                    plans={plans}
+                    deletionRequests={deletionRequests}
+                    onDeletionUpdated={loadData}
+                    onSuspendUser={promptSuspendUser}
+                    onIssueRefund={async (usr, amt) => {
+                      try {
+                        await issueUserRefundApi(usr.id, amt);
+                        toast.success(`Refund of ${amt} issued to ${usr.name}`);
+                        addAuditLog(`Issued refund of ${amt} to ${usr.name}`, usr.id, 'User Action');
+                      } catch (err: any) {
+                        console.error("Failed to issue refund:", err);
+                        toast.error(err?.message || "Failed to issue refund in database");
+                      }
+                    }}
+                    onResetPassword={async (usr) => {
+                      try {
+                        await resetUserPasswordApi(usr.id);
+                        toast.success(`Password reset link emailed to ${usr.email}`);
+                        addAuditLog(`Reset password for ${usr.name}`, usr.id, 'User Action');
+                      } catch (err: any) {
+                        console.error("Failed to reset password:", err);
+                        toast.error(err?.message || "Failed to send reset link");
+                      }
+                    }}
+                  />
+                </Suspense>
+              )}
             </div>
           )
         )

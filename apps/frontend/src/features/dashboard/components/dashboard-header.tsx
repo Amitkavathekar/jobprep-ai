@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react"
 import dynamic from "next/dynamic"
-import { ArrowUpRight, ScanSearch, UserRound } from "lucide-react"
+import { ArrowUpRight, ScanSearch } from "lucide-react"
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
@@ -59,21 +59,8 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
         </h1>
       </div>
       <div className="flex flex-col gap-2 min-[481px]:flex-row min-[481px]:flex-wrap min-[481px]:items-center">
-        <div className="flex items-center gap-2 max-[480px]:justify-between">
+        <div className="flex items-center gap-2">
           <UserNotificationBell />
-          <Button
-            type="button"
-            className="min-h-[44px] flex-1 border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 cursor-pointer sm:min-h-[36px] sm:flex-none"
-            onClick={() => {
-              if (typeof window !== "undefined") {
-                window.dispatchEvent(new Event("open-complete-profile-modal"));
-              }
-            }}
-            variant="outline"
-          >
-            <UserRound aria-hidden="true" />
-            Edit Complete Profile
-          </Button>
         </div>
         <Button
           className="min-h-[44px] w-full border-0 bg-linear-to-r from-violet-500 to-cyan-500 text-white shadow-lg shadow-cyan-500/15 hover:brightness-110 min-[481px]:w-auto sm:min-h-[36px]"

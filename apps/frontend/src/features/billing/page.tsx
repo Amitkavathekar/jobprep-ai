@@ -90,9 +90,7 @@ export default function BillingPage() {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Billing &amp; <span className="text-violet-300">Invoices</span>
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            View your current membership plan, usage limits, and downloadable payment invoices.
-          </p>
+
         </div>
 
         <Button

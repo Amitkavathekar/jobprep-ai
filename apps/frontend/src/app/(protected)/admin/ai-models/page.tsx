@@ -160,9 +160,7 @@ export default function AiModelsPage() {
         >
           JobPrepAI Admin Module
         </h1>
-        <p style={{ margin: "4px 0 0", fontSize: 13, color: "#94a3b8" }}>
-          Real-time subscription &amp; candidate activity metrics
-        </p>
+       
       </div>
 
       {/* SECTION HEADER ROW */}

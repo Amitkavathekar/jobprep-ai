@@ -2,6 +2,9 @@ import type { Request, Response, NextFunction } from "express";
 import { analyzeResume } from "./ats.service";
 import { AtsAnalysesCombinedReport } from "../reports/ats-analysis-combined-report.model";
 import { JobResume } from "../resume/resume.model";
+import { uploadAndCreateResume } from "../resume/resume.service";
+import { extractResumeText } from "../../../services/pdf-parser.service";
+import { computeSha256 } from "../../../services/resume-parser.service";
 import { logUserActivity } from "../users/user-activity.service";
 import { HTTP_STATUS } from "../../../constants/http-status";
 import { Types } from "mongoose";
@@ -101,15 +104,7 @@ export async function analyzeResumeController(
     }
 
     const file = req.file;
-    const resumeText = (req.body.resumeText || req.body.content || req.body.text || "") as string;
-
-    if (!file && (!resumeText || resumeText.trim().length < 15)) {
-      res.status(HTTP_STATUS.BAD_REQUEST).json({
-        success: false,
-        message: "Please upload a resume file or provide resume text to analyze.",
-      });
-      return;
-    }
+    const rawBodyResumeText = (req.body.resumeText || req.body.content || req.body.text || "") as string;
 
     const requestedJobResumeId =
       typeof req.body.jobResumeId === "string" && Types.ObjectId.isValid(req.body.jobResumeId.trim())
@@ -122,17 +117,64 @@ export async function analyzeResumeController(
         _id: new Types.ObjectId(requestedJobResumeId),
         user_id: new Types.ObjectId(userId),
       })
-        .select("_id file_name resume_title job_description_raw")
+        .select("_id file_name resume_title job_description_raw resume_raw_text job_title")
         .lean()
         .catch(() => null);
-    } else if (!file) {
+    }
+
+    const resumeText =
+      rawBodyResumeText.trim() ||
+      (typeof linkedResumeDoc?.resume_raw_text === "string" ? linkedResumeDoc.resume_raw_text.trim() : "");
+
+    if (!file && (!resumeText || resumeText.length < 15)) {
+      res.status(HTTP_STATUS.BAD_REQUEST).json({
+        success: false,
+        message: "Please upload a resume file or provide resume text to analyze.",
+      });
+      return;
+    }
+
+    if (!linkedResumeDoc && !file) {
       linkedResumeDoc = await JobResume.findOne({
         user_id: new Types.ObjectId(userId),
       })
         .sort({ updatedAt: -1, createdAt: -1 })
-        .select("_id file_name resume_title job_description_raw")
+        .select("_id file_name resume_title job_description_raw job_title")
         .lean()
         .catch(() => null);
+    }
+
+    // Persist newly uploaded resume file into JobResume so it stays saved across dashboard visits
+    if (file && !linkedResumeDoc) {
+      try {
+        const uploaded = await uploadAndCreateResume(userId, file, {
+          jobTitle: typeof req.body.targetJobRole === "string" ? req.body.targetJobRole : undefined,
+        });
+        if (uploaded?.resume) {
+          linkedResumeDoc = uploaded.resume;
+        }
+      } catch (persistErr) {
+        console.warn("Structured resume parse failed during ATS scan; saving fallback resume record:", persistErr);
+        try {
+          const fallbackText = await extractResumeText(file).catch(() => "");
+          const fileHash = computeSha256(file.buffer);
+          const cleanName = file.originalname.replace(/\.[^/.]+$/, "").trim() || "Uploaded Resume";
+          const createdFallback = await JobResume.create({
+            user_id: new Types.ObjectId(userId),
+            resume_title: cleanName,
+            job_title: typeof req.body.targetJobRole === "string" ? req.body.targetJobRole.trim() : "",
+            resume_raw_text: fallbackText,
+            file_name: file.originalname,
+            file_size: file.size,
+            file_hash: fileHash,
+            is_parsed: false,
+            ats_score: 0,
+          });
+          linkedResumeDoc = createdFallback.toObject();
+        } catch (fallbackErr) {
+          console.error("Fallback JobResume persistence failed:", fallbackErr);
+        }
+      }
     }
 
     const effectiveJobDescription =
@@ -166,10 +208,17 @@ export async function analyzeResumeController(
       "Target Role Application";
 
     let savedReportId: string | undefined = undefined;
+    let savedCreatedAt: string | undefined = undefined;
     let userSubscriptionData: any = null;
 
     if (userId) {
       try {
+        if (linkedResumeDoc?._id) {
+          await JobResume.findByIdAndUpdate(linkedResumeDoc._id, {
+            $set: { ats_score: analysis.score },
+          }).catch(() => {});
+        }
+
         const saved = await AtsAnalysesCombinedReport.create({
           user_id: userId,
           job_resume_id: linkedResumeDoc?._id,
@@ -188,6 +237,9 @@ export async function analyzeResumeController(
           raw_summary: analysis.summary,
         });
         savedReportId = saved._id.toString();
+        savedCreatedAt = saved.created_at
+          ? new Date(saved.created_at).toISOString()
+          : new Date().toISOString();
 
         await logUserActivity(
           userId,
@@ -219,10 +271,92 @@ export async function analyzeResumeController(
       message: "Resume analyzed successfully.",
       data: {
         ...analysis,
+        id: savedReportId,
         reportId: savedReportId,
+        jobResumeId: linkedResumeDoc?._id ? String(linkedResumeDoc._id) : undefined,
+        resumeName: resolvedResumeName,
+        createdAt: savedCreatedAt,
         subscription: userSubscriptionData,
         usage: userSubscriptionData?.usage,
         remaining: userSubscriptionData?.usage?.atsScans?.remaining,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAtsScanHistoryController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = extractUserId(req);
+    if (!userId) {
+      res.status(HTTP_STATUS.UNAUTHORIZED).json({
+        success: false,
+        message: "Authentication required to view ATS scan history.",
+      });
+      return;
+    }
+
+    if (userId === "admin" || !Types.ObjectId.isValid(String(userId))) {
+      res.status(HTTP_STATUS.OK).json({
+        success: true,
+        data: { scans: [], resumes: [] },
+      });
+      return;
+    }
+
+    const userObjectId = new Types.ObjectId(String(userId));
+    const [rawScans, resumes] = await Promise.all([
+      AtsAnalysesCombinedReport.find({ user_id: userObjectId })
+        .populate("job_resume_id", "resume_title file_name job_title ats_score createdAt updatedAt")
+        .sort({ created_at: -1 })
+        .limit(25)
+        .lean(),
+      JobResume.find({ user_id: userObjectId })
+        .sort({ is_pinned: -1, updatedAt: -1 })
+        .select("_id resume_title file_name job_title ats_score createdAt updatedAt")
+        .limit(25)
+        .lean(),
+    ]);
+
+    const scans = rawScans.map((doc: any) => {
+      const linked = doc.job_resume_id && typeof doc.job_resume_id === "object" ? doc.job_resume_id : null;
+      return {
+        id: doc._id.toString(),
+        reportId: doc._id.toString(),
+        jobResumeId: linked?._id ? linked._id.toString() : doc.job_resume_id ? String(doc.job_resume_id) : undefined,
+        resumeName:
+          (doc.resume_name && String(doc.resume_name).trim()) ||
+          (linked?.file_name && String(linked.file_name).trim()) ||
+          (linked?.resume_title && String(linked.resume_title).trim()) ||
+          "Uploaded Resume",
+        targetJobRole: doc.jd_job_title || doc.target_job_role || "Target Role",
+        score: typeof doc.overall_match_score === "number" ? doc.overall_match_score : doc.ats_parse_score || 0,
+        summary: doc.raw_summary || "",
+        matchedSkills: Array.isArray(doc.matched_skills) ? doc.matched_skills : [],
+        missingSkills: Array.isArray(doc.missing_keywords) ? doc.missing_keywords : [],
+        recommendations: Array.isArray(doc.recommendations) ? doc.recommendations : [],
+        createdAt: doc.created_at ? new Date(doc.created_at).toISOString() : new Date().toISOString(),
+      };
+    });
+
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      data: {
+        scans,
+        resumes: resumes.map((r: any) => ({
+          id: r._id.toString(),
+          resumeTitle: r.resume_title || r.file_name || "Untitled Resume",
+          fileName: r.file_name || "",
+          jobTitle: r.job_title || "",
+          atsScore: typeof r.ats_score === "number" ? r.ats_score : 0,
+          createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : undefined,
+          updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : undefined,
+        })),
       },
     });
   } catch (error) {

@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { AdminUser } from "@/types";
 import EmptyState from "./EmptyState";
+import { SquareSpin } from "@/components/ui/loader";
 
-export type KpiModalType = "total" | "active" | "unsubscribed" | "suspended";
+export type KpiModalType = "total" | "active" | "unsubscribed" | "suspended" | "deleted";
 
 export interface KpiDrilldownModalProps {
   type: KpiModalType;
@@ -12,6 +13,7 @@ export interface KpiDrilldownModalProps {
   icon?: string;
   filterLabel: string;
   users: AdminUser[];
+  isLoading?: boolean;
   pageSize?: number;
   onClose: () => void;
   onManageUser: (user: AdminUser) => void;
@@ -32,6 +34,7 @@ export default function KpiDrilldownModal({
   icon = "📋",
   filterLabel,
   users,
+  isLoading = false,
   pageSize = 5,
   onClose,
   onManageUser,
@@ -170,7 +173,11 @@ export default function KpiDrilldownModal({
         </div>
 
         {/* Table Body */}
-        {users.length === 0 ? (
+        {isLoading ? (
+          <div style={{ padding: "40px 16px" }}>
+            <SquareSpin size="md" text="Fetching matching candidates from MongoDB..." minHeight={180} />
+          </div>
+        ) : users.length === 0 ? (
           <EmptyState
             icon="👥"
             title="No candidates found"
@@ -212,20 +219,20 @@ export default function KpiDrilldownModal({
                 <tbody>
                   {paginatedUsers.map((u) => {
                     const isActive = u.status === "Active";
-                    const isSuspended = u.status === "Suspended";
+                    const isSuspendedOrDeleted = u.status === "Suspended" || u.status === "Deleted";
                     const statusBg = isActive
                       ? "rgba(16, 185, 129, 0.12)"
-                      : isSuspended
+                      : isSuspendedOrDeleted
                       ? "rgba(239, 68, 68, 0.12)"
                       : "rgba(234, 179, 8, 0.12)";
                     const statusColor = isActive
                       ? "#10b981"
-                      : isSuspended
+                      : isSuspendedOrDeleted
                       ? "#f87171"
                       : "#fbbf24";
                     const statusBorder = isActive
                       ? "rgba(16, 185, 129, 0.3)"
-                      : isSuspended
+                      : isSuspendedOrDeleted
                       ? "rgba(239, 68, 68, 0.3)"
                       : "rgba(234, 179, 8, 0.3)";
 

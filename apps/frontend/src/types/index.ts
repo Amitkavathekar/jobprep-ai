@@ -27,8 +27,14 @@ export interface AdminUser {
   plan: string; // 'Basic' | 'Plus' | 'Pro' | 'Elite' | 'None'
   purchasedPlan?: string;
   planExpiry?: string;
-  status: 'Active' | 'Suspended' | 'Expired' | 'Deactivated' | 'Deleted';
-  deletionStatus?: 'None' | 'Pending' | 'Confirmed' | 'Rejected';
+  status: 'Active' | 'Suspended' | 'Expired' | 'Deactivated' | 'DELETION_PENDING' | 'Deleted';
+  accountStatus?: string;
+  deletionStatus?: 'None' | 'Pending' | 'Confirmed' | 'Rejected' | 'Recovered';
+  deletionRequestedAt?: string;
+  scheduledDeletionAt?: string;
+  deletionReason?: string;
+  deletionRequestedBy?: 'user' | 'admin';
+  recoveredAt?: string;
   retentionUntil?: string;
   deletedAt?: string;
   joined: string;
@@ -40,7 +46,7 @@ export interface AdminUser {
 }
 
 export interface AccountDeletionHistoryEntry {
-  status: 'Pending' | 'Confirmed' | 'Rejected';
+  status: 'Pending' | 'Confirmed' | 'Rejected' | 'Recovered';
   action: string;
   actor: 'user' | 'admin' | 'system';
   actorLabel?: string;
@@ -55,7 +61,9 @@ export interface AccountDeletionRequestItem {
   userName: string;
   userEmail: string;
   reason?: string;
-  status: 'Pending' | 'Confirmed' | 'Rejected';
+  status: 'Pending' | 'Confirmed' | 'Rejected' | 'Recovered';
+  requestedBy?: 'user' | 'admin';
+  scheduledDeletionAt?: string;
   requestedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;

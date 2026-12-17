@@ -298,25 +298,13 @@ export async function syncJobDescriptionForMock(
     });
   }
 
-  const jdMeta = await extractJdMetadata(trimmedJd);
-
   if (targetResume) {
     targetResume.job_description_raw = trimmedJd;
-    if (!targetResume.job_title && jdMeta.jobTitle) {
-      targetResume.job_title = jdMeta.jobTitle;
-    }
     await targetResume.save();
-  } else {
-    targetResume = await JobResume.create({
-      user_id: userObjectId,
-      resume_title: jdMeta.jobTitle || "Target Job Description",
-      job_title: jdMeta.jobTitle || "",
-      latest_company_name: jdMeta.company || "",
-      job_description_raw: trimmedJd,
-    });
+    return getMockInterviewTargetRole(userId, trimmedJd, targetResume._id.toString());
   }
 
-  return getMockInterviewTargetRole(userId, trimmedJd, targetResume._id.toString());
+  return getMockInterviewTargetRole(userId, trimmedJd);
 }
 
 /**

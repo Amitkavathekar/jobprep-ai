@@ -129,14 +129,16 @@ export async function updateResumeController(
       return;
     }
 
-    const validationErrors = validateResumePayload(req.body || {}, { isCreate: false });
-    if (validationErrors.length > 0) {
-      res.status(HTTP_STATUS.BAD_REQUEST).json({
-        success: false,
-        message: validationErrors[0].message,
-        errors: validationErrors,
-      });
-      return;
+    if (!req.body?.skipValidation) {
+      const validationErrors = validateResumePayload(req.body || {}, { isCreate: false });
+      if (validationErrors.length > 0) {
+        res.status(HTTP_STATUS.BAD_REQUEST).json({
+          success: false,
+          message: validationErrors[0].message,
+          errors: validationErrors,
+        });
+        return;
+      }
     }
 
     const id = String(req.params.id);

@@ -329,7 +329,7 @@ export default function SupportTicketsScreen() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-                        <span style={{ fontSize: 12, fontFamily: "JetBrains Mono", color: "#ec4899", fontWeight: 700 }}>
+                        <span style={{ fontSize: 12, fontFamily: "JetBrains Mono", color: "#cbd5e1", fontWeight: 700 }}>
                           {ticket.id}
                         </span>
                         <span
@@ -423,9 +423,9 @@ export default function SupportTicketsScreen() {
                           borderRadius: 8,
                           fontSize: 12,
                           fontWeight: 700,
-                          background: "rgba(236, 72, 153, 0.2)",
-                          border: "1px solid rgba(236, 72, 153, 0.4)",
-                          color: "#f472b6",
+                          background: "rgba(255, 255, 255, 0.06)",
+                          border: "1px solid rgba(255, 255, 255, 0.14)",
+                          color: "#e2e8f0",
                           cursor: "pointer",
                           transition: "all 0.2s",
                         }}
@@ -454,13 +454,14 @@ export default function SupportTicketsScreen() {
                       style={{
                         padding: 12,
                         borderRadius: 10,
-                        background: "rgba(236, 72, 153, 0.08)",
-                        border: "1px solid rgba(236, 72, 153, 0.2)",
+                        background: "rgba(255, 255, 255, 0.03)",
+                        border: "1px solid rgba(255, 255, 255, 0.08)",
                         fontSize: 13,
-                        color: "#f472b6",
+                        color: "#cbd5e1",
+                        lineHeight: 1.5,
                       }}
                     >
-                      <strong style={{ color: "#f43f5e" }}>Admin Reply: </strong>
+                      <strong style={{ color: "#f8fafc" }}>Admin Reply: </strong>
                       {ticket.adminResponse}
                     </div>
                   )}
@@ -540,7 +541,7 @@ export default function SupportTicketsScreen() {
               }}
             >
               <div>
-                <span style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: "#ec4899", fontWeight: 700 }}>
+                <span style={{ fontSize: 11, fontFamily: "JetBrains Mono", color: "#cbd5e1", fontWeight: 700 }}>
                   {selectedTicket.id}
                 </span>
                 <h3 style={{ margin: "2px 0 0", fontSize: 17, fontWeight: 700 }}>

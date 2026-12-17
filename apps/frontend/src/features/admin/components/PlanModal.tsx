@@ -258,21 +258,21 @@ function hydrateInitialConfig(initialData?: PlanData | null): {
       : { ...parsedAts },
     resumeOptimizations: initialData.usageLimits?.resumeOptimizations
       ? {
-          mode: initialData.usageLimits.resumeOptimizations.mode,
-          quota: initialData.usageLimits.resumeOptimizations.quota,
-        }
+        mode: initialData.usageLimits.resumeOptimizations.mode,
+        quota: initialData.usageLimits.resumeOptimizations.quota,
+      }
       : {
-          mode:
-            initialData.aiCredits === 0
-              ? "disabled"
-              : (initialData.aiCredits ?? 0) >= 500
+        mode:
+          initialData.aiCredits === 0
+            ? "disabled"
+            : (initialData.aiCredits ?? 0) >= 500
               ? "unlimited"
               : "limited",
-          quota:
-            initialData.aiCredits && initialData.aiCredits > 0 && initialData.aiCredits < 500
-              ? initialData.aiCredits
-              : 50,
-        },
+        quota:
+          initialData.aiCredits && initialData.aiCredits > 0 && initialData.aiCredits < 500
+            ? initialData.aiCredits
+            : 50,
+      },
     questionBank: initialData.usageLimits?.questionBank
       ? { mode: initialData.usageLimits.questionBank.mode, quota: initialData.usageLimits.questionBank.quota }
       : { mode: "unlimited", quota: 0 },
@@ -281,19 +281,19 @@ function hydrateInitialConfig(initialData?: PlanData | null): {
   const permissions: PlanFeaturePermissions = initialData.featurePermissions
     ? { ...DEFAULT_PERMISSIONS, ...initialData.featurePermissions }
     : {
-        aiAnalysis: limits.aiAnalyses.mode !== "disabled",
-        resumeOptimization: limits.resumeOptimizations.mode !== "disabled",
-        atsResumeAnalysis: limits.atsScans.mode !== "disabled",
-        technicalQuestionBank: limits.questionBank.mode !== "disabled",
-        aiMockInterviews: limits.mockInterviews.mode !== "disabled",
-        detailedReports: true,
-        prioritySupport: Boolean(
-          initialData.features?.some((f) => f.toLowerCase().includes("support")) ||
-            initialData.popular ||
-            initialData.name.toLowerCase().includes("pro") ||
-            initialData.name.toLowerCase().includes("elite")
-        ),
-      };
+      aiAnalysis: limits.aiAnalyses.mode !== "disabled",
+      resumeOptimization: limits.resumeOptimizations.mode !== "disabled",
+      atsResumeAnalysis: limits.atsScans.mode !== "disabled",
+      technicalQuestionBank: limits.questionBank.mode !== "disabled",
+      aiMockInterviews: limits.mockInterviews.mode !== "disabled",
+      detailedReports: true,
+      prioritySupport: Boolean(
+        initialData.features?.some((f) => f.toLowerCase().includes("support")) ||
+        initialData.popular ||
+        initialData.name.toLowerCase().includes("pro") ||
+        initialData.name.toLowerCase().includes("elite")
+      ),
+    };
 
   const customFeatures = (initialData.features || []).filter((item) => {
     const lower = item.trim().toLowerCase();
@@ -506,8 +506,8 @@ export default function PlanModal({
         patch.quota !== undefined
           ? Math.max(1, Number(patch.quota) || 1)
           : nextMode === "limited" && current.quota <= 0
-          ? def?.defaultQuota || 10
-          : current.quota;
+            ? def?.defaultQuota || 10
+            : current.quota;
 
       return {
         ...prev,
@@ -543,22 +543,22 @@ export default function PlanModal({
       usageLimits.mockInterviews.mode === "disabled"
         ? "Disabled"
         : usageLimits.mockInterviews.mode === "unlimited"
-        ? "Unlimited Mock Interviews"
-        : `${usageLimits.mockInterviews.quota} Mock Interviews`;
+          ? "Unlimited Mock Interviews"
+          : `${usageLimits.mockInterviews.quota} Mock Interviews`;
 
     const resolvedAtsLimit =
       usageLimits.atsScans.mode === "disabled"
         ? "Disabled"
         : usageLimits.atsScans.mode === "unlimited"
-        ? "Unlimited ATS Scans"
-        : `${usageLimits.atsScans.quota} ATS Scans`;
+          ? "Unlimited ATS Scans"
+          : `${usageLimits.atsScans.quota} ATS Scans`;
 
     const resolvedAiCredits =
       usageLimits.resumeOptimizations.mode === "disabled"
         ? 0
         : usageLimits.resumeOptimizations.mode === "unlimited"
-        ? 500
-        : usageLimits.resumeOptimizations.quota;
+          ? 500
+          : usageLimits.resumeOptimizations.quota;
 
     const newPlan: PlanData = {
       ...(initialData || {}),
@@ -637,9 +637,7 @@ export default function PlanModal({
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "white" }}>
                 {initialData ? `Edit Plan: ${initialData.name}` : "Add New Membership Plan"}
               </h3>
-              <span style={{ fontSize: 12, color: "#94a3b8" }}>
-                Configure general details, feature permissions, and usage quotas with live customer preview
-              </span>
+
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1058,9 +1056,8 @@ export default function PlanModal({
                         padding: 14,
                         borderRadius: 12,
                         background: "rgba(255, 255, 255, 0.03)",
-                        border: `1px solid ${
-                          isDisabled ? "rgba(239, 68, 68, 0.25)" : "rgba(255, 255, 255, 0.09)"
-                        }`,
+                        border: `1px solid ${isDisabled ? "rgba(239, 68, 68, 0.25)" : "rgba(255, 255, 255, 0.09)"
+                          }`,
                         borderLeft: `3px solid ${isDisabled ? "#ef4444" : def.accentColor}`,
                         display: "flex",
                         flexDirection: "column",
@@ -1089,8 +1086,8 @@ export default function PlanModal({
                               background: isDisabled
                                 ? "rgba(239,68,68,0.15)"
                                 : isUnlimited
-                                ? "rgba(16,185,129,0.15)"
-                                : "rgba(56,189,248,0.15)",
+                                  ? "rgba(16,185,129,0.15)"
+                                  : "rgba(56,189,248,0.15)",
                               color: isDisabled ? "#f87171" : isUnlimited ? "#34d399" : "#38bdf8",
                             }}
                           >
@@ -1378,8 +1375,8 @@ export default function PlanModal({
             {isSaving
               ? "Saving..."
               : initialData
-              ? "Save Changes"
-              : "Create Plan"}
+                ? "Save Changes"
+                : "Create Plan"}
           </button>
         </div>
       </div>

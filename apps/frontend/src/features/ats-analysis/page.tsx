@@ -8,6 +8,10 @@ import { Screen } from "@/types";
 import LockedBlurOverlay from "@/components/LockedBlurOverlay";
 import api from "@/lib/axios";
 import { fetchLatestAiAnalysisApi } from "@/services/aiAnalysisService";
+import { clearResumeListCache, fetchUserResumesApi } from "@/services/resumeService";
+import type { ParsedResumeRecord } from "@/components/ParsedResumePreviewModal";
+import { TemplateResumePreview } from "@/features/resume-templates/components/TemplateResumePreview";
+import { DEFAULT_TEMPLATE_ID } from "@/utils/resumeStructuredHelpers";
 import {
   fetchMySubscriptionApi,
   openUpgradeModal,
@@ -269,6 +273,62 @@ function computeRealChecks(text: string, sections?: any[]): CheckItem[] {
   ];
 }
 
+function buildFallbackParsedRecordFromSections(
+  sections: any[],
+  resumeName: string,
+  templateId: string
+): ParsedResumeRecord | null {
+  if (!Array.isArray(sections) || sections.length === 0) return null;
+  const header = sections.find((s) => s?.isHeader);
+  const headerLines = String(header?.content || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const jobTitle =
+    headerLines.length > 1 || (headerLines[0] && !/@|\+?\d[\d\s()-]{6,}/.test(headerLines[0]))
+      ? headerLines[0]
+      : "";
+  const contactInfo =
+    headerLines.length > 1 ? headerLines.slice(1).join(" · ") : !jobTitle ? headerLines[0] || "" : "";
+
+  let summary = "";
+  let skills: string[] = [];
+  const extraSections: Array<{ title: string; content: string }> = [];
+
+  for (const sec of sections) {
+    if (!sec || sec.isHeader || !sec.content?.trim()) continue;
+    const t = String(sec.title || "").trim();
+    const tLower = t.toLowerCase();
+    if (tLower === "professional summary" || tLower === "summary") {
+      summary = sec.content.trim();
+    } else if (tLower === "skills" || tLower === "key skills" || tLower === "technical skills") {
+      skills = sec.content
+        .split(/[,\n]+/)
+        .map((s: string) => s.trim())
+        .filter(Boolean);
+    } else {
+      extraSections.push({ title: t || "Section", content: sec.content.trim() });
+    }
+  }
+
+  return {
+    selected_template_id: templateId,
+    file_name: resumeName || undefined,
+    candidate_name: header?.title || "Candidate",
+    job_title: jobTitle,
+    contact_info: contactInfo,
+    resume_summary: summary,
+    skills,
+    parsed_data: {
+      job_title: jobTitle,
+      contact_info: contactInfo,
+      summary,
+      skills,
+      additional_sections: extraSections,
+    },
+  };
+}
+
 export default function ATSAnalysis({
   onNavigate,
   hasActiveSubscription = false,
@@ -329,6 +389,8 @@ export default function ATSAnalysis({
   ]);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [analyzedSections, setAnalyzedSections] = useState<any[]>([]);
+  const [analyzedParsedResume, setAnalyzedParsedResume] = useState<ParsedResumeRecord | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(DEFAULT_TEMPLATE_ID);
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
   const [finalResumeRawText, setFinalResumeRawText] = useState("");
   const [analyzedResumeName, setAnalyzedResumeName] = useState<string>("");
@@ -466,7 +528,8 @@ export default function ATSAnalysis({
     effectiveJd: string,
     resumeName?: string,
     sectionsOverride?: any[],
-    latestSubInfo?: UserSubscriptionInfo | null
+    latestSubInfo?: UserSubscriptionInfo | null,
+    resolvedResumeIdOverride?: string
   ) => {
     const sectionsForChecks =
       Array.isArray(sectionsOverride) && sectionsOverride.length > 0
@@ -524,6 +587,7 @@ export default function ATSAnalysis({
           userId = u?.id || u?._id || "";
         }
         jobResumeId =
+          resolvedResumeIdOverride ||
           (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
           localStorage.getItem("jobprep_resume_id") ||
           "";
@@ -549,6 +613,14 @@ export default function ATSAnalysis({
         d._isFromFinalResume = true;
         applyATSData(d, resumeName || uploadedFileName || undefined, resumeText, sectionsForChecks);
 
+        const persistedResumeId = String(d.jobResumeId || jobResumeId || "");
+        if (persistedResumeId) {
+          if (userId) {
+            localStorage.setItem(`jobprep_resume_id_${userId}`, persistedResumeId);
+          }
+          localStorage.setItem("jobprep_resume_id", persistedResumeId);
+        }
+        clearResumeListCache();
         if (userId) {
           localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(d));
         }
@@ -556,6 +628,8 @@ export default function ATSAnalysis({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("subscription-usage-updated"));
           window.dispatchEvent(new Event("activity-updated"));
+          window.dispatchEvent(new Event("jobprep_resumes_updated"));
+          window.dispatchEvent(new Event("ats-scans-updated"));
         }
       }
     } catch (err: any) {
@@ -651,12 +725,13 @@ export default function ATSAnalysis({
           "";
 
         let latestStep1Meta: any = null;
-        if (!targetJd.trim()) {
+        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        if (!targetJd.trim() || token) {
           const result = await fetchLatestAiAnalysisApi().catch(() => null);
           if (cancelled) return;
           if (result?.data) {
             latestStep1Meta = result.data;
-            if (latestStep1Meta.jobDescription) {
+            if (!targetJd.trim() && latestStep1Meta.jobDescription) {
               targetJd = String(latestStep1Meta.jobDescription).trim();
               if (targetJd) {
                 if (userId) localStorage.setItem(`jobprep_jd_${userId}`, targetJd);
@@ -664,6 +739,80 @@ export default function ATSAnalysis({
               }
             }
           }
+        }
+
+        // 2b. Resolve full structured resume & selected template ID from Step 3 / MongoDB
+        const savedResumeId =
+          (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
+          localStorage.getItem("jobprep_resume_id") ||
+          latestStep1Meta?.jobResumeId ||
+          "";
+        let dbResumeDoc: ParsedResumeRecord | null = null;
+        if (token) {
+          try {
+            if (savedResumeId) {
+              const jrRes = await api.get(`/resume/${savedResumeId}`);
+              if (jrRes?.data?.success && jrRes.data?.data) {
+                dbResumeDoc = jrRes.data.data as ParsedResumeRecord;
+              }
+            } else {
+              const list = await fetchUserResumesApi<ParsedResumeRecord>();
+              if (list.length > 0) {
+                dbResumeDoc = list[0];
+              }
+            }
+          } catch { }
+        }
+        if (cancelled) return;
+
+        let localEditorRecord: ParsedResumeRecord | null = null;
+        const localRecordRaw =
+          (userId ? localStorage.getItem(`jobprep_editor_parsed_resume_${userId}`) : null) ||
+          localStorage.getItem("jobprep_editor_parsed_resume") ||
+          (userId ? localStorage.getItem(`jobprep_analysis_preview_parsed_resume_${userId}`) : null) ||
+          localStorage.getItem("jobprep_analysis_preview_parsed_resume") ||
+          (userId ? localStorage.getItem(`jobprep_parsed_resume_${userId}`) : null) ||
+          localStorage.getItem("jobprep_parsed_resume");
+        if (localRecordRaw) {
+          try {
+            const parsed = JSON.parse(localRecordRaw);
+            if (parsed && typeof parsed === "object") {
+              localEditorRecord = parsed as ParsedResumeRecord;
+            }
+          } catch { }
+        }
+
+        const resolvedTemplateId = String(
+          dbResumeDoc?.selected_template_id ||
+            latestStep1Meta?.selectedTemplateId ||
+            latestStep1Meta?.parsedResume?.selected_template_id ||
+            localEditorRecord?.selected_template_id ||
+            DEFAULT_TEMPLATE_ID
+        );
+        const resolvedResumeRecord =
+          localEditorRecord ||
+          dbResumeDoc ||
+          (latestStep1Meta?.parsedResume as ParsedResumeRecord | undefined) ||
+          null;
+        const resolvedResumeId = String(
+          savedResumeId || dbResumeDoc?._id || resolvedResumeRecord?._id || ""
+        );
+        if (resolvedResumeId) {
+          try {
+            if (userId) {
+              localStorage.setItem(`jobprep_resume_id_${userId}`, resolvedResumeId);
+            }
+            localStorage.setItem("jobprep_resume_id", resolvedResumeId);
+          } catch {}
+        }
+        setSelectedTemplateId(resolvedTemplateId);
+        if (resolvedResumeRecord) {
+          setAnalyzedParsedResume({
+            ...resolvedResumeRecord,
+            selected_template_id: resolvedTemplateId,
+          });
+        } else {
+          setAnalyzedParsedResume(null);
         }
 
         setFinalResumeRawText(finalResumeText);
@@ -733,7 +882,8 @@ export default function ATSAnalysis({
             targetJd,
             currentResumeName,
             finalSections,
-            latestSub
+            latestSub,
+            resolvedResumeId
           );
           return;
         }
@@ -1053,71 +1203,54 @@ export default function ATSAnalysis({
                 overflowY: "auto",
                 overscrollBehavior: "contain",
                 padding: "20px 24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 16,
               }}
             >
-              {analyzedSections.length > 0 ? (
-                analyzedSections.map((sec, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      padding: "14px 18px",
-                      borderRadius: 12,
-                      background: sec.isHeader ? "rgba(103, 232, 249, 0.05)" : "rgba(255, 255, 255, 0.02)",
-                      border: sec.isHeader ? "1px solid rgba(103, 232, 249, 0.25)" : "1px solid rgba(255, 255, 255, 0.06)",
-                    }}
-                  >
+              {(() => {
+                const previewRecord =
+                  analyzedParsedResume ||
+                  buildFallbackParsedRecordFromSections(
+                    analyzedSections,
+                    uploadedFileName || analyzedResumeName || "My_Resume.pdf",
+                    selectedTemplateId || DEFAULT_TEMPLATE_ID
+                  );
+
+                if (previewRecord) {
+                  return (
+                    <TemplateResumePreview
+                      resume={previewRecord}
+                      templateId={selectedTemplateId || DEFAULT_TEMPLATE_ID}
+                      sectionOrder={previewRecord.parsed_data?.section_order}
+                      editable={false}
+                      hideTemplateMeta
+                    />
+                  );
+                }
+
+                if (finalResumeRawText) {
+                  return (
                     <div
                       style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: sec.isHeader ? "#67e8f9" : "rgba(124, 58, 237, 0.9)",
-                        fontFamily: "JetBrains Mono",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.06em",
-                        marginBottom: 6,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      <span>{sec.isHeader ? "👤" : "📌"}</span>
-                      <span>{sec.title}</span>
-                    </div>
-                    <div
-                      style={{
+                        padding: "16px",
+                        borderRadius: 12,
+                        background: "rgba(255, 255, 255, 0.02)",
+                        border: "1px solid rgba(255, 255, 255, 0.06)",
                         fontSize: 12.5,
                         color: "rgba(226, 232, 240, 0.9)",
                         lineHeight: 1.65,
                         whiteSpace: "pre-line",
                       }}
                     >
-                      {sec.content}
+                      {finalResumeRawText}
                     </div>
+                  );
+                }
+
+                return (
+                  <div style={{ textAlign: "center", padding: "40px 20px", color: "rgba(148, 163, 184, 0.7)" }}>
+                    No resume content found yet. Upload or edit your resume in Step 1 or Step 3.
                   </div>
-                ))
-              ) : finalResumeRawText ? (
-                <div
-                  style={{
-                    padding: "16px",
-                    borderRadius: 12,
-                    background: "rgba(255, 255, 255, 0.02)",
-                    border: "1px solid rgba(255, 255, 255, 0.06)",
-                    fontSize: 12.5,
-                    color: "rgba(226, 232, 240, 0.9)",
-                    lineHeight: 1.65,
-                    whiteSpace: "pre-line",
-                  }}
-                >
-                  {finalResumeRawText}
-                </div>
-              ) : (
-                <div style={{ textAlign: "center", padding: "40px 20px", color: "rgba(148, 163, 184, 0.7)" }}>
-                  No resume content found yet. Upload or edit your resume in Step 1 or Step 3.
-                </div>
-              )}
+                );
+              })()}
             </div>
 
             {/* Modal Footer */}

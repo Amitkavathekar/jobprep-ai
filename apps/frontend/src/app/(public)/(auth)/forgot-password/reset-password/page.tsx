@@ -79,7 +79,6 @@ export default function ResetPasswordPage() {
   const [touchedNew, setTouchedNew] = useState(false);
   const [touchedConfirm, setTouchedConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
   const newPasswordError = useMemo(
@@ -100,21 +99,18 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setTouchedNew(true);
     setTouchedConfirm(true);
-    setError(null);
 
     if (!session) {
-      setError("Your OTP verification session expired. Please verify your OTP again.");
+      toast.error("Your OTP verification session expired. Please verify your OTP again.");
       return;
     }
 
     if (newPasswordError) {
-      setError(newPasswordError);
       toast.warning(newPasswordError);
       return;
     }
 
     if (confirmPasswordError) {
-      setError(confirmPasswordError);
       toast.warning(confirmPasswordError);
       return;
     }
@@ -138,7 +134,6 @@ export default function ResetPasswordPage() {
       console.error("reset password error:", err);
       const message =
         err.response?.data?.message || "Failed to update password. Please try again.";
-      setError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -300,23 +295,6 @@ export default function ResetPasswordPage() {
                 
               </div>
 
-              {error && (
-                <div
-                  style={{
-                    background: "rgba(239, 68, 68, 0.15)",
-                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                    color: "#fca5a5",
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    fontSize: 13,
-                    marginBottom: 16,
-                    textAlign: "center",
-                  }}
-                >
-                  {error}
-                </div>
-              )}
-
               <form onSubmit={handleResetPassword} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div>
                   <label
@@ -341,7 +319,6 @@ export default function ResetPasswordPage() {
                       onChange={(e) => {
                         setNewPassword(e.target.value);
                         setTouchedNew(true);
-                        setError(null);
                       }}
                       style={{ width: "100%", paddingRight: 40 }}
                       required
@@ -441,7 +418,6 @@ export default function ResetPasswordPage() {
                       onChange={(e) => {
                         setConfirmPassword(e.target.value);
                         setTouchedConfirm(true);
-                        setError(null);
                       }}
                       style={{ width: "100%", paddingRight: 40 }}
                       required

@@ -1,16 +1,26 @@
 "use client"
 
-import { AlertTriangle, CheckCircle2, Clock, Power, ShieldAlert, Trash2, X, XCircle } from "lucide-react"
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  KeyRound,
+  Mail,
+  ShieldAlert,
+  Trash2,
+  X,
+  XCircle,
+} from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
-import ConfirmModal from "@/components/common/confirm-modal"
 import type { AccountDeletionRequestItem } from "@/types"
+import { clearAuthSession } from "@/lib/auth"
 import {
+  deleteMyAccountApi,
   fetchCurrentUserApi,
   getAccountDeletionStatusApi,
   getCachedUser,
-  requestAccountDeletionApi,
-  toggleAccountStatusApi,
+  sendAccountDeletionOtpApi,
 } from "@/services/userService"
 
 interface DangerZoneSectionProps {
@@ -24,10 +34,16 @@ export function DangerZoneSection({
   const [accountStatus, setAccountStatus] = useState<string>(
     () => getCachedUser()?.status || "Active"
   )
-  const [isToggleModalOpen, setIsToggleModalOpen] = useState(false)
-  const [isTogglingStatus, setIsTogglingStatus] = useState(false)
+  const [hasPassword, setHasPassword] = useState<boolean>(
+    () => Boolean(getCachedUser()?.hasPassword ?? true)
+  )
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
+  const [verificationMethod, setVerificationMethod] = useState<"password" | "otp">("password")
+  const [passwordInput, setPasswordInput] = useState("")
+  const [otpInput, setOtpInput] = useState("")
+  const [otpSent, setOtpSent] = useState(false)
+  const [sendingOtp, setSendingOtp] = useState(false)
   const [deletionReason, setDeletionReason] = useState("")
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false)
   const [actionError, setActionError] = useState("")
@@ -47,6 +63,12 @@ export function DangerZoneSection({
       if (profile?.status) {
         setAccountStatus(profile.status)
       }
+      if (typeof profile?.hasPassword === "boolean") {
+        setHasPassword(profile.hasPassword)
+        if (!profile.hasPassword) {
+          setVerificationMethod("otp")
+        }
+      }
       if (delState) {
         setAccountStatus(delState.accountStatus || profile?.status || "Active")
         setLatestRequest(delState.latestRequest || null)
@@ -64,8 +86,8 @@ export function DangerZoneSection({
     loadAccountAndDeletionState()
   }, [loadAccountAndDeletionState])
 
-  const isDeactivated = accountStatus === "Deactivated"
-  const hasPendingDeletion = latestRequest?.status === "Pending"
+  const hasPendingDeletion =
+    accountStatus === "DELETION_PENDING" || latestRequest?.status === "Pending"
 
   useEffect(() => {
     if (!hasPendingDeletion) return
@@ -78,50 +100,64 @@ export function DangerZoneSection({
     }
   }, [hasPendingDeletion, loadAccountAndDeletionState])
 
-  const handleToggleAccountStatus = async () => {
+  const handleSendDeletionOtp = async () => {
     try {
-      setIsTogglingStatus(true)
+      setSendingOtp(true)
       setActionError("")
-      const nextAction = isDeactivated ? "reactivate" : "deactivate"
-      const result = await toggleAccountStatusApi(nextAction)
-      const updatedStatus = result?.data?.status || (isDeactivated ? "Active" : "Deactivated")
-      setAccountStatus(updatedStatus)
-      toast.success(
-        result?.message ||
-          (updatedStatus === "Deactivated"
-            ? "Your account has been deactivated."
-            : "Your account has been reactivated.")
-      )
-      setIsToggleModalOpen(false)
+      const res = await sendAccountDeletionOtpApi()
+      setOtpSent(true)
+      toast.success(res?.message || "Verification OTP sent to your email.")
     } catch (error: unknown) {
-      const apiMessage =
+      const msg =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Could not update account status. Please try again."
-      setActionError(apiMessage)
-      toast.error(apiMessage)
-      setIsToggleModalOpen(false)
+        "Failed to send verification OTP."
+      setActionError(msg)
+      toast.error(msg)
     } finally {
-      setIsTogglingStatus(false)
+      setSendingOtp(false)
     }
   }
 
   const handleSubmitDeletionRequest = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (verificationMethod === "password" && !passwordInput) {
+      const msg = "Please enter your current password to confirm."
+      setActionError(msg)
+      toast.warning(msg)
+      return
+    }
+    if (verificationMethod === "otp" && otpInput.trim().length < 6) {
+      const msg = "Please enter the 6-digit email OTP code."
+      setActionError(msg)
+      toast.warning(msg)
+      return
+    }
+
     try {
       setIsSubmittingDeletion(true)
       setActionError("")
-      const res = await requestAccountDeletionApi(deletionReason.trim())
+      const res = await deleteMyAccountApi({
+        verificationMethod,
+        password: verificationMethod === "password" ? passwordInput : undefined,
+        otp: verificationMethod === "otp" ? otpInput.trim() : undefined,
+        reason: deletionReason.trim(),
+      })
+
       toast.success(
         res?.message ||
-          "Account deletion request sent to Admin for approval."
+        "Your account is scheduled for permanent deletion in 30 days. Signing out..."
       )
-      setDeletionReason("")
       setIsDeleteModalOpen(false)
-      await loadAccountAndDeletionState()
+      clearAuthSession()
+      try {
+        localStorage.clear()
+        sessionStorage.clear()
+      } catch { }
+      window.location.assign("/login")
     } catch (error: unknown) {
       const apiMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "We couldn't submit your deletion request right now. Please try again."
+        "We couldn't verify and schedule account deletion right now."
       setActionError(apiMessage)
       toast.error(apiMessage)
     } finally {
@@ -139,67 +175,36 @@ export function DangerZoneSection({
           />
           <h2 className="text-base font-semibold text-red-400">Danger Zone</h2>
         </div>
-
-        
       </div>
 
-      {/* Account Activation / Deactivation (Single toggle button) */}
-      <div className="mt-4 flex flex-col gap-4 border-t border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
+      {/* Delete My Account (Immediate DELETION_PENDING + 30-day recovery window) */}
+      <div className="mt-4 flex flex-col gap-4 border-y border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">
-            Account Activation &amp; Deactivation
-          </h3>
-          <p className="mt-1 text-sm text-slate-300/80">
-            {isDeactivated
-              ? "Your account is currently deactivated. Protected features are locked until you reactivate your account."
-              : "Temporarily deactivate your account. While deactivated, protected features are disabled until you reactivate."}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          disabled={isTogglingStatus || accountStatus === "Deleted"}
-          onClick={() => {
-            setActionError("")
-            setIsToggleModalOpen(true)
-          }}
-          className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${
-            isDeactivated
-              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200"
-              : "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 hover:text-amber-200"
-          }`}
-        >
-          <Power aria-hidden="true" className="size-4" />
-          {isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        </button>
-      </div>
-
-      {/* Account Deletion Request (Admin Approval + 5-Year Soft Retention) */}
-      <div className="flex flex-col gap-4 border-y border-red-500/20 py-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-red-200">Delete Account</h3>
+          <h3 className="text-sm font-semibold text-red-200">Delete My Account</h3>
           <p className="mt-1 text-sm text-red-200/75">
-            Submit an account deletion request for Admin approval. Accounts are never erased
-            immediately — once confirmed, access is disabled and data is securely retained for 5
-            years.
+            Permanently delete your account with a 30-day recovery window before permanent removal.
           </p>
         </div>
 
         <button
           type="button"
-          disabled={isSubmittingDeletion || hasPendingDeletion || accountStatus === "Deleted"}
+          disabled={isSubmittingDeletion || hasPendingDeletion || accountStatus === "Deleted" || accountStatus === "DELETED"}
           onClick={() => {
             setActionError("")
+            setPasswordInput("")
+            setOtpInput("")
+            setOtpSent(false)
+            setVerificationMethod(hasPassword ? "password" : "otp")
             setIsDeleteModalOpen(true)
           }}
           className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-red-500/50 bg-red-500/15 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/25 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
         >
           <Trash2 aria-hidden="true" className="size-4" />
-          {hasPendingDeletion ? "Deletion Request Pending" : "Delete Account"}
+          {hasPendingDeletion ? "Deletion Scheduled" : "Delete My Account"}
         </button>
       </div>
 
-      {actionError && (
+      {actionError && !isDeleteModalOpen && (
         <p role="alert" className="mt-4 text-sm text-red-300">
           {actionError}
         </p>
@@ -210,17 +215,16 @@ export function DangerZoneSection({
         <div className="mt-5 rounded-xl border border-white/10 bg-black/25 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Account Deletion Request Status &amp; History
+              Account Deletion Status &amp; History
             </h4>
             {latestRequest && (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  latestRequest.status === "Pending"
-                    ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                    : latestRequest.status === "Confirmed"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${latestRequest.status === "Pending"
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                  : latestRequest.status === "Confirmed"
                     ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
                     : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                }`}
+                  }`}
               >
                 {latestRequest.status === "Pending" ? (
                   <Clock aria-hidden="true" className="size-3.5" />
@@ -229,14 +233,14 @@ export function DangerZoneSection({
                 ) : (
                   <CheckCircle2 aria-hidden="true" className="size-3.5" />
                 )}
-                {latestRequest.status} ({latestRequest.requestId})
+                {latestRequest.status}
               </span>
             )}
           </div>
 
           {retentionUntil && (
             <p className="mt-2 text-xs text-slate-300">
-              5-Year Data Retention Expiry:{" "}
+              Retention Expiry:{" "}
               <span className="font-semibold text-white">
                 {new Date(retentionUntil).toLocaleDateString()}
               </span>
@@ -246,17 +250,9 @@ export function DangerZoneSection({
           <div className="mt-3 space-y-2.5">
             {deletionRequests.map((reqItem) => (
               <div
-                key={reqItem.requestId}
-                className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-3 text-xs text-slate-300"
+
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white">
-                    Request {reqItem.requestId}
-                  </span>
-                  <span className="text-slate-400">
-                    Submitted {new Date(reqItem.requestedAt).toLocaleString()}
-                  </span>
-                </div>
+
                 {reqItem.reason && (
                   <p className="mt-1 text-slate-300">
                     <span className="text-slate-400">Reason:</span> {reqItem.reason}
@@ -264,7 +260,7 @@ export function DangerZoneSection({
                 )}
                 {reqItem.adminNote && (
                   <p className="mt-1 text-slate-200">
-                    <span className="text-slate-400">Admin Note:</span> {reqItem.adminNote}
+                    <span className="text-slate-400">Note:</span> {reqItem.adminNote}
                   </p>
                 )}
                 {Array.isArray(reqItem.history) && reqItem.history.length > 0 && (
@@ -285,35 +281,10 @@ export function DangerZoneSection({
         </div>
       )}
 
-      {/* Deactivate / Reactivate Confirmation Modal */}
-      <ConfirmModal
-        isOpen={isToggleModalOpen}
-        title={isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        message={
-          isDeactivated
-            ? "Reactivate your account now to restore access to all JobPrep AI features?"
-            : "Are you sure you want to deactivate your account?"
-        }
-        infoMessage={
-          isDeactivated
-            ? "Your profile, resumes, reports, and subscription access will be restored immediately."
-            : "While deactivated, you will remain signed out of protected features until you reactivate your account from Danger Zone."
-        }
-        confirmText={isDeactivated ? "Reactivate Account" : "Deactivate Account"}
-        cancelText="Cancel"
-        isLoading={isTogglingStatus}
-        onCancel={() => {
-          if (!isTogglingStatus) {
-            setIsToggleModalOpen(false)
-          }
-        }}
-        onConfirm={handleToggleAccountStatus}
-      />
-
-      {/* Deletion Request Modal (Admin Approval Required) */}
+      {/* Delete My Account Confirmation Modal with Password / Email OTP Verification */}
       {isDeleteModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => {
             if (!isSubmittingDeletion) setIsDeleteModalOpen(false)
           }}
@@ -335,11 +306,9 @@ export function DangerZoneSection({
                     id="deletion-request-modal-title"
                     className="text-base font-bold text-white"
                   >
-                    Request Account Deletion
+                    Delete My Account
                   </h3>
-                  <p className="text-xs text-slate-400">
-                    Requires Admin approval · 5-year retention policy
-                  </p>
+
                 </div>
               </div>
               <button
@@ -353,11 +322,102 @@ export function DangerZoneSection({
             </div>
 
             <form onSubmit={handleSubmitDeletionRequest} className="mt-4 space-y-4">
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
-                Submitting this request sends a notification to the Admin. Your account stays intact
-                until reviewed. If confirmed by Admin, login access will be disabled, a confirmation
-                email will be sent, and your data will be retained securely for 5 years.
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs leading-relaxed text-red-200">
+                <p className="font-semibold text-red-300">Warning</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-red-200/90">
+                  <li>                  <li>After 30 days, personal resumes and analyses are permanently deleted (financial/audit records retained where required by law).</li>
+                  </li>
+                </ul>
               </div>
+
+              {/* Verification Method Toggle */}
+              <div>
+                <span className="mb-1.5 block text-xs font-medium text-slate-300">
+                  Verify Your Identity
+                </span>
+                <div className="flex gap-1.5 rounded-lg bg-white/[0.04] p-1">
+                  {hasPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionError("")
+                        setVerificationMethod("password")
+                      }}
+                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${verificationMethod === "password"
+                        ? "bg-red-500/25 text-red-200 border border-red-500/40"
+                        : "text-slate-400 hover:text-white"
+                        }`}
+                    >
+                      <KeyRound className="size-3.5" />
+                      Password
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError("")
+                      setVerificationMethod("otp")
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${verificationMethod === "otp"
+                      ? "bg-red-500/25 text-red-200 border border-red-500/40"
+                      : "text-slate-400 hover:text-white"
+                      }`}
+                  >
+                    <Mail className="size-3.5" />
+                    Email OTP
+                  </button>
+                </div>
+              </div>
+
+              {verificationMethod === "password" ? (
+                <div>
+                  <label
+                    htmlFor="deletion-password-input"
+                    className="mb-1.5 block text-xs font-medium text-slate-300"
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="deletion-password-input"
+                    type="password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter your password"
+                    required
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-red-400 focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="deletion-otp-input"
+                      className="text-xs font-medium text-slate-300"
+                    >
+                      6-Digit Email Verification Code
+                    </label>
+                    <button
+                      type="button"
+                      disabled={sendingOtp}
+                      onClick={handleSendDeletionOtp}
+                      className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-60"
+                    >
+                      {sendingOtp ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
+                    </button>
+                  </div>
+                  <input
+                    id="deletion-otp-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Enter 6-digit OTP code"
+                    required
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm tracking-widest text-white placeholder:text-slate-500 focus:border-red-400 focus:outline-none"
+                  />
+                </div>
+              )}
 
               <div>
                 <label
@@ -368,7 +428,7 @@ export function DangerZoneSection({
                 </label>
                 <textarea
                   id="deletion-reason-input"
-                  rows={3}
+                  rows={2}
                   maxLength={500}
                   value={deletionReason}
                   onChange={(e) => setDeletionReason(e.target.value)}
@@ -376,6 +436,12 @@ export function DangerZoneSection({
                   className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-red-400 focus:outline-none"
                 />
               </div>
+
+              {actionError && (
+                <p role="alert" className="text-xs text-red-300">
+                  {actionError}
+                </p>
+              )}
 
               <div className="flex items-center justify-end gap-2.5 pt-1">
                 <button
@@ -391,7 +457,7 @@ export function DangerZoneSection({
                   disabled={isSubmittingDeletion}
                   className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500 disabled:opacity-60"
                 >
-                  {isSubmittingDeletion ? "Submitting..." : "Submit Deletion Request"}
+                  {isSubmittingDeletion ? "Scheduling..." : "Confirm Delete Account"}
                 </button>
               </div>
             </form>

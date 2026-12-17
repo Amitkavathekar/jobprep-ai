@@ -123,8 +123,46 @@ const UserSchema = new Schema({
 
     status: {
       type: String,
-      enum: ["Active", "Suspended", "Expired", "Deactivated", "Deleted"],
+      enum: ["Active", "Suspended", "Expired", "Deactivated", "DELETION_PENDING", "Deleted"],
       default: "Active",
+    },
+
+    accountStatus: {
+      type: String,
+      enum: ["ACTIVE", "SUSPENDED", "DEACTIVATED", "EXPIRED", "DELETION_PENDING", "DELETED"],
+      default: "ACTIVE",
+      index: true,
+    },
+
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+
+    failedOtpAttempts: {
+      type: Number,
+      default: 0,
+    },
+
+    suspendedUntil: {
+      type: Date,
+      default: null,
+    },
+
+    suspensionReason: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    autoSuspendedAt: {
+      type: Date,
+      default: null,
     },
 
     deactivatedAt: {
@@ -142,6 +180,7 @@ const UserSchema = new Schema({
 
     deletedAt: {
       type: Date,
+      default: null,
     },
 
     retentionUntil: {
@@ -150,12 +189,35 @@ const UserSchema = new Schema({
 
     deletionStatus: {
       type: String,
-      enum: ["None", "Pending", "Confirmed", "Rejected"],
+      enum: ["None", "Pending", "Confirmed", "Rejected", "Recovered"],
       default: "None",
     },
 
     deletionRequestedAt: {
       type: Date,
+      default: null,
+    },
+
+    scheduledDeletionAt: {
+      type: Date,
+      default: null,
+    },
+
+    deletionReason: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    recoveredAt: {
+      type: Date,
+      default: null,
+    },
+
+    deletionRequestedBy: {
+      type: String,
+      enum: ["user", "admin", null],
+      default: null,
     },
 
     plan: {
@@ -177,5 +239,7 @@ UserSchema.index({ status: 1, isDeleted: 1 });
 UserSchema.index({ createdAt: -1 });
 UserSchema.index({ provider: 1, providerId: 1 });
 UserSchema.index({ planExpiry: 1, status: 1, isDeleted: 1 });
+UserSchema.index({ accountStatus: 1, scheduledDeletionAt: 1 });
+UserSchema.index({ isDeleted: 1, scheduledDeletionAt: 1 });
 
 export const UserModel = model("User", UserSchema);

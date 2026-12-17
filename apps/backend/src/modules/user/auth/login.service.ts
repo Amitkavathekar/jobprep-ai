@@ -5,6 +5,17 @@ import { comparePassword } from "../../../shared/utils/password.util";
 import { generateToken } from "../../../shared/utils/jwt.utils";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { getActiveMaintenanceAlertService } from "../notifications/user-notification.service";
+import {
+  buildSuspensionMessage,
+  recordFailedAuthAttempt,
+  resetFailedAuthAttempts,
+  resolveAndAutoUnlockSuspension,
+} from "./account-lock.util";
+import {
+  buildDeletionPendingMessage,
+  isDeletionPendingUser,
+  isPermanentlyDeletedUser,
+} from "../users/account-lifecycle.service";
 
 export const loginUser = async (data: LoginUserInput) => {
   const email = data.email.trim().toLowerCase();
@@ -40,19 +51,34 @@ export const loginUser = async (data: LoginUserInput) => {
 
   const user = await UserModel.findOne({ email });
 
-  if (!user || !user.passwordHash) {
+  if (!user) {
     throw new UnauthorizedError("Invalid emailid or password");
   }
 
-  if ((user as any).isDeleted || user.status === "Deleted") {
+  if (isPermanentlyDeletedUser(user)) {
     throw new UnauthorizedError(
-      "This account has been deleted and can no longer be accessed."
+      "This account has been permanently deleted and can no longer be accessed."
     );
   }
 
-  if (user.status === "Suspended") {
+  if (!user.passwordHash) {
+    if (isDeletionPendingUser(user)) {
+      throw new ForbiddenError(
+        buildDeletionPendingMessage((user as any).scheduledDeletionAt),
+        {
+          accountDeletionPending: true,
+          email: user.email,
+          scheduledDeletionAt: (user as any).scheduledDeletionAt || null,
+        }
+      );
+    }
+    throw new UnauthorizedError("Invalid emailid or password");
+  }
+
+  const suspensionState = await resolveAndAutoUnlockSuspension(user);
+  if (suspensionState.isSuspended && !isDeletionPendingUser(user)) {
     throw new UnauthorizedError(
-      "Your account has been suspended. Please contact support."
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
     );
   }
 
@@ -62,14 +88,40 @@ export const loginUser = async (data: LoginUserInput) => {
   );
 
   if (!passwordMatch) {
-    throw new UnauthorizedError("Invalid email or password");
+    const attemptResult = await recordFailedAuthAttempt(user, "password");
+    if (attemptResult.suspended && attemptResult.message) {
+      throw new UnauthorizedError(attemptResult.message);
+    }
+    throw new UnauthorizedError(
+      `Invalid email or password. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+    );
   }
 
-  // Generate jwt token
+  if (isDeletionPendingUser(user)) {
+    throw new ForbiddenError(
+      buildDeletionPendingMessage((user as any).scheduledDeletionAt),
+      {
+        accountDeletionPending: true,
+        email: user.email,
+        scheduledDeletionAt: (user as any).scheduledDeletionAt || null,
+      }
+    );
+  }
+
+  if (suspensionState.isSuspended) {
+    throw new UnauthorizedError(
+      buildSuspensionMessage(suspensionState.suspendedUntil, suspensionState.reason)
+    );
+  }
+
+  await resetFailedAuthAttempts(user, ["password", "otp"]);
+
+  // Generate jwt token with tokenVersion for immediate session invalidation
   const token = generateToken({
     id: user._id.toString(),
     email: user.email,
     role: "user",
+    tokenVersion: Number((user as any).tokenVersion || 0),
   });
 
   return {
@@ -81,6 +133,7 @@ export const loginUser = async (data: LoginUserInput) => {
       email: user.email,
       role: "user",
       status: user.status || "Active",
+      accountStatus: (user as any).accountStatus || "ACTIVE",
       deletionStatus: (user as any).deletionStatus || "None",
       plan: user.plan || "None",
       planExpiry: user.planExpiry,

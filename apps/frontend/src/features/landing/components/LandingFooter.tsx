@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Globe, LifeBuoy, Shield, X } from "lucide-react";
+import { ArrowRight, Shield, X } from "lucide-react";
 
 export interface LandingFooterProps {
   isAuthenticated: boolean;
@@ -18,18 +18,16 @@ export function LandingFooter({
   const [openLegal, setOpenLegal] = useState<LegalDoc>(null);
 
   return (
-    <footer className="border-t border-white/10 bg-[#04040f] px-4 pb-6 pt-12 text-xs text-slate-400 sm:px-6 lg:px-10">
-      <div className="mx-auto mb-8 grid max-w-7xl grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4 2xl:max-w-screen-2xl">
+    <footer className="relative h- z-10 border-t border-white/[0.08] bg-[#050513]/90 px-4 pb-5 pt-8 text-xs text-slate-400 backdrop-blur-md sm:px-6 lg:px-10">
+      <div className="mx-auto mb-6 grid max-w-6xl grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.15fr] 2xl:max-w-7xl">
         <div>
           <div className="mb-3 flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-cyan-500 text-xs font-extrabold text-white">
-              JP
-            </div>
+
             <div className="text-[15px] font-extrabold text-white">
               JobPrep <span className="text-cyan-400">AI</span>
             </div>
           </div>
-          <p className="mb-3 max-w-[290px] leading-relaxed text-slate-400">
+          <p className="max-w-[320px] leading-relaxed text-slate-400">
             One application bringing together resume &amp; JD matching, AI
             resume improvement, interview Q&amp;As, and one-to-one AI mock
             interviews.
@@ -37,7 +35,9 @@ export function LandingFooter({
         </div>
 
         <div>
-          <h4 className="mb-3 text-[13px] font-bold text-white">Quick Links</h4>
+          <h4 className="mb-3 text-[13px] font-semibold tracking-wide text-white">
+            Quick Links
+          </h4>
           <ul className="flex flex-col gap-2">
             {[
               { label: "Home", id: "hero" },
@@ -50,7 +50,7 @@ export function LandingFooter({
                 <button
                   type="button"
                   onClick={() => onScrollToSection(item.id)}
-                  className="cursor-pointer transition-colors hover:text-white"
+                  className="cursor-pointer transition-colors hover:text-cyan-300"
                 >
                   {item.label}
                 </button>
@@ -60,14 +60,16 @@ export function LandingFooter({
         </div>
 
         <div>
-          <h4 className="mb-3 text-[13px] font-bold text-white">
+          <h4 className="mb-3 text-[13px] font-semibold tracking-wide text-white">
             Support &amp; Legal
           </h4>
           <ul className="flex flex-col gap-2">
             <li>
               <Link
-                 href="https://mail.google.com/mail/?view=cm&fs=1&to=amitkavathekar123@gmail.com"
-                className="transition-colors hover:text-white"
+                href="https://mail.google.com/mail/?view=cm&fs=1&to=amitkavathekar123@gmail.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-cyan-300"
               >
                 Contact Support
               </Link>
@@ -76,7 +78,7 @@ export function LandingFooter({
               <button
                 type="button"
                 onClick={() => setOpenLegal("privacy")}
-                className="cursor-pointer transition-colors hover:text-white"
+                className="cursor-pointer transition-colors hover:text-cyan-300"
               >
                 Privacy Policy
               </button>
@@ -85,7 +87,7 @@ export function LandingFooter({
               <button
                 type="button"
                 onClick={() => setOpenLegal("terms")}
-                className="cursor-pointer transition-colors hover:text-white"
+                className="cursor-pointer transition-colors hover:text-cyan-300"
               >
                 Terms of Service
               </button>
@@ -93,55 +95,51 @@ export function LandingFooter({
           </ul>
         </div>
 
-        <div>
-          <h4 className="mb-3 text-[13px] font-bold text-white">Social</h4>
-          <div className="flex items-center gap-2.5">
-            <a
-              href="https://www.linkedin.com/in/amitkavathekar/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="JobPrep AI GitHub Repository"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:border-cyan-500/40 hover:bg-white/10 hover:text-white"
+        <div className="flex flex-col items-start gap-3">
+          <h4 className="text-[13px] font-semibold tracking-wide text-white">
+            Connect
+          </h4>
+          <a
+            href="https://www.linkedin.com/in/amitkavathekar/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Connect on LinkedIn"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition-all hover:border-cyan-500/40 hover:bg-white/[0.08] hover:text-white"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+              className="size-3.5 text-cyan-400"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-                className="size-4"
-              >
-                <path
-                  fillRule="evenodd"
-                  clipRule="evenodd"
-                  d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-                />
-              </svg>
-            </a>
-           
-            
-          </div>
+              <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+            </svg>
+            <span>LinkedIn</span>
+          </a>
+
         </div>
       </div>
 
-      <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/5 pt-4 text-[11px] text-slate-500 sm:flex-row 2xl:max-w-screen-2xl">
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-[11px] text-slate-500 sm:flex-row 2xl:max-w-7xl">
         <div>© {new Date().getFullYear()} JobPrep AI. All rights reserved.</div>
-        <div className="flex gap-4">
+        <div className="flex items-center gap-4">
           <button
             type="button"
             onClick={() => setOpenLegal("privacy")}
-            className="cursor-pointer transition-colors hover:text-white"
+            className="cursor-pointer transition-colors hover:text-slate-200"
           >
             Privacy Policy
           </button>
           <button
             type="button"
             onClick={() => setOpenLegal("terms")}
-            className="cursor-pointer transition-colors hover:text-white"
+            className="cursor-pointer transition-colors hover:text-slate-200"
           >
             Terms of Service
           </button>
           <Link
             href={isAuthenticated ? "/support" : "/login"}
-            className="transition-colors hover:text-white"
+            className="transition-colors hover:text-slate-200"
           >
             Contact
           </Link>

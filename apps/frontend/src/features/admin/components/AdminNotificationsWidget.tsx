@@ -9,6 +9,8 @@ import {
   Check,
   CheckCheck,
   MessageSquareWarning,
+  ShieldAlert,
+  Trash2,
   UserX,
   X,
 } from "lucide-react";
@@ -21,12 +23,18 @@ import {
 } from "@/components/ui/tooltip";
 import {
   AdminInboxNotificationItem,
+  clearAllAdminInboxNotificationsApi,
   fetchAdminInboxNotificationsApi,
   markAdminInboxNotificationReadApi,
   markAllAdminInboxNotificationsReadApi,
 } from "@/services/notificationService";
 
-type InboxFilter = "all" | "action" | "support_ticket" | "account_deletion";
+type InboxFilter =
+  | "all"
+  | "action"
+  | "account_suspended"
+  | "support_ticket"
+  | "account_deletion";
 
 function formatRelativeTime(dateString?: string): string {
   if (!dateString) return "";
@@ -44,10 +52,20 @@ function formatRelativeTime(dateString?: string): string {
 }
 
 function getTypeStyle(type: AdminInboxNotificationItem["type"]) {
+  if (type === "account_suspended") {
+    return {
+      label: "Account Suspended",
+      actionLabel: "Review Account",
+      icon: ShieldAlert,
+      border: "rgba(245, 158, 11, 0.45)",
+      bg: "rgba(245, 158, 11, 0.14)",
+      color: "#fbbf24",
+    };
+  }
   if (type === "account_deletion") {
     return {
       label: "Account Deletion",
-      actionLabel: "Review Deletion",
+      actionLabel: "View History",
       icon: UserX,
       border: "rgba(244, 63, 94, 0.4)",
       bg: "rgba(244, 63, 94, 0.14)",
@@ -64,17 +82,59 @@ function getTypeStyle(type: AdminInboxNotificationItem["type"]) {
   };
 }
 
+const ADMIN_HIDDEN_POPUPS_KEY = "jobprep_admin_hidden_notification_popups";
+
+function readStoredHiddenPopupIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(ADMIN_HIDDEN_POPUPS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistHiddenPopupIds(ids: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    // Keep only the most recent 200 IDs so storage stays bounded
+    const list = Array.from(ids).slice(-200);
+    window.localStorage.setItem(ADMIN_HIDDEN_POPUPS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export default function AdminNotificationsWidget() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<AdminInboxNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
   const [filter, setFilter] = useState<InboxFilter>("all");
-  const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => new Set());
+  const [hiddenPopupIds, setHiddenPopupIds] = useState<Set<string>>(() => readStoredHiddenPopupIds());
   const unreadCountRef = useRef(0);
   const hasLoadedRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
+  const autoMarkingRef = useRef(false);
+
+  const hidePopupIds = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setHiddenPopupIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      persistHiddenPopupIds(next);
+      return next;
+    });
+  }, []);
 
   const syncUnreadCount = useCallback((count: number) => {
     unreadCountRef.current = count;
@@ -95,9 +155,14 @@ export default function AdminNotificationsWidget() {
       const shouldShowLoader = showLoader && !hasLoadedRef.current;
       try {
         if (shouldShowLoader) setLoading(true);
+        const isInitialFetch = !hasLoadedRef.current;
         const res = await fetchAdminInboxNotificationsApi();
         hasLoadedRef.current = true;
         lastFetchedAtRef.current = Date.now();
+        if (isInitialFetch && res.notifications.length > 0) {
+          // Do not re-open floating notification popups on every page reload
+          hidePopupIds(res.notifications.map((n) => n.id));
+        }
         setNotifications(res.notifications);
         syncUnreadCount(res.unreadCount);
       } catch (err) {
@@ -106,7 +171,7 @@ export default function AdminNotificationsWidget() {
         if (shouldShowLoader) setLoading(false);
       }
     },
-    [syncUnreadCount]
+    [syncUnreadCount, hidePopupIds]
   );
 
   useEffect(() => {
@@ -144,6 +209,7 @@ export default function AdminNotificationsWidget() {
     window.addEventListener("focus", handleVisibilityOrFocus);
     window.addEventListener("open-admin-notifications", handleOpen);
     window.addEventListener("admin-notifications-updated", handleRefresh);
+    window.addEventListener("admin-users-updated", handleRefresh);
     window.addEventListener("admin-deletion-requests-updated", handleRefresh);
     window.addEventListener("support_tickets_updated", handleRefresh);
     window.addEventListener("request-admin-notifications-count", handleCountRequest);
@@ -154,40 +220,86 @@ export default function AdminNotificationsWidget() {
       window.removeEventListener("focus", handleVisibilityOrFocus);
       window.removeEventListener("open-admin-notifications", handleOpen);
       window.removeEventListener("admin-notifications-updated", handleRefresh);
+      window.removeEventListener("admin-users-updated", handleRefresh);
       window.removeEventListener("admin-deletion-requests-updated", handleRefresh);
       window.removeEventListener("support_tickets_updated", handleRefresh);
       window.removeEventListener("request-admin-notifications-count", handleCountRequest);
     };
   }, [loadNotifications]);
 
-  const handleMarkRead = async (id: string) => {
-    setNotifications((prev) => {
-      const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
-      syncUnreadCount(next.filter((n) => !n.isRead).length);
-      return next;
-    });
-    setHiddenPopupIds((prev) => new Set(prev).add(id));
+  const handleMarkRead = useCallback(
+    async (id: string) => {
+      setNotifications((prev) => {
+        const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+        syncUnreadCount(next.filter((n) => !n.isRead).length);
+        return next;
+      });
+      hidePopupIds([id]);
 
+      try {
+        await markAdminInboxNotificationReadApi(id);
+      } catch (err) {
+        console.error("Failed to mark admin notification read:", err);
+        toast.error("Failed to mark notification as read.");
+      }
+    },
+    [hidePopupIds, syncUnreadCount]
+  );
+
+  const handleMarkAllRead = useCallback(
+    async (silent = false) => {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      syncUnreadCount(0);
+
+      try {
+        await markAllAdminInboxNotificationsReadApi();
+        if (!silent) {
+          toast.success("All admin notifications marked as read.");
+        }
+      } catch (err) {
+        console.error("Failed to mark all admin notifications read:", err);
+        if (!silent) {
+          toast.error("Failed to mark all notifications as read.");
+        }
+      }
+    },
+    [syncUnreadCount]
+  );
+
+  const handleClearAll = async () => {
     try {
-      await markAdminInboxNotificationReadApi(id);
+      setClearingAll(true);
+      await clearAllAdminInboxNotificationsApi();
+      setNotifications([]);
+      syncUnreadCount(0);
+      toast.success("All admin notifications cleared.");
     } catch (err) {
-      console.error("Failed to mark admin notification read:", err);
-      toast.error("Failed to mark notification as read.");
+      console.error("Failed to clear admin notifications:", err);
+      toast.error("Failed to clear notifications.");
+    } finally {
+      setClearingAll(false);
     }
   };
 
-  const handleMarkAllRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    syncUnreadCount(0);
+  // Automatically mark viewed notifications as Read in DB when Notification Center opens
+  useEffect(() => {
+    if (!isModalOpen || loading || autoMarkingRef.current) return;
+    const hasUnread = notifications.some((n) => !n.isRead);
+    if (!hasUnread) return;
 
-    try {
-      await markAllAdminInboxNotificationsReadApi();
-      toast.success("All admin notifications marked as read.");
-    } catch (err) {
-      console.error("Failed to mark all admin notifications read:", err);
-      toast.error("Failed to mark all notifications as read.");
-    }
-  };
+    autoMarkingRef.current = true;
+    void markAllAdminInboxNotificationsReadApi()
+      .then(() => {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+        syncUnreadCount(0);
+      })
+      .catch((err) => {
+        console.error("Failed to auto-mark admin notifications as read:", err);
+      })
+      .finally(() => {
+        autoMarkingRef.current = false;
+      });
+  }, [isModalOpen, loading, notifications, syncUnreadCount]);
 
   const handleNavigateToItem = (item: AdminInboxNotificationItem) => {
     if (!item.isRead) {
@@ -199,6 +311,8 @@ export default function AdminNotificationsWidget() {
 
   const filteredNotifications = useMemo(() => {
     if (filter === "action") return notifications.filter((n) => n.isActionRequired);
+    if (filter === "account_suspended")
+      return notifications.filter((n) => n.type === "account_suspended");
     if (filter === "support_ticket") return notifications.filter((n) => n.type === "support_ticket");
     if (filter === "account_deletion") return notifications.filter((n) => n.type === "account_deletion");
     return notifications;
@@ -211,11 +325,20 @@ export default function AdminNotificationsWidget() {
 
   const latestUnreadPopup = useMemo(() => {
     if (isModalOpen) return null;
-    return (
-      notifications.find((n) => !n.isRead && n.isActionRequired && !hiddenPopupIds.has(n.id)) ||
-      null
-    );
+    const newestUnread = notifications.find((n) => !n.isRead && n.isActionRequired);
+    if (!newestUnread || hiddenPopupIds.has(newestUnread.id)) return null;
+    return newestUnread;
   }, [notifications, hiddenPopupIds, isModalOpen]);
+
+  // Display floating notification popup for only 3 seconds, then automatically dismiss
+  useEffect(() => {
+    if (!latestUnreadPopup) return;
+    const popupId = latestUnreadPopup.id;
+    const timer = setTimeout(() => {
+      hidePopupIds([popupId]);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [latestUnreadPopup, hidePopupIds]);
 
   const popupStyle = latestUnreadPopup ? getTypeStyle(latestUnreadPopup.type) : null;
   const PopupIcon = popupStyle?.icon || Bell;
@@ -275,7 +398,7 @@ export default function AdminNotificationsWidget() {
                 <button
                   type="button"
                   aria-label="Dismiss admin notification popup"
-                  onClick={() => setHiddenPopupIds((prev) => new Set(prev).add(latestUnreadPopup.id))}
+                  onClick={() => hidePopupIds([latestUnreadPopup.id])}
                   style={{
                     background: "transparent",
                     border: "none",
@@ -356,21 +479,37 @@ export default function AdminNotificationsWidget() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Admin Notifications"
-        subtitle="User support queries & account deletion requests"
         icon={<Bell className="size-5 text-pink-400" />}
         maxWidth={600}
         footer={
-          notifications.length > 0 && unreadCount > 0 ? (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-400">{unreadCount} unread</span>
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-pink-500/35 bg-pink-500/15 px-3 py-1.5 text-xs font-semibold text-pink-300 transition-colors hover:bg-pink-500/25 cursor-pointer"
-              >
-                <CheckCheck className="size-3.5" />
-                Mark all as read
-              </button>
+          notifications.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-400">
+                {unreadCount > 0
+                  ? `${unreadCount} unread`
+                  : `${notifications.length} notification${notifications.length === 1 ? "" : "s"}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkAllRead(false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-pink-500/35 bg-pink-500/15 px-3 py-1.5 text-xs font-semibold text-pink-300 transition-colors hover:bg-pink-500/25 cursor-pointer"
+                  >
+                    <CheckCheck className="size-3.5" />
+                    Mark all as read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={clearingAll}
+                  onClick={handleClearAll}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                >
+                  <Trash2 className="size-3.5" />
+                  {clearingAll ? "Clearing..." : "Clear All Notifications"}
+                </button>
+              </div>
             </div>
           ) : undefined
         }
@@ -379,6 +518,7 @@ export default function AdminNotificationsWidget() {
           {([
             { id: "all", label: `All (${notifications.length})` },
             { id: "action", label: `Action Required (${actionCount})` },
+            { id: "account_suspended", label: "Suspended Accounts" },
             { id: "support_ticket", label: "User Queries" },
             { id: "account_deletion", label: "Account Deletions" },
           ] as const).map((tab) => (
@@ -406,7 +546,7 @@ export default function AdminNotificationsWidget() {
             </div>
             <p className="text-sm font-semibold text-white">No notifications right now</p>
             <p className="mt-1 text-xs text-slate-400">
-              User support queries and account deletion requests will appear here.
+              Suspended account alerts, support queries, and deletion requests will appear here.
             </p>
           </div>
         ) : (

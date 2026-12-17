@@ -3,6 +3,8 @@ import { model, Schema, Document } from "mongoose";
 export interface IAdminNotificationRead extends Document {
   notificationKey: string;
   readAt: Date;
+  dismissed?: boolean;
+  dismissedAt?: Date | null;
 }
 
 const AdminNotificationReadSchema = new Schema(
@@ -16,6 +18,15 @@ const AdminNotificationReadSchema = new Schema(
     readAt: {
       type: Date,
       default: Date.now,
+    },
+    dismissed: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    dismissedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

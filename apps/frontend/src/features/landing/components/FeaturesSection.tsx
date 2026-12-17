@@ -88,10 +88,7 @@ export function FeaturesSection({ isAuthenticated }: FeaturesSectionProps) {
                   </p>
                 </div>
 
-                <FeatureCardLink
-                  href={feature.href}
-                  isAuthenticatedOverride={isAuthenticated}
-                />
+               
               </div>
             );
           })}

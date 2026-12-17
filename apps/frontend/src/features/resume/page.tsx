@@ -136,21 +136,33 @@ export default function ResumePage() {
     const savedParsedRaw =
       (uid ? localStorage.getItem(`jobprep_parsed_resume_${uid}`) : null) ||
       localStorage.getItem("jobprep_parsed_resume")
+    let hasLocalParsed = false
     if (savedParsedRaw) {
       try {
         const parsed = JSON.parse(savedParsedRaw)
         if (parsed && typeof parsed === "object") {
           setParsedResume(parsed)
+          hasLocalParsed = true
         }
       } catch { }
-    } else if (savedResumeId) {
+    }
+    if (savedResumeId) {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null
       if (token) {
         api.get(`/resume/${savedResumeId}`)
           .then((res) => {
             if (clearedRef.current) return
             if (res.data?.success && res.data?.data) {
-              setParsedResume(res.data.data)
+              const dbDoc = res.data.data as ParsedResumeRecord
+              if (!hasLocalParsed) {
+                setParsedResume(dbDoc)
+              } else if (dbDoc.selected_template_id) {
+                setParsedResume((prev) =>
+                  prev
+                    ? { ...prev, selected_template_id: dbDoc.selected_template_id }
+                    : dbDoc
+                )
+              }
             }
           })
           .catch(() => { })
@@ -625,6 +637,9 @@ export default function ResumePage() {
               JSON.stringify(analysisData)
             )
             localStorage.setItem(`jobprep_analysis_unlocked_${uid}`, "true")
+            localStorage.removeItem(`jobprep_editor_unlocked_${uid}`)
+            localStorage.removeItem(`jobprep_ats_unlocked_${uid}`)
+            localStorage.removeItem(`jobprep_latest_ats_result_${uid}`)
             if (analysisData.jobResumeId) {
               localStorage.setItem(`jobprep_resume_id_${uid}`, analysisData.jobResumeId)
             }
@@ -636,6 +651,9 @@ export default function ResumePage() {
             JSON.stringify(analysisData)
           )
           localStorage.setItem("jobprep_analysis_unlocked", "true")
+          localStorage.removeItem("jobprep_editor_unlocked")
+          localStorage.removeItem("jobprep_ats_unlocked")
+          localStorage.removeItem("jobprep_latest_ats_result")
           if (analysisData.jobResumeId) {
             localStorage.setItem("jobprep_resume_id", analysisData.jobResumeId)
           }
@@ -659,8 +677,12 @@ export default function ResumePage() {
         if (existingStored) {
           if (uid) {
             localStorage.setItem(`jobprep_analysis_unlocked_${uid}`, "true")
+            localStorage.removeItem(`jobprep_editor_unlocked_${uid}`)
+            localStorage.removeItem(`jobprep_ats_unlocked_${uid}`)
           }
           localStorage.setItem("jobprep_analysis_unlocked", "true")
+          localStorage.removeItem("jobprep_editor_unlocked")
+          localStorage.removeItem("jobprep_ats_unlocked")
           window.dispatchEvent(new Event("jobprep_unlocked"))
           window.dispatchEvent(new Event("storage"))
 

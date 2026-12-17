@@ -13,6 +13,12 @@ function invalidateClientPlansCache(): void {
   inflightPlansRequest = null;
 }
 
+function notifyPlansUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("plans-updated"));
+  }
+}
+
 // Clean up any legacy localStorage entry so plans are never stored in localStorage
 if (typeof window !== "undefined") {
   try {
@@ -80,6 +86,7 @@ export async function createPlanApi(plan: PlanData): Promise<PlanData> {
   // Update in-memory cache (NOT localStorage)
   inMemoryPlans = [...inMemoryPlans.filter((p) => p.id !== createdPlan.id), createdPlan];
   inMemoryPlansFetchedAt = Date.now();
+  notifyPlansUpdated();
 
   logAdminActivity({
     action: `Added new membership plan "${createdPlan.name}" (₹${createdPlan.priceINR} / ${createdPlan.duration})`,
@@ -108,6 +115,7 @@ export async function updatePlanApi(id: string, updates: Partial<PlanData>): Pro
   // Update in-memory cache (NOT localStorage)
   inMemoryPlans = inMemoryPlans.map((p) => (p.id === id ? updatedPlan : p));
   inMemoryPlansFetchedAt = Date.now();
+  notifyPlansUpdated();
 
   logAdminActivity({
     action: `Updated membership plan "${updatedPlan.name || id}" (Price set to ₹${updatedPlan.priceINR})`,
@@ -125,18 +133,15 @@ export async function togglePlanStatusApi(id: string, nextStatus?: string): Prom
   const current = inMemoryPlans.find((p) => p.id === id);
   const statusToSet = nextStatus || (current?.status === "Active" ? "Draft" : "Active");
 
-  try {
-    const res = await api.patch(`/admin/plans/${id}/status`, { status: statusToSet });
-    if (res.data?.success && res.data.data) {
-      const updated = res.data.data;
-      inMemoryPlans = inMemoryPlans.map((p) => (p.id === id ? updated : p));
-      return updated;
-    }
-  } catch (err) {
-    console.error("Backend API error toggling plan status:", err);
+  const res = await api.patch(`/admin/plans/${id}/status`, { status: statusToSet });
+  if (res.data?.success && res.data.data) {
+    const updated = res.data.data;
+    inMemoryPlans = inMemoryPlans.map((p) => (p.id === id ? updated : p));
+    inMemoryPlansFetchedAt = Date.now();
+    notifyPlansUpdated();
+    return updated;
   }
-
-  return updatePlanApi(id, { status: statusToSet as any });
+  throw new Error(res.data?.message || "Failed to update plan status");
 }
 
 /**
@@ -148,6 +153,7 @@ export async function deletePlanApi(id: string): Promise<boolean> {
   const planToDelete = inMemoryPlans.find((p) => p.id === id);
   inMemoryPlans = inMemoryPlans.filter((p) => p.id !== id);
   invalidateClientPlansCache();
+  notifyPlansUpdated();
 
   logAdminActivity({
     action: `Deleted membership plan "${planToDelete?.name || id}"`,

@@ -1,8 +1,11 @@
 import { model, Schema, Document } from "mongoose";
 
+export type OtpPurpose = "password_reset" | "account_deletion" | "account_recovery";
+
 export interface IOtpDocument extends Document {
   email: string;
   otp: string;
+  purpose: OtpPurpose;
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -21,6 +24,12 @@ const OtpSchema = new Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    purpose: {
+      type: String,
+      enum: ["password_reset", "account_deletion", "account_recovery"],
+      default: "password_reset",
+      index: true,
     },
     expiresAt: {
       type: Date,

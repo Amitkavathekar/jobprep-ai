@@ -38,12 +38,15 @@ export const getDashboardCandidates = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { period, startDate, endDate, status, page, limit } = req.query as any;
+    const { period, startDate, endDate, status, cardFilter, plan, search, page, limit } = req.query as any;
     const result = await getDashboardCandidatesService({
       period,
       startDate,
       endDate,
       status,
+      cardFilter,
+      plan,
+      search,
       page: page ? Number(page) : 1,
       limit: limit ? Number(limit) : 8,
     });

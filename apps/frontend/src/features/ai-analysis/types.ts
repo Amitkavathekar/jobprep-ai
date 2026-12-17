@@ -13,6 +13,7 @@ export interface ResumeSection {
 export interface AnalysisData {
   id?: string;
   jobResumeId?: string;
+  selectedTemplateId?: string;
   score: number;
   matchLevel: string;
   appliedSuggestionIds?: number[];
@@ -29,6 +30,7 @@ export interface AnalysisData {
   }>;
   suggestions: Array<{
     id: number;
+    section?: string;
     text: string;
     impact: "high" | "medium" | "low";
     category: string;
