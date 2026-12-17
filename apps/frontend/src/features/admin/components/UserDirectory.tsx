@@ -44,14 +44,6 @@ export default function UserDirectory({
     return 'All';
   });
   const [statusFilter, setStatusFilter] = useState(() => urlStatus || 'All');
-
-  useEffect(() => {
-    if (urlStatus) {
-      setStatusFilter(urlStatus);
-      setSelectedUserDetail(null);
-      setCurrentPage(1);
-    }
-  }, [urlStatus]);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedUserDetail, setSelectedUserDetail] = useState<AdminUser | null>(null);
 
@@ -78,7 +70,7 @@ export default function UserDirectory({
     }
   }, [plans]);
 
-  // Synchronize URL query parameters when navigating from dashboard KPI cards or plan cards
+  // Synchronize URL query parameters when navigating from dashboard KPI cards, plan cards, or notifications
   useEffect(() => {
     if (urlPlan) {
       setPlanFilter(urlPlan);
@@ -90,7 +82,12 @@ export default function UserDirectory({
       setPlanFilter('__non_plan__');
       setCurrentPage(1);
     }
-  }, [urlPlan, urlFilter]);
+    if (urlStatus) {
+      setStatusFilter(urlStatus);
+      setSelectedUserDetail(null);
+      setCurrentPage(1);
+    }
+  }, [urlPlan, urlFilter, urlStatus]);
 
   // Dynamic plan options populated from database and active candidate records
   const planOptions = useMemo(() => {
