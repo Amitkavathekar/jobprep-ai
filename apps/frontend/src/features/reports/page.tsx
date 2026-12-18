@@ -240,7 +240,7 @@ export default function ReportsPage() {
               label: "Mock Interviews",
               value: String(s.totalInterviews || 0),
               color: "#34d399",
-              subtitle: "AI Voice Sessions",
+              subtitle: "AI  Sessions",
             },
           ]);
         }
