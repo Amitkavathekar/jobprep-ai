@@ -260,13 +260,10 @@ export default function UserDirectory({
               setCurrentPage(1);
             }}
             options={[
-              { label: 'All Statuses', value: 'All' },
+              { label: 'User Statuse', value: 'All' },
               { label: 'Active', value: 'Active' },
-              { label: 'Pending Deletion', value: 'DELETION_PENDING' },
-              { label: 'Deactivated', value: 'Deactivated' },
               { label: 'Deleted', value: 'Deleted' },
               { label: 'Suspended', value: 'Suspended' },
-              { label: 'Expired', value: 'Expired' },
             ]}
           />
 

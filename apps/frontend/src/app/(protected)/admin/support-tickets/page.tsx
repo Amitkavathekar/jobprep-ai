@@ -21,7 +21,7 @@ export default function SupportTicketsScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "In Progress" | "Resolved" | "Closed">("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "In Progress" | "Resolved">("All");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -146,8 +146,7 @@ export default function SupportTicketsScreen() {
         return { bg: "rgba(6, 182, 212, 0.15)", border: "rgba(6, 182, 212, 0.3)", color: "#38bdf8", label: "In Progress" };
       case "Resolved":
         return { bg: "rgba(16, 185, 129, 0.15)", border: "rgba(16, 185, 129, 0.3)", color: "#34d399", label: "✓ Resolved" };
-      case "Closed":
-        return { bg: "rgba(148, 163, 184, 0.15)", border: "rgba(148, 163, 184, 0.3)", color: "#94a3b8", label: "Closed" };
+
       default:
         return { bg: "rgba(148, 163, 184, 0.15)", border: "rgba(148, 163, 184, 0.3)", color: "#94a3b8", label: status || "Open" };
     }
@@ -209,7 +208,7 @@ export default function SupportTicketsScreen() {
       >
         {/* Status Tabs */}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {(["All", "Open", "In Progress", "Resolved", "Closed"] as const).map((st) => {
+          {(["All", "Open", "In Progress", "Resolved"] as const).map((st) => {
             const isActive = statusFilter === st;
             return (
               <button
@@ -384,36 +383,7 @@ export default function SupportTicketsScreen() {
                         {badge.label}
                       </span>
 
-                      {/* Quick Resolve Button */}
-                      {ticket.status !== "Resolved" && (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <button
-                                onClick={() => handleQuickResolve(ticket)}
-                                disabled={updatingId === ticket.id}
-                                style={{
-                                  padding: "7px 14px",
-                                  borderRadius: 8,
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  background: "rgba(16, 185, 129, 0.2)",
-                                  border: "1px solid rgba(16, 185, 129, 0.4)",
-                                  color: "#34d399",
-                                  cursor: updatingId === ticket.id ? "not-allowed" : "pointer",
-                                  opacity: updatingId === ticket.id ? 0.6 : 1,
-                                  transition: "all 0.2s",
-                                }}
-                              >
-                                {updatingId === ticket.id ? "Updating..." : "✓ Mark Resolved"}
-                              </button>
-                            }
-                          />
-                          <TooltipContent side="top" sideOffset={6}>
-                            Mark ticket status as Resolved
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
+                      
 
                       {/* View & Reply Button */}
                       <button

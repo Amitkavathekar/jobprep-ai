@@ -26,8 +26,7 @@ export default function ActivityLogScreen({ logs = [] }: ActivityLogScreenProps)
     const matchesType = selectedTypeFilter === "All" || log.type === selectedTypeFilter;
     const matchesSearch =
       log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.target.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.adminName.toLowerCase().includes(searchQuery.toLowerCase());
+      log.target.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesType && matchesSearch;
   });
 
@@ -91,7 +90,6 @@ export default function ActivityLogScreen({ logs = [] }: ActivityLogScreenProps)
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8" }}>
-                    <th style={{ padding: 12 }}>Admin User</th>
                     <th style={{ padding: 12 }}>Action Description</th>
                     <th style={{ padding: 12 }}>Target Object</th>
                     <th style={{ padding: 12 }}>Category</th>
@@ -101,9 +99,6 @@ export default function ActivityLogScreen({ logs = [] }: ActivityLogScreenProps)
                 <tbody>
                   {paginatedLogs.map((log) => (
                     <tr key={log.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
-                      <td style={{ padding: 12 }}>
-                        <div style={{ fontWeight: 700, color: "white" }}>{log.adminName}</div>
-                      </td>
                       <td style={{ padding: 12, color: "#e2e8f0", fontWeight: 600 }}>{log.action}</td>
                       <td style={{ padding: 12, fontFamily: "JetBrains Mono", color: "#06b6d4", fontSize: 12 }}>
                         {log.target}

@@ -310,6 +310,86 @@ export async function dispatchBroadcastRuleAlert(
   };
 }
 
+export async function getActiveMaintenanceAlertStatus() {
+  const rule = await getNotificationRule("notif-sys-1");
+  const now = new Date();
+  const filter = {
+    ruleId: "notif-sys-1",
+    type: "maintenance",
+    audience: "all",
+    createdAt: { $lte: now },
+    $or: [
+      { expiresAt: null },
+      { expiresAt: { $exists: false } },
+      { expiresAt: { $gt: now } },
+    ],
+  };
+
+  const [activeAlert, activeCount] = await Promise.all([
+    UserNotificationModel.findOne(filter)
+      .sort({ createdAt: -1 })
+      .select("notificationId title message metadata expiresAt createdAt")
+      .lean(),
+    UserNotificationModel.countDocuments(filter),
+  ]);
+
+  const ruleEnabled = rule ? Boolean(rule.enabled) : true;
+
+  return {
+    active: Boolean(activeAlert) && ruleEnabled,
+    ruleEnabled,
+    activeCount,
+    alert: activeAlert
+      ? {
+          id: activeAlert.notificationId || String(activeAlert._id),
+          title: activeAlert.title,
+          message: activeAlert.message,
+          windowText: activeAlert.metadata?.windowText || "",
+          expiresAt: activeAlert.expiresAt
+            ? new Date(activeAlert.expiresAt).toISOString()
+            : null,
+          createdAt: activeAlert.createdAt
+            ? new Date(activeAlert.createdAt).toISOString()
+            : null,
+        }
+      : null,
+  };
+}
+
+export async function clearActiveMaintenanceAlerts() {
+  const now = new Date();
+  const filter = {
+    ruleId: "notif-sys-1",
+    type: "maintenance",
+    audience: "all",
+    $or: [
+      { expiresAt: null },
+      { expiresAt: { $exists: false } },
+      { expiresAt: { $gt: now } },
+    ],
+  };
+
+  const result = await UserNotificationModel.deleteMany(filter);
+  const clearedCount = result.deletedCount || 0;
+
+  await logAdminActivity(
+    clearedCount > 0
+      ? `Cleared active System Maintenance Window Alert (${clearedCount} alert(s) removed). User login enabled.`
+      : "Cleared System Maintenance Window Alert (no active alerts found). User login enabled.",
+    "Notification: System Maintenance Window Alert",
+    "Settings"
+  );
+
+  return {
+    clearedCount,
+    active: false,
+    message:
+      clearedCount > 0
+        ? "Maintenance alert cleared. Users can now log in."
+        : "No active maintenance alert found. Users can log in.",
+  };
+}
+
 interface RenewalCandidate {
   userId: string;
   email: string;

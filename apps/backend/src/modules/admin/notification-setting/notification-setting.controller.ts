@@ -8,6 +8,8 @@ import {
 import {
   dispatchBroadcastRuleAlert,
   processSubscriptionRenewalAlerts,
+  getActiveMaintenanceAlertStatus,
+  clearActiveMaintenanceAlerts,
 } from "./notification-dispatcher.service";
 import {
   getAdminInboxNotificationsService,
@@ -251,6 +253,42 @@ export const clearAllAdminInboxNotifications = async (
     res.status(HTTP_STATUS.OK).json({
       success: true,
       message: "All admin notifications cleared",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/admin/notifications/maintenance
+export const getMaintenanceStatus = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const status = await getActiveMaintenanceAlertStatus();
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: "Maintenance status fetched successfully",
+      data: status,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// DELETE /api/admin/notifications/maintenance
+export const clearMaintenanceAlert = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await clearActiveMaintenanceAlerts();
+    res.status(HTTP_STATUS.OK).json({
+      success: true,
+      message: result.message,
+      data: result,
     });
   } catch (error) {
     next(error);

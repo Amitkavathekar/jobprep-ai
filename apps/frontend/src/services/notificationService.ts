@@ -53,6 +53,45 @@ export async function broadcastNotificationApi(
   };
 }
 
+export interface MaintenanceAlertStatus {
+  active: boolean;
+  ruleEnabled: boolean;
+  activeCount: number;
+  alert: {
+    id: string;
+    title: string;
+    message: string;
+    windowText: string;
+    expiresAt: string | null;
+    createdAt: string | null;
+  } | null;
+}
+
+export async function fetchMaintenanceStatusApi(): Promise<MaintenanceAlertStatus> {
+  const res = await api.get("/admin/notifications/maintenance");
+  return (
+    res.data?.data || {
+      active: false,
+      ruleEnabled: true,
+      activeCount: 0,
+      alert: null,
+    }
+  );
+}
+
+export async function clearMaintenanceAlertApi(): Promise<{
+  clearedCount: number;
+  active: boolean;
+  message: string;
+}> {
+  const res = await api.delete("/admin/notifications/maintenance");
+  return {
+    clearedCount: res.data?.data?.clearedCount ?? 0,
+    active: Boolean(res.data?.data?.active),
+    message: res.data?.message || "Maintenance alert cleared. Users can now log in.",
+  };
+}
+
 export interface UserNotificationItem {
   id: string;
   notificationId: string;

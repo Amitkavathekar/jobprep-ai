@@ -267,7 +267,7 @@ export async function getActiveMaintenanceAlertService() {
   }
 
   const now = new Date();
-  return UserNotificationModel.findOne({
+  const alert = await UserNotificationModel.findOne({
     ruleId: "notif-sys-1",
     type: "maintenance",
     audience: "all",
@@ -279,8 +279,34 @@ export async function getActiveMaintenanceAlertService() {
     ],
   })
     .sort({ createdAt: -1 })
-    .select("message")
+    .select("message expiresAt")
     .lean();
+
+  if (!alert) {
+    return null;
+  }
+
+  let message = alert.message;
+  if (alert.expiresAt) {
+    const expiryDate = new Date(alert.expiresAt);
+    if (!Number.isNaN(expiryDate.getTime())) {
+      const formattedExpiry = expiryDate.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+      message = `${message} (Expected until: ${formattedExpiry} IST)`;
+    }
+  }
+
+  return {
+    ...alert,
+    message,
+  };
 }
 
 export async function getUserNotificationsService(userId: string) {

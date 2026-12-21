@@ -13,7 +13,10 @@ import {
   updateNotificationSettingApi,
   createNotificationSettingApi,
   broadcastNotificationApi,
+  fetchMaintenanceStatusApi,
+  clearMaintenanceAlertApi,
   NotificationSettingItem,
+  MaintenanceAlertStatus,
 } from "@/services/notificationService";
 
 export default function NotificationSettingsScreen() {
@@ -40,15 +43,37 @@ export default function NotificationSettingsScreen() {
   const [broadcastExpiresAt, setBroadcastExpiresAt] = useState("");
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
+  // Active maintenance alert status (blocks non-admin user logins while active)
+  const [maintenanceStatus, setMaintenanceStatus] = useState<MaintenanceAlertStatus>({
+    active: false,
+    ruleEnabled: true,
+    activeCount: 0,
+    alert: null,
+  });
+  const [isClearingMaintenance, setIsClearingMaintenance] = useState(false);
+
+  const refreshMaintenanceStatus = async () => {
+    try {
+      const status = await fetchMaintenanceStatusApi();
+      setMaintenanceStatus(status);
+    } catch (err) {
+      console.warn("Failed to fetch maintenance alert status:", err);
+    }
+  };
+
   // Load from database on mount
   useEffect(() => {
     let mounted = true;
     async function loadData() {
       try {
         setLoading(true);
-        const data = await fetchNotificationSettingsApi();
+        const [data, status] = await Promise.all([
+          fetchNotificationSettingsApi(),
+          fetchMaintenanceStatusApi().catch(() => null),
+        ]);
         if (mounted) {
           setSettings(data);
+          if (status) setMaintenanceStatus(status);
         }
       } catch (err) {
         console.error("Error loading notification settings from database:", err);
@@ -78,6 +103,9 @@ export default function NotificationSettingsScreen() {
 
     try {
       await updateNotificationSettingApi(targetId, { enabled: newStatus });
+      if (item.notificationId === "notif-sys-1") {
+        await refreshMaintenanceStatus();
+      }
       toast.success("Notification setting updated in database!");
     } catch (err) {
       console.error("Failed to update notification setting in database:", err);
@@ -133,6 +161,9 @@ export default function NotificationSettingsScreen() {
         windowText: broadcastWindow.trim() || undefined,
         expiresAt: broadcastExpiresAt ? new Date(broadcastExpiresAt).toISOString() : null,
       });
+      if (broadcastTarget.notificationId === "notif-sys-1") {
+        await refreshMaintenanceStatus();
+      }
       setBroadcastTarget(null);
       toast.success(res.message);
     } catch (err: unknown) {
@@ -148,6 +179,36 @@ export default function NotificationSettingsScreen() {
       toast.error(axiosMsg || "Error sending notification");
     } finally {
       setIsBroadcasting(false);
+    }
+  };
+
+  const handleClearMaintenance = async () => {
+    try {
+      setIsClearingMaintenance(true);
+      const res = await clearMaintenanceAlertApi();
+      setMaintenanceStatus((prev) => ({
+        ...prev,
+        active: false,
+        activeCount: 0,
+        alert: null,
+      }));
+      if (broadcastTarget?.notificationId === "notif-sys-1") {
+        setBroadcastTarget(null);
+      }
+      toast.success(res.message);
+    } catch (err: unknown) {
+      console.error("Failed to clear maintenance alert:", err);
+      const axiosMsg =
+        typeof err === "object" &&
+        err !== null &&
+        "response" in err &&
+        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
+          "string"
+          ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
+          : undefined;
+      toast.error(axiosMsg || "Error clearing maintenance alert");
+    } finally {
+      setIsClearingMaintenance(false);
     }
   };
 
@@ -325,37 +386,93 @@ export default function NotificationSettingsScreen() {
                     }}
                   >
                     {item.notificationId === "notif-sys-1" && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <span className="inline-flex">
-                              <button
-                                type="button"
-                                disabled={!item.enabled}
-                                onClick={() => handleOpenBroadcast(item)}
-                                style={{
-                                  background: "rgba(124, 58, 237, 0.18)",
-                                  border: "1px solid rgba(124, 58, 237, 0.4)",
-                                  color: "#c4b5fd",
-                                  padding: "4px 10px",
-                                  borderRadius: 6,
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  cursor: item.enabled ? "pointer" : "not-allowed",
-                                  opacity: item.enabled ? 1 : 0.45,
-                                }}
-                              >
-                                Broadcast
-                              </button>
-                            </span>
-                          }
-                        />
-                        <TooltipContent side="top" sideOffset={6}>
-                          {item.enabled
-                            ? "Send System Maintenance Window Alert"
-                            : "Enable this rule first to send alert"}
-                        </TooltipContent>
-                      </Tooltip>
+                      <>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <span className="inline-flex">
+                                <button
+                                  type="button"
+                                  disabled={!item.enabled}
+                                  onClick={() => handleOpenBroadcast(item)}
+                                  style={{
+                                    background: "rgba(124, 58, 237, 0.18)",
+                                    border: "1px solid rgba(124, 58, 237, 0.4)",
+                                    color: "#c4b5fd",
+                                    padding: "4px 10px",
+                                    borderRadius: 6,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    cursor: item.enabled ? "pointer" : "not-allowed",
+                                    opacity: item.enabled ? 1 : 0.45,
+                                  }}
+                                >
+                                  Broadcast
+                                </button>
+                              </span>
+                            }
+                          />
+                          <TooltipContent side="top" sideOffset={6}>
+                            {item.enabled
+                              ? "Send System Maintenance Window Alert"
+                              : "Enable this rule first to send alert"}
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <span className="inline-flex">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    isClearingMaintenance ||
+                                    maintenanceStatus.activeCount === 0
+                                  }
+                                  onClick={handleClearMaintenance}
+                                  style={{
+                                    background:
+                                      maintenanceStatus.activeCount > 0
+                                        ? "rgba(16, 185, 129, 0.18)"
+                                        : "rgba(255, 255, 255, 0.04)",
+                                    border:
+                                      maintenanceStatus.activeCount > 0
+                                        ? "1px solid rgba(16, 185, 129, 0.45)"
+                                        : "1px solid rgba(255, 255, 255, 0.12)",
+                                    color:
+                                      maintenanceStatus.activeCount > 0
+                                        ? "#6ee7b7"
+                                        : "#64748b",
+                                    padding: "4px 10px",
+                                    borderRadius: 6,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    whiteSpace: "nowrap",
+                                    cursor:
+                                      isClearingMaintenance ||
+                                      maintenanceStatus.activeCount === 0
+                                        ? "not-allowed"
+                                        : "pointer",
+                                    opacity:
+                                      isClearingMaintenance ||
+                                      maintenanceStatus.activeCount === 0
+                                        ? 0.55
+                                        : 1,
+                                  }}
+                                >
+                                  {isClearingMaintenance
+                                    ? "Clearing..."
+                                    : "Clear Maintenance"}
+                                </button>
+                              </span>
+                            }
+                          />
+                          <TooltipContent side="top" sideOffset={6}>
+                            {maintenanceStatus.activeCount > 0
+                              ? "Clear active maintenance alert so users can log in"
+                              : "No active maintenance alert"}
+                          </TooltipContent>
+                        </Tooltip>
+                      </>
                     )}
                     <span style={{ fontSize: 11, color: "#64748b" }}>Channel:</span>
                     <span
@@ -567,31 +684,89 @@ export default function NotificationSettingsScreen() {
             />
           </div>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>
-            <button
-              type="button"
-              disabled={isBroadcasting}
-              onClick={() => setBroadcastTarget(null)}
-              className="btn-ghost"
-              style={{ padding: "8px 16px", fontSize: 12, borderRadius: 8 }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isBroadcasting}
-              className="btn-primary"
-              style={{
-                padding: "8px 18px",
-                fontSize: 12,
-                borderRadius: 8,
-                background: "linear-gradient(135deg, #ec4899, #7c3aed)",
-                opacity: isBroadcasting ? 0.65 : 1,
-                cursor: isBroadcasting ? "not-allowed" : "pointer",
-              }}
-            >
-              {isBroadcasting ? "Sending..." : "Send Alert"}
-            </button>
+          <div
+            style={{
+              display: "flex",
+              justifyContent:
+                broadcastTarget?.notificationId === "notif-sys-1"
+                  ? "space-between"
+                  : "flex-end",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10,
+              marginTop: 10,
+            }}
+          >
+            {broadcastTarget?.notificationId === "notif-sys-1" && (
+              <button
+                type="button"
+                disabled={
+                  isClearingMaintenance ||
+                  isBroadcasting ||
+                  maintenanceStatus.activeCount === 0
+                }
+                onClick={handleClearMaintenance}
+                style={{
+                  background:
+                    maintenanceStatus.activeCount > 0
+                      ? "rgba(16, 185, 129, 0.18)"
+                      : "rgba(255, 255, 255, 0.04)",
+                  border:
+                    maintenanceStatus.activeCount > 0
+                      ? "1px solid rgba(16, 185, 129, 0.45)"
+                      : "1px solid rgba(255, 255, 255, 0.12)",
+                  color:
+                    maintenanceStatus.activeCount > 0 ? "#6ee7b7" : "#64748b",
+                  padding: "8px 14px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  borderRadius: 8,
+                  cursor:
+                    isClearingMaintenance ||
+                    isBroadcasting ||
+                    maintenanceStatus.activeCount === 0
+                      ? "not-allowed"
+                      : "pointer",
+                  opacity:
+                    isClearingMaintenance ||
+                    isBroadcasting ||
+                    maintenanceStatus.activeCount === 0
+                      ? 0.55
+                      : 1,
+                }}
+              >
+                {isClearingMaintenance ? "Clearing..." : "Clear Maintenance"}
+              </button>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                disabled={isBroadcasting || isClearingMaintenance}
+                onClick={() => setBroadcastTarget(null)}
+                className="btn-ghost"
+                style={{ padding: "8px 16px", fontSize: 12, borderRadius: 8 }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isBroadcasting || isClearingMaintenance}
+                className="btn-primary"
+                style={{
+                  padding: "8px 18px",
+                  fontSize: 12,
+                  borderRadius: 8,
+                  background: "linear-gradient(135deg, #ec4899, #7c3aed)",
+                  opacity: isBroadcasting || isClearingMaintenance ? 0.65 : 1,
+                  cursor:
+                    isBroadcasting || isClearingMaintenance
+                      ? "not-allowed"
+                      : "pointer",
+                }}
+              >
+                {isBroadcasting ? "Sending..." : "Send Alert"}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
