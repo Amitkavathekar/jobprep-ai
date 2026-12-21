@@ -533,7 +533,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
   workExp.forEach((exp, idx) => {
     const pos = (exp.position || "").trim();
     const comp = (exp.company || "").trim();
-    const dur = (exp.duration || "").trim();
     const desc = (exp.description || "").trim();
 
     if (!pos || pos.length < 2 || pos.length > 120) {
@@ -549,12 +548,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
         `Experience #${idx + 1} Company`,
         `Work Experience #${idx + 1}: Company name is required (2–120 characters).`
       );
-    }
-    if (dur) {
-      const dateErr = validateDateRangeValue(dur, { allowPresent: true, maxFutureYears: 2 });
-      if (dateErr) {
-        add(`work_experience.${idx}.duration`, `Experience #${idx + 1} Dates`, `Work Experience #${idx + 1}: ${dateErr}`);
-      }
     }
     if (desc.length > 4000) {
       add(
@@ -586,7 +579,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
   education.forEach((edu, idx) => {
     const degree = (edu.degree || "").trim();
     const institution = (edu.institution || "").trim();
-    const year = (edu.year || "").trim();
     const gpa = (edu.gpa || "").trim();
     const details = (edu.details || "").trim();
 
@@ -613,12 +605,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
     if (details) {
       const detErr = validateTextContent(details, `Education #${idx + 1} Details`);
       if (detErr) add(`education.${idx}.details`, `Education #${idx + 1} Details`, detErr);
-    }
-    if (year) {
-      const dateErr = validateDateRangeValue(year, { allowPresent: true, maxFutureYears: 10 });
-      if (dateErr) {
-        add(`education.${idx}.year`, `Education #${idx + 1} Dates`, `Education #${idx + 1}: ${dateErr}`);
-      }
     }
     if (gpa) {
       const gpaErr = validateGpaValue(gpa);
@@ -679,7 +665,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
       : pd.certifications) || [];
   certs.forEach((cert, idx) => {
     const name = (cert.name || "").trim();
-    const date = (cert.date || "").trim();
     const url = (cert.credential_url || "").trim();
 
     if (!name || name.length < 2 || name.length > 150) {
@@ -695,12 +680,6 @@ export function validateParsedResumeRecord(record: ParsedResumeRecord | null): R
     if (cert.issuer && cert.issuer.trim()) {
       const issErr = validateTextContent(cert.issuer, `Certification #${idx + 1} Issuer`);
       if (issErr) add(`certifications.${idx}.issuer`, `Certification #${idx + 1} Issuer`, issErr);
-    }
-    if (date) {
-      const dateErr = validateDateRangeValue(date, { allowPresent: false, maxFutureYears: 5 });
-      if (dateErr) {
-        add(`certifications.${idx}.date`, `Certification #${idx + 1} Date`, `Certification #${idx + 1}: ${dateErr}`);
-      }
     }
     if (url && !isValidResumeUrl(url)) {
       add(
@@ -878,12 +857,6 @@ export function validateModalResumeFields(fields: ModalResumeFormFields): Resume
       const err = validateTextContent(exp.company, `Experience #${idx + 1} Company`);
       if (err) add(`work.${idx}.company`, `Experience #${idx + 1} Company`, err);
     }
-    if (exp.duration.trim()) {
-      const err = validateDateRangeValue(exp.duration, { allowPresent: true, maxFutureYears: 2 });
-      if (err) {
-        add(`work.${idx}.duration`, `Experience #${idx + 1} Dates`, err);
-      }
-    }
     if (exp.description.trim().length > 4000) {
       add(`work.${idx}.description`, `Experience #${idx + 1} Description`, "Description must be 4000 characters or fewer.");
     } else if (exp.description.trim()) {
@@ -904,12 +877,6 @@ export function validateModalResumeFields(fields: ModalResumeFormFields): Resume
     } else {
       const err = validateTextContent(edu.institution, `Education #${idx + 1} Institution`);
       if (err) add(`education.${idx}.institution`, `Education #${idx + 1} Institution`, err);
-    }
-    if (edu.year.trim()) {
-      const err = validateDateRangeValue(edu.year, { allowPresent: true, maxFutureYears: 10 });
-      if (err) {
-        add(`education.${idx}.year`, `Education #${idx + 1} Dates`, err);
-      }
     }
     if (edu.gpa && edu.gpa.trim()) {
       const gpaErr = validateGpaValue(edu.gpa);
@@ -949,12 +916,6 @@ export function validateModalResumeFields(fields: ModalResumeFormFields): Resume
     if (cert.issuer && cert.issuer.trim()) {
       const err = validateTextContent(cert.issuer, `Certification #${idx + 1} Issuer`);
       if (err) add(`cert.${idx}.issuer`, `Certification #${idx + 1} Issuer`, err);
-    }
-    if (cert.date && cert.date.trim()) {
-      const err = validateDateRangeValue(cert.date, { allowPresent: false, maxFutureYears: 5 });
-      if (err) {
-        add(`cert.${idx}.date`, `Certification #${idx + 1} Date`, err);
-      }
     }
     if (cert.credential_url && cert.credential_url.trim() && !isValidResumeUrl(cert.credential_url)) {
       add(`cert.${idx}.credential_url`, `Certification #${idx + 1} URL`, "Please enter a valid credential URL.");

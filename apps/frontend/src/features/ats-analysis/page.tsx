@@ -371,7 +371,7 @@ export default function ATSAnalysis({
             u.plan.toLowerCase() !== "free" &&
             (!u.planExpiry || new Date(u.planExpiry) > new Date()))
         );
-      } catch {}
+      } catch { }
     }
     return false;
   });
@@ -435,7 +435,7 @@ export default function ATSAnalysis({
           );
           setHasSubscription(isPaid);
         }
-      } catch {}
+      } catch { }
     };
     window.addEventListener("subscription-updated", handleSubUpdated);
     return () => window.removeEventListener("subscription-updated", handleSubUpdated);
@@ -515,9 +515,9 @@ export default function ATSAnalysis({
   const isUnlimitedAts = Boolean(atsUsage?.isUnlimited);
   const isAtsDisabled = Boolean(
     subInfo &&
-      (subInfo.isExpired ||
-        subInfo.featurePermissions?.atsResumeAnalysis === false ||
-        atsUsage?.isDisabled)
+    (subInfo.isExpired ||
+      subInfo.featurePermissions?.atsResumeAnalysis === false ||
+      atsUsage?.isDisabled)
   );
   const isLimitReached = Boolean(atsUsage?.limitReached || isAtsDisabled);
   const currentPlanName = subInfo?.plan?.name || (isSubActive ? "Active Plan" : "Free");
@@ -543,22 +543,22 @@ export default function ATSAnalysis({
     const unlimited = Boolean(activeUsage?.isUnlimited);
     const disabled = Boolean(
       activeSub &&
-        (activeSub.isExpired ||
-          activeSub.featurePermissions?.atsResumeAnalysis === false ||
-          activeUsage?.isDisabled)
+      (activeSub.isExpired ||
+        activeSub.featurePermissions?.atsResumeAnalysis === false ||
+        activeUsage?.isDisabled)
     );
     const reached = Boolean(
       activeUsage?.limitReached ||
-        disabled ||
-        (activeSub && !unlimited && typeof activeUsage?.remaining === "number" && activeUsage.remaining <= 0)
+      disabled ||
+      (activeSub && !unlimited && typeof activeUsage?.remaining === "number" && activeUsage.remaining <= 0)
     );
 
     if (reached) {
       const msg = activeSub?.isExpired
         ? "Your subscription has expired. Upgrade your plan to continue."
         : disabled
-        ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
-        : `Your ATS Analysis limit (${activeUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
+          ? "ATS Analysis is not enabled on your current plan. Upgrade your plan to unlock access."
+          : `Your ATS Analysis limit (${activeUsage?.limit ?? 0}) has been reached. Upgrade your plan to continue.`;
       setLimitError(msg);
       openUpgradeModal(msg);
       return;
@@ -575,7 +575,7 @@ export default function ATSAnalysis({
             DYNAMIC_SOFT_SKILLS = cfgRes.data.data.softSkills || [];
             DYNAMIC_INDUSTRY_TERMS = cfgRes.data.data.industryTerms || [];
           }
-        } catch {}
+        } catch { }
       }
 
       let userId = "";
@@ -591,7 +591,7 @@ export default function ATSAnalysis({
           (userId ? localStorage.getItem(`jobprep_resume_id_${userId}`) : null) ||
           localStorage.getItem("jobprep_resume_id") ||
           "";
-      } catch {}
+      } catch { }
 
       const res = await api.post("/ats/analyze", {
         resumeText: resumeText.trim(),
@@ -676,7 +676,7 @@ export default function ATSAnalysis({
             );
             setHasSubscription(isPaid);
           }
-        } catch {}
+        } catch { }
 
         const [latestSub, cfgRes] = await Promise.all([
           fetchMySubscriptionApi().catch(() => null),
@@ -715,7 +715,7 @@ export default function ATSAnalysis({
               finalSections = parsed;
               setAnalyzedSections(parsed);
             }
-          } catch {}
+          } catch { }
         }
 
         // 2. Resolve Step 1 Job Description ONLY (localStorage jobprep_jd, or DB /ai-analysis/latest jobDescription fallback)
@@ -784,10 +784,10 @@ export default function ATSAnalysis({
 
         const resolvedTemplateId = String(
           dbResumeDoc?.selected_template_id ||
-            latestStep1Meta?.selectedTemplateId ||
-            latestStep1Meta?.parsedResume?.selected_template_id ||
-            localEditorRecord?.selected_template_id ||
-            DEFAULT_TEMPLATE_ID
+          latestStep1Meta?.selectedTemplateId ||
+          latestStep1Meta?.parsedResume?.selected_template_id ||
+          localEditorRecord?.selected_template_id ||
+          DEFAULT_TEMPLATE_ID
         );
         const resolvedResumeRecord =
           localEditorRecord ||
@@ -803,7 +803,7 @@ export default function ATSAnalysis({
               localStorage.setItem(`jobprep_resume_id_${userId}`, resolvedResumeId);
             }
             localStorage.setItem("jobprep_resume_id", resolvedResumeId);
-          } catch {}
+          } catch { }
         }
         setSelectedTemplateId(resolvedTemplateId);
         if (resolvedResumeRecord) {
@@ -830,7 +830,7 @@ export default function ATSAnalysis({
               if (editedTitle) {
                 effectiveRole = editedTitle;
               }
-            } catch {}
+            } catch { }
           }
         }
         if (!effectiveRole) {
@@ -869,7 +869,7 @@ export default function ATSAnalysis({
         if (needsScan) {
           try {
             localStorage.removeItem("jobprep_needs_ats_scan");
-          } catch {}
+          } catch { }
 
           // Run real-time Groq comparison ONLY when explicitly triggered from Step 3 ("Step 4: Check ATS Score")
           setHasScannedResult(false);
@@ -896,7 +896,7 @@ export default function ATSAnalysis({
         if (cachedATSResult) {
           try {
             parsedATS = JSON.parse(cachedATSResult);
-          } catch {}
+          } catch { }
         }
 
         if (parsedATS && typeof parsedATS.score === "number") {
@@ -929,7 +929,7 @@ export default function ATSAnalysis({
               localStorage.setItem(`jobprep_latest_ats_result_${userId}`, JSON.stringify(restoredATS));
             }
             localStorage.setItem("jobprep_latest_ats_result", JSON.stringify(restoredATS));
-          } catch {}
+          } catch { }
           applyATSData(restoredATS, currentResumeName, finalResumeText, finalSections);
           return;
         }
@@ -1258,7 +1258,7 @@ export default function ATSAnalysis({
               className="sticky bottom-0 z-10 flex shrink-0 flex-col items-stretch justify-between gap-3 border-t border-white/[0.08] bg-[#0a0a1e]/98 px-4 py-3 sm:flex-row sm:items-center sm:px-6"
             >
               <div className="min-w-0 flex-1 text-[11.5px] text-slate-400/75">
-                This is the exact content evaluated by ATS for match score, keywords, and formatting checks.
+
               </div>
 
               <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:gap-2.5">
@@ -1333,9 +1333,9 @@ export default function ATSAnalysis({
             {analyzing
               ? "Comparing Step 1 Job Description with Step 3 Final Resume via Groq AI..."
               : atsSummary ||
-                (hasScannedResult
-                  ? "Evaluated against Step 1 Job Description & Step 3 Final Resume"
-                  : "Click \"Step 4: Check ATS Score\" in Resume Editor (Step 3) to run an ATS scan.")}
+              (hasScannedResult
+                ? "Evaluated against Step 1 Job Description & Step 3 Final Resume"
+                : "Click \"Step 4: Check ATS Score\" in Resume Editor (Step 3) to run an ATS scan.")}
           </div>
         </div>
 

@@ -390,7 +390,6 @@ export function validateResumePayload(
       if (!exp || typeof exp !== "object") return;
       const pos = String(exp.position || "").trim();
       const comp = String(exp.company || "").trim();
-      const dur = String(exp.duration || "").trim();
       const desc = String(exp.description || "").trim();
 
       if (!pos || pos.length < 2 || pos.length > 120) {
@@ -413,16 +412,6 @@ export function validateResumePayload(
         const compErr = validateMeaningfulText(comp, `Work Experience #${idx + 1} Company`);
         if (compErr) addError(`work_experience.${idx}.company`, `Experience #${idx + 1} Company`, compErr);
       }
-      if (dur) {
-        const dateErr = validateDateRangeString(dur, { allowPresent: true, maxFutureYears: 2 });
-        if (dateErr) {
-          addError(
-            `work_experience.${idx}.duration`,
-            `Experience #${idx + 1} Dates`,
-            `Work Experience #${idx + 1}: ${dateErr}`
-          );
-        }
-      }
       if (desc.length > 4000) {
         addError(
           `work_experience.${idx}.description`,
@@ -441,7 +430,6 @@ export function validateResumePayload(
       if (!edu || typeof edu !== "object") return;
       const degree = String(edu.degree || "").trim();
       const inst = String(edu.institution || "").trim();
-      const year = String(edu.year || "").trim();
       const gpa = String(edu.gpa || "").trim();
 
       if (!degree || degree.length < 2 || degree.length > 150) {
@@ -457,16 +445,6 @@ export function validateResumePayload(
           `Education #${idx + 1} Institution`,
           `Education #${idx + 1}: Institution name is required (2–150 characters).`
         );
-      }
-      if (year) {
-        const dateErr = validateDateRangeString(year, { allowPresent: true, maxFutureYears: 10 });
-        if (dateErr) {
-          addError(
-            `education.${idx}.year`,
-            `Education #${idx + 1} Dates`,
-            `Education #${idx + 1}: ${dateErr}`
-          );
-        }
       }
       if (gpa) {
         const gpaMatch = gpa.match(/^(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)|%)?$/);
@@ -518,7 +496,6 @@ export function validateResumePayload(
     payload.certifications.forEach((cert: any, idx: number) => {
       if (!cert || typeof cert !== "object") return;
       const name = String(cert.name || "").trim();
-      const date = String(cert.date || "").trim();
       const url = String(cert.credential_url || "").trim();
 
       if (!name || name.length < 2 || name.length > 150) {
@@ -527,16 +504,6 @@ export function validateResumePayload(
           `Certification #${idx + 1}`,
           `Certification #${idx + 1}: Certification name is required (2–150 characters).`
         );
-      }
-      if (date) {
-        const dateErr = validateDateRangeString(date, { allowPresent: false, maxFutureYears: 5 });
-        if (dateErr) {
-          addError(
-            `certifications.${idx}.date`,
-            `Certification #${idx + 1} Date`,
-            `Certification #${idx + 1}: ${dateErr}`
-          );
-        }
       }
       if (url && !isValidUrlValue(url)) {
         addError(

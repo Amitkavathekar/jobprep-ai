@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
 
 export interface HeroSectionProps {
   isAuthenticated: boolean;
@@ -43,11 +43,11 @@ export function HeroSection({
           A smart AI career platform <br className="hidden md:block" />
           designed for{" "}
           <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">
-            job readiness
+            job Preparation
           </span>
         </h1>
 
-       
+
 
         <div className="mb-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Button
@@ -60,15 +60,7 @@ export function HeroSection({
             <ArrowRight className="ml-1.5 size-4" />
           </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={() => onScrollToSection("how-it-works")}
-            className="min-h-[46px] w-full cursor-pointer rounded-xl border-white/15 bg-white/5 px-6 py-3 text-sm font-semibold text-slate-200 transition-all hover:bg-white/10 hover:text-white sm:w-auto"
-          >
-            How It Works
-          </Button>
+
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-slate-400 sm:gap-6 sm:text-[13px] md:gap-8">
