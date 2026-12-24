@@ -91,7 +91,15 @@ const UserSchema = new Schema({
       trim: true,
     },
 
+    start_month: {
+      type: Schema.Types.Mixed,
+    },
+
     start_year: {
+      type: Schema.Types.Mixed,
+    },
+
+    end_month: {
       type: Schema.Types.Mixed,
     },
 

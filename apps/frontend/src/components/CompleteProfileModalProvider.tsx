@@ -26,7 +26,9 @@ function toUserProfile(u: Record<string, any> | null | undefined): UserProfile {
           degree: u.degree || "",
           field_of_study: u.field_of_study || "",
           institution: u.institution || "",
+          start_month: u.start_month || "",
           start_year: u.start_year || "",
+          end_month: u.end_month || "",
           end_year: u.end_year || "",
         },
       ]
@@ -49,7 +51,9 @@ function toUserProfile(u: Record<string, any> | null | undefined): UserProfile {
     degree: u.degree || "",
     field_of_study: u.field_of_study || "",
     institution: u.institution || "",
+    start_month: u.start_month,
     start_year: u.start_year,
+    end_month: u.end_month,
     end_year: u.end_year,
   };
 }

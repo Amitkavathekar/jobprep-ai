@@ -192,17 +192,79 @@ export async function getUserResumes(
   ];
 
   if (options.search && options.search.trim()) {
-    const escaped = options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const searchRegex = new RegExp(escaped, "i");
-    conditions.push({
-      $or: [
-        { resume_title: searchRegex },
-        { job_title: searchRegex },
-        { candidate_name: searchRegex },
-        { latest_company_name: searchRegex },
-        { skills: searchRegex },
-      ],
-    });
+    const clauses = options.search
+      .trim()
+      .split(/[+,&;]+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+
+    for (const rawClause of clauses) {
+      let remainder = rawClause;
+      const clauseConditions: Record<string, any>[] = [];
+
+      if (/\b(?:fresher|freshers|entry\s*level)\b/i.test(remainder)) {
+        clauseConditions.push({
+          $or: [
+            { total_experience: { $lte: 0.99 } },
+            { total_experience: { $exists: false } },
+            { total_experience: null },
+          ],
+        });
+        remainder = remainder.replace(/\b(?:fresher|freshers|entry\s*level)\b/gi, " ").trim();
+      }
+
+      const yearsMatch = /(\d+(?:\.\d+)?)\s*(\+)?\s*(?:year|years|yr|yrs)(?:\s*(?:of\s*)?(?:experience|exp))?/i.exec(
+        remainder
+      );
+      if (yearsMatch) {
+        const requested = Number(yearsMatch[1]);
+        const isPlus = Boolean(yearsMatch[2]);
+        if (isPlus) {
+          clauseConditions.push({ total_experience: { $gte: requested } });
+        } else if (requested === 0) {
+          clauseConditions.push({
+            $or: [
+              { total_experience: { $lte: 0.5 } },
+              { total_experience: { $exists: false } },
+            ],
+          });
+        } else {
+          clauseConditions.push({
+            total_experience: { $gte: requested, $lt: requested + 1 },
+          });
+        }
+        remainder = remainder.replace(yearsMatch[0], " ").trim();
+      }
+
+      if (remainder) {
+        const escaped = remainder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const searchRegex = new RegExp(escaped, "i");
+        clauseConditions.push({
+          $or: [
+            { resume_title: searchRegex },
+            { job_title: searchRegex },
+            { "parsed_data.job_title": searchRegex },
+            { candidate_name: searchRegex },
+            { "personal_details.full_name": searchRegex },
+            { latest_company_name: searchRegex },
+            { "work_experience.company": searchRegex },
+            { "work_experience.position": searchRegex },
+            { "parsed_data.work_experience.company": searchRegex },
+            { "parsed_data.work_experience.position": searchRegex },
+            { skills: searchRegex },
+            { "parsed_data.skills": searchRegex },
+            { "parsed_data.skill_categories.items": searchRegex },
+            { "projects.technologies": searchRegex },
+            { "parsed_data.projects.technologies": searchRegex },
+            { resume_summary: searchRegex },
+          ],
+        });
+      }
+
+      if (clauseConditions.length > 0) {
+        conditions.push(...clauseConditions);
+      }
+    }
   }
 
   const query: Record<string, any> =
@@ -500,9 +562,7 @@ export async function uploadAndCreateResume(
     const rawJobTitle = (options.jobTitle?.trim() || parsed.job_title || "").trim();
     const isPlaceholderRole = /^(?:target\s*role|resume|n\/a|na|none|not\s*specified|untitled)$/i.test(rawJobTitle);
     const resolvedJobTitle = isPlaceholderRole ? "" : rawJobTitle;
-    const title =
-      options.title?.trim() ||
-      `${candidateName || cleanFileName || "Candidate"} - ${resolvedJobTitle || "[Job Role]"} - [Company Name]`;
+    const title = options.title?.trim() || "[Company Name] - [Job Title]";
 
     const doc = await JobResume.create({
       user_id: userObjectId,

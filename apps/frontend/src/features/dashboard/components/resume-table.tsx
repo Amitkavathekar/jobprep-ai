@@ -54,6 +54,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
+  DatePicker,
   SearchInput,
   LoadingSpinner,
   EmptyState,
@@ -152,44 +153,233 @@ export interface ResumeData {
 
 const itemsPerPage = 4
 
-const PLACEHOLDER_ROLE_RE =
-  /^(?:target\s*role|resume|n\/a|na|none|not\s*specified|untitled(?:\s*resume)?)$/i
-
-function pickValidJobRole(...candidates: Array<string | undefined>): string {
-  for (const c of candidates) {
-    const trimmed = (c || "").trim()
-    if (trimmed && !PLACEHOLDER_ROLE_RE.test(trimmed)) {
-      return trimmed
-    }
-  }
-  return ""
-}
+const DEFAULT_RESUME_LABEL = "[Company Name] - [Job Title]"
 
 function formatDashboardResumeTitle(resume: ResumeData): string {
   const rawTitle = (resume.resume_title || "").trim()
-  const parts = rawTitle
+  if (!rawTitle) return DEFAULT_RESUME_LABEL
+
+  const normalized = rawTitle.replace(/\[job\s*role\]/gi, "[Job Title]")
+  const parts = normalized
     .split(/\s+-\s+/)
     .map((p) => p.trim())
     .filter(Boolean)
 
-  if (parts.length >= 3) {
-    if (PLACEHOLDER_ROLE_RE.test(parts[1])) {
-      const realRole = pickValidJobRole(resume.job_title, resume.parsed_data?.job_title)
-      return `${parts[0]} - ${realRole || "[Job Role]"} - ${parts.slice(2).join(" - ")}`
-    }
-    return rawTitle
+  // If the stored title is an auto-generated 3+ part title ("Candidate - Role - Company")
+  // or still contains placeholder segments, display the clean "[Company Name] - [Job Title]" label.
+  if (
+    parts.length >= 3 ||
+    /\[company\s*name\]/i.test(normalized) ||
+    /\[job\s*title\]/i.test(normalized)
+  ) {
+    return DEFAULT_RESUME_LABEL
   }
 
-  const namePart =
-    (resume.candidate_name || resume.personal_details?.full_name || "").trim() ||
-    parts[0] ||
-    (resume.file_name ? resume.file_name.replace(/\.[^/.]+$/, "").trim() : "") ||
-    "Candidate"
-  const rolePart =
-    pickValidJobRole(resume.job_title, resume.parsed_data?.job_title, parts[1]) ||
-    "[Job Role]"
+  // If it's a single unedited file-like name or starts with the candidate name, show the default label.
+  const candidateName = (
+    resume.candidate_name ||
+    resume.personal_details?.full_name ||
+    resume.parsed_data?.personal_details?.full_name ||
+    ""
+  )
+    .trim()
+    .toLowerCase()
+  const baseFileName = (resume.file_name || "")
+    .replace(/\.[^/.]+$/, "")
+    .trim()
+    .toLowerCase()
+  const lowerTitle = normalized.toLowerCase()
 
-  return `${namePart} - ${rolePart} - [Company Name]`
+  if (
+    parts.length < 2 ||
+    (candidateName && parts[0].toLowerCase() === candidateName) ||
+    (baseFileName && lowerTitle === baseFileName)
+  ) {
+    return DEFAULT_RESUME_LABEL
+  }
+
+  return normalized
+}
+
+function parseLocalDateBoundary(dateStr: string, endOfDay: boolean): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim())
+  if (!match) return null
+  const date = endOfDay
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 999)
+    : new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0, 0)
+  return Number.isNaN(date.getTime()) ? null : date.getTime()
+}
+
+function getResumeSearchableText(resume: ResumeData): {
+  fullText: string
+  totalExp: number
+} {
+  const displayTitle = formatDashboardResumeTitle(resume)
+  const workExp = [
+    ...(Array.isArray(resume.work_experience) ? resume.work_experience : []),
+    ...(Array.isArray(resume.parsed_data?.work_experience)
+      ? resume.parsed_data.work_experience
+      : []),
+  ]
+  const projects = [
+    ...(Array.isArray(resume.projects) ? resume.projects : []),
+    ...(Array.isArray(resume.parsed_data?.projects) ? resume.parsed_data.projects : []),
+  ]
+  const skillCategories = Array.isArray(resume.parsed_data?.skill_categories)
+    ? resume.parsed_data.skill_categories.flatMap((c) => [
+        c?.category || "",
+        ...(Array.isArray(c?.items) ? c.items : []),
+      ])
+    : []
+  const skills = [
+    ...(Array.isArray(resume.skills) ? resume.skills : []),
+    ...(Array.isArray(resume.parsed_data?.skills) ? resume.parsed_data.skills : []),
+    ...skillCategories,
+  ]
+  const companies = [
+    resume.latest_company_name || "",
+    ...workExp.map((w) => w?.company || ""),
+  ]
+  const jobTitles = [
+    resume.job_title || "",
+    resume.parsed_data?.job_title || "",
+    ...workExp.map((w) => w?.position || ""),
+  ]
+  const durations = workExp.map((w) => w?.duration || "")
+  const projectTechs = projects.map((p) => p?.technologies || "")
+  const totalExp =
+    typeof resume.total_experience === "number" && Number.isFinite(resume.total_experience)
+      ? Math.max(0, resume.total_experience)
+      : 0
+
+  const expLabels =
+    totalExp === 0
+      ? ["fresher", "entry level", "0 year", "0 years", "0 yr", "0 yrs"]
+      : [
+          `${totalExp} year`,
+          `${totalExp} years`,
+          `${totalExp} yr`,
+          `${totalExp} yrs`,
+          `${totalExp} year experience`,
+          `${totalExp} years experience`,
+          `${Math.floor(totalExp)} year`,
+          `${Math.floor(totalExp)} years`,
+          `${Math.floor(totalExp)} yr`,
+          `${Math.floor(totalExp)} yrs`,
+        ]
+
+  const parts = [
+    displayTitle,
+    resume.resume_title || "",
+    resume.candidate_name || "",
+    resume.personal_details?.full_name || "",
+    resume.parsed_data?.personal_details?.full_name || "",
+    resume.file_name || "",
+    ...jobTitles,
+    ...companies,
+    ...skills,
+    ...projectTechs,
+    ...durations,
+    ...expLabels,
+    resume.resume_summary || "",
+    resume.parsed_data?.summary || "",
+  ]
+
+  return {
+    fullText: parts.join(" ").toLowerCase(),
+    totalExp,
+  }
+}
+
+function matchesExperienceClause(
+  clause: string,
+  totalExp: number,
+  fullText: string
+): boolean | null {
+  const trimmed = clause.trim().toLowerCase()
+  if (!trimmed) return true
+
+  // Fresher / entry level
+  if (/^(?:fresher|freshers|entry\s*level|intern|trainee|no\s*experience|0\s*(?:year|years|yr|yrs)(?:\s*(?:of\s*)?(?:experience|exp))?)$/.test(trimmed)) {
+    return totalExp === 0 || totalExp < 1 || fullText.includes("fresher")
+  }
+
+  // Exact or minimum numeric years: e.g. "2 years", "2 year experience", "2+ years", "1.5 yrs exp"
+  const yearsMatch = /^(\d+(?:\.\d+)?)\s*(\+)?\s*(?:year|years|yr|yrs)(?:\s*(?:of\s*)?(?:experience|exp))?$/.exec(trimmed)
+  if (yearsMatch) {
+    const requested = Number(yearsMatch[1])
+    const isPlus = Boolean(yearsMatch[2])
+    if (isPlus) return totalExp >= requested
+    if (requested === 0) return totalExp === 0
+    return (
+      totalExp === requested ||
+      Math.floor(totalExp) === requested ||
+      Math.round(totalExp) === requested ||
+      fullText.includes(`${requested} year`) ||
+      fullText.includes(`${requested} yr`)
+    )
+  }
+
+  return null
+}
+
+function matchesResumeClause(
+  rawClause: string,
+  fullText: string,
+  totalExp: number
+): boolean {
+  const clause = rawClause.trim().toLowerCase()
+  if (!clause) return true
+
+  // First check if the entire clause is an experience phrase
+  const directExpMatch = matchesExperienceClause(clause, totalExp, fullText)
+  if (directExpMatch !== null) return directExpMatch
+
+  // Extract embedded experience expression if present (e.g. "react 2 years experience")
+  let remainder = clause
+  const embeddedFresher = /\b(?:fresher|freshers|entry\s*level)\b/i
+  if (embeddedFresher.test(remainder)) {
+    if (!(totalExp === 0 || totalExp < 1 || fullText.includes("fresher"))) {
+      return false
+    }
+    remainder = remainder.replace(embeddedFresher, " ").trim()
+  }
+
+  const embeddedYears = /(\d+(?:\.\d+)?)\s*(\+)?\s*(?:year|years|yr|yrs)(?:\s*(?:of\s*)?(?:experience|exp))?/i
+  const embeddedMatch = embeddedYears.exec(remainder)
+  if (embeddedMatch) {
+    const expOk = matchesExperienceClause(embeddedMatch[0], totalExp, fullText)
+    if (!expOk) return false
+    remainder = remainder.replace(embeddedYears, " ").trim()
+  }
+
+  if (!remainder) return true
+  if (fullText.includes(remainder)) return true
+
+  // Match all significant words in the remaining phrase (supports e.g. "react node frontend")
+  const tokens = remainder
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t && t !== "experience" && t !== "exp" && t !== "with" && t !== "in" && t !== "of")
+
+  if (tokens.length === 0) return true
+  return tokens.every((token) => fullText.includes(token))
+}
+
+function matchesResumeSearch(resume: ResumeData, rawQuery: string): boolean {
+  const trimmed = rawQuery.trim()
+  if (!trimmed) return true
+
+  const { fullText, totalExp } = getResumeSearchableText(resume)
+
+  // Support combined searches separated by "+", ",", "&", or ";"
+  const clauses = trimmed
+    .split(/[+,&;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean)
+
+  if (clauses.length === 0) return true
+  return clauses.every((clause) => matchesResumeClause(clause, fullText, totalExp))
 }
 
 function formatRelativeLastEdit(value?: string): { label: string; fullDateTime: string } {
@@ -248,6 +438,8 @@ export function ResumeTable() {
   const [resumes, setResumes] = useState<ResumeData[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
+  const [customStartDate, setCustomStartDate] = useState("")
+  const [customEndDate, setCustomEndDate] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
 
   // Modals state
@@ -314,27 +506,25 @@ export function ResumeTable() {
 
   const deferredSearchQuery = useDeferredValue(searchQuery)
 
-  // Filtered resumes based on search query
+  // Filtered resumes based on search query and custom date range
   const filteredResumes = useMemo(() => {
-    if (!deferredSearchQuery.trim()) return resumes
-    const query = deferredSearchQuery.toLowerCase().trim()
+    const startMs = customStartDate ? parseLocalDateBoundary(customStartDate, false) : null
+    const endMs = customEndDate ? parseLocalDateBoundary(customEndDate, true) : null
+
     return resumes.filter((r) => {
-      const displayTitle = formatDashboardResumeTitle(r).toLowerCase()
-      const title = (r.resume_title || "").toLowerCase()
-      const job = (r.job_title || "").toLowerCase()
-      const candidate = (r.candidate_name || "").toLowerCase()
-      const company = (r.latest_company_name || "").toLowerCase()
-      const skillsStr = (r.skills || []).join(" ").toLowerCase()
-      return (
-        displayTitle.includes(query) ||
-        title.includes(query) ||
-        job.includes(query) ||
-        candidate.includes(query) ||
-        company.includes(query) ||
-        skillsStr.includes(query)
-      )
+      if (startMs !== null || endMs !== null) {
+        const rawDate = r.createdAt || r.updatedAt
+        const itemMs = rawDate ? new Date(rawDate).getTime() : NaN
+        if (Number.isNaN(itemMs)) return false
+        if (startMs !== null && itemMs < startMs) return false
+        if (endMs !== null && itemMs > endMs) return false
+      }
+      if (deferredSearchQuery.trim() && !matchesResumeSearch(r, deferredSearchQuery)) {
+        return false
+      }
+      return true
     })
-  }, [resumes, deferredSearchQuery])
+  }, [resumes, deferredSearchQuery, customStartDate, customEndDate])
 
   const totalPages = Math.ceil(filteredResumes.length / itemsPerPage)
   const page = Math.min(currentPage, Math.max(totalPages, 1))
@@ -680,11 +870,82 @@ export function ResumeTable() {
          
           </div>
 
-          <div className="flex w-full items-center gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {/* Custom Date Filter */}
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1 sm:flex-nowrap">
+              <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                From:
+              </label>
+              <DatePicker
+                value={customStartDate}
+                maxDate={customEndDate || undefined}
+                onChange={(val) => {
+                  if (val && customEndDate && val > customEndDate) {
+                    toast.error("Start date must be on or before end date.")
+                    return
+                  }
+                  setCustomStartDate(val)
+                  setCurrentPage(1)
+                }}
+                aria-label="Filter resumes from date"
+                placeholder="Start date"
+                allowClear
+                style={{
+                  padding: "3px 8px",
+                  fontSize: 11,
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
+                }}
+              />
+              <label className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                To:
+              </label>
+              <DatePicker
+                value={customEndDate}
+                minDate={customStartDate || undefined}
+                onChange={(val) => {
+                  if (val && customStartDate && val < customStartDate) {
+                    toast.error("End date must be on or after start date.")
+                    return
+                  }
+                  setCustomEndDate(val)
+                  setCurrentPage(1)
+                }}
+                align="end"
+                aria-label="Filter resumes to date"
+                placeholder="End date"
+                allowClear
+                style={{
+                  padding: "3px 8px",
+                  fontSize: 11,
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 6,
+                  color: "white",
+                }}
+              />
+              {(customStartDate || customEndDate) && (
+                <button
+                  type="button"
+                  aria-label="Clear custom date filter"
+                  onClick={() => {
+                    setCustomStartDate("")
+                    setCustomEndDate("")
+                    setCurrentPage(1)
+                  }}
+                  className="ml-0.5 rounded-md p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  <X aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+
             {/* Search input */}
-            <div className="w-full sm:w-50">
+            <div className="w-full sm:w-64">
               <SearchInput
-                placeholder="Search resumes..."
+                placeholder="Search skill, role, company, exp..."
                 value={searchQuery}
                 onChange={(val) => {
                   setSearchQuery(val)
@@ -717,7 +978,7 @@ export function ResumeTable() {
               <tbody>
                 {visibleResumes.map((resume) => {
                   const displayTitle = customRenamedIds.has(resume._id)
-                    ? resume.resume_title || formatDashboardResumeTitle(resume)
+                    ? resume.resume_title || DEFAULT_RESUME_LABEL
                     : formatDashboardResumeTitle(resume)
                   const isRenamingThis = renamingId === resume._id
                   const isSavingThisRename = savingRenameId === resume._id
@@ -969,10 +1230,14 @@ export function ResumeTable() {
                     <td className="py-8 text-center" colSpan={5}>
                       <EmptyState
                         icon={<FileText aria-hidden="true" className="size-6 text-violet-300" />}
-                        title={searchQuery ? "No matching resumes found" : "No resumes saved yet"}
+                        title={
+                          searchQuery || customStartDate || customEndDate
+                            ? "No matching resumes found"
+                            : "No resumes saved yet"
+                        }
                         description={
-                          searchQuery
-                            ? `Try clearing your search term "${searchQuery}"`
+                          searchQuery || customStartDate || customEndDate
+                            ? "Try adjusting or clearing your search or custom date filter."
                             : "Your analyzed and saved resumes will appear here automatically."
                         }
                       />

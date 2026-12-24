@@ -62,6 +62,7 @@ function RecoverAccountContent() {
     try {
       setLoading(true);
       const res = await sendRecoverAccountOtpApi(email.trim().toLowerCase());
+      setOtp(["", "", "", "", "", ""]);
       toast.info(res.message || "New recovery code sent to your email.");
       setResendCountdown(45);
     } catch (err: any) {
@@ -110,8 +111,8 @@ function RecoverAccountContent() {
   const handleVerifyRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = otp.join("").trim();
-    if (code.length < 6) {
-      toast.warning("Please enter the 6-digit verification code.");
+    if (!/^\d{6}$/.test(code)) {
+      toast.warning("Please enter the 6-digit numeric verification code.");
       return;
     }
 

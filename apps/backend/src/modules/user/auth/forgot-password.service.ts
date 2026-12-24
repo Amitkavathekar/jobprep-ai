@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 import { UserModel } from "../users/user.model";
 import { OtpModel } from "./otp.model";
 import { MailService } from "../../../services/mail.service";
@@ -17,6 +18,9 @@ import {
   isDeletionPendingUser,
   isPermanentlyDeletedUser,
 } from "../users/account-lifecycle.service";
+
+const OTP_REGEX = /^\d{6}$/;
+const MAX_OTP_RECORD_ATTEMPTS = 5;
 
 const PASSWORD_RESET_PURPOSE_FILTER = {
   $or: [{ purpose: "password_reset" }, { purpose: { $exists: false } }],
@@ -49,8 +53,8 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
     );
   }
 
-  // Generate 6-digit numeric OTP
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  // Generate cryptographically secure 6-digit numeric OTP
+  const otp = randomInt(100000, 1000000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
 
   // Remove existing password reset OTPs for this email to avoid duplicates
@@ -61,11 +65,17 @@ export const sendResetPasswordOtp = async (data: SendOtpInput) => {
     email,
     otp,
     purpose: "password_reset",
+    attempts: 0,
     expiresAt,
   });
 
-  // Send email via Nodemailer
-  await MailService.sendPasswordResetOtp(email, otp);
+  // Send email via Nodemailer (throws if email service isn't configured or delivery fails)
+  try {
+    await MailService.sendPasswordResetOtp(email, otp);
+  } catch (err) {
+    await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
+    throw err;
+  }
 
   return {
     email,
@@ -77,8 +87,8 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
   const email = data.email?.toLowerCase().trim();
   const otp = data.otp?.trim();
 
-  if (!email || !otp) {
-    throw new BadRequestError("Email and 6-digit verification code are required");
+  if (!email || !OTP_REGEX.test(otp)) {
+    throw new BadRequestError("Email and a valid 6-digit numeric verification code are required");
   }
 
   const user = await UserModel.findOne({ email });
@@ -102,6 +112,19 @@ export const verifyResetOtp = async (data: VerifyOtpInput) => {
   });
 
   if (!existingOtp) {
+    const activeOtpRecord = await OtpModel.findOne({
+      email,
+      ...PASSWORD_RESET_PURPOSE_FILTER,
+      expiresAt: { $gt: new Date() },
+    });
+    if (activeOtpRecord) {
+      activeOtpRecord.attempts = (Number(activeOtpRecord.attempts) || 0) + 1;
+      if (activeOtpRecord.attempts >= MAX_OTP_RECORD_ATTEMPTS) {
+        await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
+      } else {
+        await activeOtpRecord.save();
+      }
+    }
     if (user) {
       const attemptResult = await recordFailedAuthAttempt(user, "otp");
       if (attemptResult.suspended && attemptResult.message) {
@@ -131,8 +154,8 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   const newPassword = data.newPassword;
   const confirmPassword = data.confirmPassword;
 
-  if (!email || !otp || !newPassword) {
-    throw new BadRequestError("Email, verification code, and new password are required");
+  if (!email || !OTP_REGEX.test(otp) || !newPassword) {
+    throw new BadRequestError("Email, a valid 6-digit verification code, and new password are required");
   }
 
   if (confirmPassword !== undefined && newPassword !== confirmPassword) {
@@ -179,6 +202,19 @@ export const resetPassword = async (data: ResetPasswordInput) => {
   });
 
   if (!existingOtp) {
+    const activeOtpRecord = await OtpModel.findOne({
+      email,
+      ...PASSWORD_RESET_PURPOSE_FILTER,
+      expiresAt: { $gt: new Date() },
+    });
+    if (activeOtpRecord) {
+      activeOtpRecord.attempts = (Number(activeOtpRecord.attempts) || 0) + 1;
+      if (activeOtpRecord.attempts >= MAX_OTP_RECORD_ATTEMPTS) {
+        await OtpModel.deleteMany({ email, ...PASSWORD_RESET_PURPOSE_FILTER });
+      } else {
+        await activeOtpRecord.save();
+      }
+    }
     const attemptResult = await recordFailedAuthAttempt(user, "otp");
     if (attemptResult.suspended && attemptResult.message) {
       await OtpModel.deleteMany({ email });

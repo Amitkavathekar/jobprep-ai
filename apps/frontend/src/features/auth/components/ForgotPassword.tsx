@@ -105,8 +105,8 @@ export default function ForgotPassword({
     e.preventDefault();
 
     const enteredOtp = otp.join("").trim();
-    if (enteredOtp.length < 6) {
-      toast.warning("Please enter the complete 6-digit verification code.");
+    if (!/^\d{6}$/.test(enteredOtp)) {
+      toast.warning("Please enter the complete 6-digit numeric verification code.");
       return;
     }
 
@@ -145,6 +145,7 @@ export default function ForgotPassword({
       await api.post("/auth/forgot-password/send-otp", {
         email: email.trim().toLowerCase(),
       });
+      setOtp(["", "", "", "", "", ""]);
       toast.info("New verification code sent to your email.");
       setResendCountdown(45);
     } catch (err: any) {

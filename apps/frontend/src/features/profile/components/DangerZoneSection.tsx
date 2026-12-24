@@ -106,6 +106,7 @@ export function DangerZoneSection({
       setActionError("")
       const res = await sendAccountDeletionOtpApi()
       setOtpSent(true)
+      setOtpInput("")
       toast.success(res?.message || "Verification OTP sent to your email.")
     } catch (error: unknown) {
       const msg =
@@ -126,11 +127,19 @@ export function DangerZoneSection({
       toast.warning(msg)
       return
     }
-    if (verificationMethod === "otp" && otpInput.trim().length < 6) {
-      const msg = "Please enter the 6-digit email OTP code."
-      setActionError(msg)
-      toast.warning(msg)
-      return
+    if (verificationMethod === "otp") {
+      if (!otpSent) {
+        const msg = "Please click Send OTP first to receive a verification code on your email."
+        setActionError(msg)
+        toast.warning(msg)
+        return
+      }
+      if (!/^\d{6}$/.test(otpInput.trim())) {
+        const msg = "Please enter the valid 6-digit numeric email OTP code."
+        setActionError(msg)
+        toast.warning(msg)
+        return
+      }
     }
 
     try {

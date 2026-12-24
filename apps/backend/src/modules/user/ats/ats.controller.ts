@@ -134,14 +134,14 @@ export async function analyzeResumeController(
       return;
     }
 
-    if (!linkedResumeDoc && !file) {
+    if (linkedResumeDoc?._id) {
       linkedResumeDoc = await JobResume.findOne({
+        _id: new Types.ObjectId(String(linkedResumeDoc._id)),
         user_id: new Types.ObjectId(userId),
       })
-        .sort({ updatedAt: -1, createdAt: -1 })
-        .select("_id file_name resume_title job_description_raw job_title")
+        .select("_id file_name resume_title candidate_name personal_details job_description_raw resume_raw_text job_title latest_company_name is_parsed ats_score")
         .lean()
-        .catch(() => null);
+        .catch(() => linkedResumeDoc);
     }
 
     // Persist newly uploaded resume file into JobResume so it stays saved across dashboard visits
@@ -201,11 +201,18 @@ export async function analyzeResumeController(
       (!isGenericRoleName(analysis.targetJobRole) && analysis.targetJobRole) ||
       (!isGenericRoleName(jdMeta.jobTitle) && jdMeta.jobTitle) ||
       analysis.targetJobRole;
-    const resolvedCompany =
-      (typeof req.body.company === "string" && req.body.company.trim()) ||
-      analysis.company ||
-      jdMeta.company ||
-      "Target Role Application";
+    const realCompany =
+      (typeof req.body.company === "string" &&
+        !/^(?:n\/a|na|none|not\s*specified|\[company\s*name\]|target\s*role\s*application)$/i.test(req.body.company.trim()) &&
+        req.body.company.trim()) ||
+      (analysis.company &&
+        !/^(?:n\/a|na|none|not\s*specified|\[company\s*name\]|target\s*role\s*application)$/i.test(analysis.company.trim()) &&
+        analysis.company.trim()) ||
+      (jdMeta.company &&
+        !/^(?:n\/a|na|none|not\s*specified|\[company\s*name\]|target\s*role\s*application)$/i.test(jdMeta.company.trim()) &&
+        jdMeta.company.trim()) ||
+      "";
+    const resolvedCompany = realCompany || "Target Role Application";
 
     let savedReportId: string | undefined = undefined;
     let savedCreatedAt: string | undefined = undefined;
@@ -213,10 +220,49 @@ export async function analyzeResumeController(
 
     if (userId) {
       try {
+        const resolvedJobTitle = !isGenericRoleName(actualJdJobTitle)
+          ? actualJdJobTitle.trim()
+          : "";
+
         if (linkedResumeDoc?._id) {
+          const updateSet: Record<string, any> = {
+            ats_score: analysis.score,
+          };
+          if (resolvedJobTitle) updateSet.job_title = resolvedJobTitle;
+          if (realCompany) updateSet.latest_company_name = realCompany;
+          if (!linkedResumeDoc.resume_raw_text && resumeText.trim()) {
+            updateSet.resume_raw_text = resumeText.trim();
+          }
+          if (!linkedResumeDoc.job_description_raw && effectiveJobDescription) {
+            updateSet.job_description_raw = effectiveJobDescription;
+          }
+          if (!linkedResumeDoc.file_name && resolvedResumeName) {
+            updateSet.file_name = resolvedResumeName;
+          }
+          if (!String(linkedResumeDoc.resume_title || "").trim()) {
+            updateSet.resume_title = "[Company Name] - [Job Title]";
+          }
+
           await JobResume.findByIdAndUpdate(linkedResumeDoc._id, {
-            $set: { ats_score: analysis.score },
+            $set: updateSet,
           }).catch(() => {});
+        } else if (resumeText.trim().length >= 15) {
+          // Ensure Step 4 ATS-scanned resume always appears in Dashboard Resumes directory
+          const cleanBaseName = resolvedResumeName
+            ? resolvedResumeName.replace(/\.[^/.]+$/, "").trim()
+            : "Resume";
+          const createdResume = await JobResume.create({
+            user_id: new Types.ObjectId(userId),
+            resume_title: "[Company Name] - [Job Title]",
+            job_title: resolvedJobTitle,
+            latest_company_name: realCompany,
+            resume_raw_text: resumeText.trim(),
+            job_description_raw: effectiveJobDescription,
+            file_name: resolvedResumeName || `${cleanBaseName}.txt`,
+            is_parsed: false,
+            ats_score: analysis.score,
+          });
+          linkedResumeDoc = createdResume.toObject();
         }
 
         const saved = await AtsAnalysesCombinedReport.create({

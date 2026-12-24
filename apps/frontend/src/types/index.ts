@@ -140,7 +140,9 @@ export interface Education {
   degree: string;
   field_of_study: string;
   institution: string;
+  start_month?: number | "";
   start_year: number | "";
+  end_month?: number | "";
   end_year: number | "";
 }
 
@@ -171,7 +173,9 @@ export interface UserProfile {
   degree?: string;
   field_of_study?: string;
   institution?: string;
+  start_month?: number | "";
   start_year?: number | "";
+  end_month?: number | "";
   end_year?: number | "";
   updated_at?: string;
   hasActiveSubscription?: boolean;

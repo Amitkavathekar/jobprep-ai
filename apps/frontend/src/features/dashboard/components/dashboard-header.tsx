@@ -80,8 +80,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
       </div>
       {showAtsModal && (
         <AtsScannerModal
-          key={user?.professionalTitle || "Senior Frontend Engineer"}
-          initialJobRole={user?.professionalTitle || "Senior Frontend Engineer"}
+          initialJobRole={user?.professionalTitle || ""}
           onOpenChange={setShowAtsModal}
           open={showAtsModal}
         />

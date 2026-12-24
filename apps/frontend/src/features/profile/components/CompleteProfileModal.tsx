@@ -23,13 +23,30 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+const MONTH_OPTIONS = [
+  { value: 1, label: "January" },
+  { value: 2, label: "February" },
+  { value: 3, label: "March" },
+  { value: 4, label: "April" },
+  { value: 5, label: "May" },
+  { value: 6, label: "June" },
+  { value: 7, label: "July" },
+  { value: 8, label: "August" },
+  { value: 9, label: "September" },
+  { value: 10, label: "October" },
+  { value: 11, label: "November" },
+  { value: 12, label: "December" },
+] as const;
+
 function buildEmptyEducation(profile: UserProfile): Education[] {
   if (Array.isArray(profile.educationList) && profile.educationList.length > 0) {
     return profile.educationList.map((edu) => ({
       degree: edu.degree || "",
       field_of_study: edu.field_of_study || "",
       institution: edu.institution || "",
+      start_month: edu.start_month ?? "",
       start_year: edu.start_year ?? "",
+      end_month: edu.end_month ?? "",
       end_year: edu.end_year ?? "",
     }));
   }
@@ -38,7 +55,9 @@ function buildEmptyEducation(profile: UserProfile): Education[] {
       degree: profile.degree || "",
       field_of_study: profile.field_of_study || "",
       institution: profile.institution || "",
+      start_month: profile.start_month ?? "",
       start_year: profile.start_year ?? "",
+      end_month: profile.end_month ?? "",
       end_year: profile.end_year ?? "",
     },
   ];
@@ -84,7 +103,9 @@ export function CompleteProfileModal({
         degree: "",
         field_of_study: "",
         institution: "",
+        start_month: "" as any,
         start_year: "" as any,
+        end_month: "" as any,
         end_year: "" as any,
       },
     ]);
@@ -218,17 +239,19 @@ export function CompleteProfileModal({
         }
         const sYear = Number(edu.start_year);
         const eYear = Number(edu.end_year);
+        const sMonth = Number(edu.start_month) || 1;
+        const eMonth = Number(edu.end_month) || 12;
         if (!edu.start_year || !Number.isInteger(sYear) || sYear < 1950 || sYear > currentYear + 5) {
-          errors[`edu_${idx}_start_year`] = `Enter a valid start year (1950-${currentYear + 5}).`;
+          errors[`edu_${idx}_start_year`] = `Enter a valid year (1950-${currentYear + 5}).`;
         }
         if (!edu.end_year || !Number.isInteger(eYear) || eYear < 1950 || eYear > currentYear + 10) {
-          errors[`edu_${idx}_end_year`] = `Enter a valid end year (1950-${currentYear + 10}).`;
+          errors[`edu_${idx}_end_year`] = `Enter a valid year (1950-${currentYear + 10}).`;
         } else if (
           edu.start_year &&
           Number.isInteger(sYear) &&
-          eYear < sYear
+          (eYear < sYear || (eYear === sYear && eMonth < sMonth))
         ) {
-          errors[`edu_${idx}_end_year`] = "End year must be greater than or equal to start year.";
+          errors[`edu_${idx}_end_year`] = "End date must be on or after start date.";
         }
       });
     }
@@ -300,9 +323,17 @@ export function CompleteProfileModal({
       degree: firstEdu?.degree || "",
       field_of_study: firstEdu?.field_of_study || "",
       institution: firstEdu?.institution || "",
+      start_month:
+        firstEdu?.start_month !== "" && Number.isFinite(Number(firstEdu?.start_month))
+          ? Number(firstEdu?.start_month)
+          : undefined,
       start_year:
         firstEdu?.start_year !== "" && Number.isFinite(Number(firstEdu?.start_year))
           ? Number(firstEdu.start_year)
+          : undefined,
+      end_month:
+        firstEdu?.end_month !== "" && Number.isFinite(Number(firstEdu?.end_month))
+          ? Number(firstEdu?.end_month)
           : undefined,
       end_year:
         firstEdu?.end_year !== "" && Number.isFinite(Number(firstEdu?.end_year))
@@ -981,63 +1012,82 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          Start Year *
+                          Start Date (Month &amp; Year) *
                         </label>
-                        <div className="relative">
-                          <input
-                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            type="number"
-                            min={1950}
-                            max={2100}
-                            step={1}
-                            value={edu.start_year ?? ""}
+                        <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+                          <select
+                            className="glass-input"
+                            style={{ colorScheme: "dark" }}
+                            value={edu.start_month ?? ""}
                             onChange={(e) => {
-                              const raw = e.target.value;
-                              const nextVal = raw === "" ? "" : Number(raw);
-                              handleEducationChange(
-                                index,
-                                "start_year",
-                                nextVal as any
-                              );
-                              if (index === 0)
-                                handleChange(
+                              const nextVal = e.target.value ? Number(e.target.value) : "";
+                              handleEducationChange(index, "start_month", nextVal as any);
+                              if (index === 0) handleChange("start_month", nextVal as any);
+                            }}
+                          >
+                            <option value="">Month</option>
+                            {MONTH_OPTIONS.map((m) => (
+                              <option key={m.value} value={m.value}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="relative">
+                            <input
+                              className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                              type="number"
+                              min={1950}
+                              max={2100}
+                              step={1}
+                              value={edu.start_year ?? ""}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const nextVal = raw === "" ? "" : Number(raw);
+                                handleEducationChange(
+                                  index,
                                   "start_year",
                                   nextVal as any
                                 );
-                              markTouched(`edu_${index}_start_year`);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "ArrowUp") {
-                                e.preventDefault();
-                                stepEducationYear(index, "start_year", 1);
-                              } else if (e.key === "ArrowDown") {
-                                e.preventDefault();
-                                stepEducationYear(index, "start_year", -1);
-                              }
-                            }}
-                            onBlur={() => markTouched(`edu_${index}_start_year`)}
-                            placeholder="e.g. 2019"
-                            required
-                          />
-                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              aria-label="Increase start year"
-                              onClick={() => stepEducationYear(index, "start_year", 1)}
-                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
-                            >
-                              <ChevronUp className="size-3" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              aria-label="Decrease start year"
-                              onClick={() => stepEducationYear(index, "start_year", -1)}
-                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
-                            >
-                              <ChevronDown className="size-3" aria-hidden="true" />
-                            </button>
+                                if (index === 0)
+                                  handleChange(
+                                    "start_year",
+                                    nextVal as any
+                                  );
+                                markTouched(`edu_${index}_start_year`);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  stepEducationYear(index, "start_year", 1);
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  stepEducationYear(index, "start_year", -1);
+                                }
+                              }}
+                              onBlur={() => markTouched(`edu_${index}_start_year`)}
+                              placeholder="2019"
+                              required
+                            />
+                            <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                aria-label="Increase start year"
+                                onClick={() => stepEducationYear(index, "start_year", 1)}
+                                className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                              >
+                                <ChevronUp className="size-3" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                aria-label="Decrease start year"
+                                onClick={() => stepEducationYear(index, "start_year", -1)}
+                                className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                              >
+                                <ChevronDown className="size-3" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                         {showFieldError(`edu_${index}_start_year`) && (
@@ -1057,63 +1107,82 @@ export function CompleteProfileModal({
                             fontWeight: 600,
                           }}
                         >
-                          End Year *
+                          End Date (Month &amp; Year) *
                         </label>
-                        <div className="relative">
-                          <input
-                            className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            type="number"
-                            min={1950}
-                            max={2100}
-                            step={1}
-                            value={edu.end_year ?? ""}
+                        <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+                          <select
+                            className="glass-input"
+                            style={{ colorScheme: "dark" }}
+                            value={edu.end_month ?? ""}
                             onChange={(e) => {
-                              const raw = e.target.value;
-                              const nextVal = raw === "" ? "" : Number(raw);
-                              handleEducationChange(
-                                index,
-                                "end_year",
-                                nextVal as any
-                              );
-                              if (index === 0)
-                                handleChange(
+                              const nextVal = e.target.value ? Number(e.target.value) : "";
+                              handleEducationChange(index, "end_month", nextVal as any);
+                              if (index === 0) handleChange("end_month", nextVal as any);
+                            }}
+                          >
+                            <option value="">Month</option>
+                            {MONTH_OPTIONS.map((m) => (
+                              <option key={m.value} value={m.value}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="relative">
+                            <input
+                              className="glass-input pr-9 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                              type="number"
+                              min={1950}
+                              max={2100}
+                              step={1}
+                              value={edu.end_year ?? ""}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const nextVal = raw === "" ? "" : Number(raw);
+                                handleEducationChange(
+                                  index,
                                   "end_year",
                                   nextVal as any
                                 );
-                              markTouched(`edu_${index}_end_year`);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "ArrowUp") {
-                                e.preventDefault();
-                                stepEducationYear(index, "end_year", 1);
-                              } else if (e.key === "ArrowDown") {
-                                e.preventDefault();
-                                stepEducationYear(index, "end_year", -1);
-                              }
-                            }}
-                            onBlur={() => markTouched(`edu_${index}_end_year`)}
-                            placeholder="e.g. 2023"
-                            required
-                          />
-                          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              aria-label="Increase end year"
-                              onClick={() => stepEducationYear(index, "end_year", 1)}
-                              className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
-                            >
-                              <ChevronUp className="size-3" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              aria-label="Decrease end year"
-                              onClick={() => stepEducationYear(index, "end_year", -1)}
-                              className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
-                            >
-                              <ChevronDown className="size-3" aria-hidden="true" />
-                            </button>
+                                if (index === 0)
+                                  handleChange(
+                                    "end_year",
+                                    nextVal as any
+                                  );
+                                markTouched(`edu_${index}_end_year`);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  stepEducationYear(index, "end_year", 1);
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  stepEducationYear(index, "end_year", -1);
+                                }
+                              }}
+                              onBlur={() => markTouched(`edu_${index}_end_year`)}
+                              placeholder="2023"
+                              required
+                            />
+                            <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col">
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                aria-label="Increase end year"
+                                onClick={() => stepEducationYear(index, "end_year", 1)}
+                                className="flex h-4 w-5 items-center justify-center rounded-t text-slate-400 transition hover:bg-white/10 hover:text-white"
+                              >
+                                <ChevronUp className="size-3" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                aria-label="Decrease end year"
+                                onClick={() => stepEducationYear(index, "end_year", -1)}
+                                className="flex h-4 w-5 items-center justify-center rounded-b text-slate-400 transition hover:bg-white/10 hover:text-white"
+                              >
+                                <ChevronDown className="size-3" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                         {showFieldError(`edu_${index}_end_year`) && (

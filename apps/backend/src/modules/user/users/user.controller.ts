@@ -125,7 +125,9 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
       degree,
       field_of_study,
       institution,
+      start_month,
       start_year,
+      end_month,
       end_year,
       educationList,
       language,
@@ -220,7 +222,9 @@ export const updateCurrentUserHandler = async (req: Request, res: Response, next
     if (degree !== undefined) updateData.degree = degree;
     if (field_of_study !== undefined) updateData.field_of_study = field_of_study;
     if (institution !== undefined) updateData.institution = institution;
+    if (start_month !== undefined) updateData.start_month = start_month;
     if (start_year !== undefined) updateData.start_year = start_year;
+    if (end_month !== undefined) updateData.end_month = end_month;
     if (end_year !== undefined) updateData.end_year = end_year;
     if (educationList !== undefined) updateData.educationList = educationList;
     if (language !== undefined) updateData.language = String(language).trim() || "en";

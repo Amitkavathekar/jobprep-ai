@@ -136,12 +136,15 @@ export class MailService {
       </div>
     `;
 
-    await this.sendMail({
+    const mailResult = await this.sendMail({
       to: email,
       subject,
       text,
       html,
     });
+    if (mailResult?.messageId === "mock-message-id") {
+      throw new Error("Email service is not configured. Unable to send real verification OTP.");
+    }
   }
 
   public static async sendTicketResponseEmail(options: {
@@ -622,12 +625,15 @@ export class MailService {
         </div>
       </div>
     `;
-    await this.sendMail({
+    const mailResult = await this.sendMail({
       to: email,
       subject: "JobPrep AI - Verification Code to Delete Your Account",
       text: `Your JobPrep AI account deletion verification code is: ${otp}. It expires in 10 minutes.`,
       html,
     });
+    if (mailResult?.messageId === "mock-message-id") {
+      throw new Error("Email service is not configured. Unable to send real verification OTP.");
+    }
   }
 
   /**
@@ -707,12 +713,15 @@ export class MailService {
         </div>
       </div>
     `;
-    await this.sendMail({
+    const mailResult = await this.sendMail({
       to: email,
       subject: "JobPrep AI - Account Recovery Verification Code",
       text: `Your JobPrep AI account recovery code is: ${otp}. This code expires in 10 minutes.`,
       html,
     });
+    if (mailResult?.messageId === "mock-message-id") {
+      throw new Error("Email service is not configured. Unable to send real verification OTP.");
+    }
   }
 
   /**

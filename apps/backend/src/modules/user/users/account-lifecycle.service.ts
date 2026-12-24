@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 import { Types } from "mongoose";
 import { UserModel } from "./user.model";
 import { AccountDeletionRequestModel } from "./account-deletion-request.model";
@@ -5,6 +6,10 @@ import { UserActivity } from "./user-activity.model";
 import { logUserActivity } from "./user-activity.service";
 import { logAdminActivity } from "../../admin/activity-log/activity-log.service";
 import { OtpModel } from "../auth/otp.model";
+import {
+  recordFailedAuthAttempt,
+  resetFailedAuthAttempts,
+} from "../auth/account-lock.util";
 import { comparePassword } from "../../../shared/utils/password.util";
 import { BadRequestError } from "../../../errors/BadRequestError";
 import { ForbiddenError } from "../../../errors/ForbiddenError";
@@ -35,6 +40,8 @@ export const ACCOUNT_DELETION_GRACE_DAYS = 30;
 export const ACCOUNT_DELETION_GRACE_MS =
   ACCOUNT_DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000;
 const DELETION_JOB_INTERVAL_MS = 60 * 60 * 1000; // Hourly check
+const OTP_REGEX = /^\d{6}$/;
+const MAX_OTP_RECORD_ATTEMPTS = 5;
 
 let deletionSchedulerHandle: NodeJS.Timeout | null = null;
 let deletionJobRunning = false;
@@ -92,7 +99,7 @@ export async function sendAccountDeletionOtp(userId: string) {
   }
 
   const email = user.email.trim().toLowerCase();
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = randomInt(100000, 1000000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   await OtpModel.deleteMany({ email, purpose: "account_deletion" });
@@ -100,10 +107,16 @@ export async function sendAccountDeletionOtp(userId: string) {
     email,
     otp,
     purpose: "account_deletion",
+    attempts: 0,
     expiresAt,
   });
 
-  await MailService.sendAccountDeletionOtpEmail(email, otp);
+  try {
+    await MailService.sendAccountDeletionOtpEmail(email, otp);
+  } catch (err) {
+    await OtpModel.deleteMany({ email, purpose: "account_deletion" });
+    throw err;
+  }
 
   return {
     email,
@@ -166,19 +179,41 @@ export async function scheduleAccountDeletion(input: ScheduleDeletionInput) {
       }
     } else if (method === "otp") {
       const cleanOtp = typeof otp === "string" ? otp.trim() : "";
-      if (!cleanOtp || cleanOtp.length < 6) {
-        throw new BadRequestError("Please enter the 6-digit verification code sent to your email.");
+      if (!OTP_REGEX.test(cleanOtp)) {
+        throw new BadRequestError("Please enter the valid 6-digit numeric verification code sent to your email.");
       }
+      const userEmail = user.email.toLowerCase();
       const validOtp = await OtpModel.findOne({
-        email: user.email.toLowerCase(),
+        email: userEmail,
         otp: cleanOtp,
         purpose: "account_deletion",
         expiresAt: { $gt: new Date() },
       });
       if (!validOtp) {
-        throw new BadRequestError("Invalid or expired verification code.");
+        const activeOtpRecord = await OtpModel.findOne({
+          email: userEmail,
+          purpose: "account_deletion",
+          expiresAt: { $gt: new Date() },
+        });
+        if (activeOtpRecord) {
+          activeOtpRecord.attempts = (Number(activeOtpRecord.attempts) || 0) + 1;
+          if (activeOtpRecord.attempts >= MAX_OTP_RECORD_ATTEMPTS) {
+            await OtpModel.deleteMany({ email: userEmail, purpose: "account_deletion" });
+          } else {
+            await activeOtpRecord.save();
+          }
+        }
+        const attemptResult = await recordFailedAuthAttempt(user, "otp");
+        if (attemptResult.suspended && attemptResult.message) {
+          await OtpModel.deleteMany({ email: userEmail, purpose: "account_deletion" });
+          throw new ForbiddenError(attemptResult.message);
+        }
+        throw new BadRequestError(
+          `Invalid or expired verification code. ${attemptResult.remainingAttempts} attempt${attemptResult.remainingAttempts === 1 ? "" : "s"} remaining before 1-day account suspension.`
+        );
       }
-      await OtpModel.deleteMany({ email: user.email.toLowerCase(), purpose: "account_deletion" });
+      await resetFailedAuthAttempts(user, ["otp"]);
+      await OtpModel.deleteMany({ email: userEmail, purpose: "account_deletion" });
     } else {
       throw new BadRequestError("Invalid identity verification method.");
     }
@@ -375,7 +410,7 @@ export async function sendAccountRecoveryOtp(rawEmail: string) {
     );
   }
 
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = randomInt(100000, 1000000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   await OtpModel.deleteMany({ email, purpose: "account_recovery" });
@@ -383,10 +418,16 @@ export async function sendAccountRecoveryOtp(rawEmail: string) {
     email,
     otp,
     purpose: "account_recovery",
+    attempts: 0,
     expiresAt,
   });
 
-  await MailService.sendAccountRecoveryOtpEmail(email, otp);
+  try {
+    await MailService.sendAccountRecoveryOtpEmail(email, otp);
+  } catch (err) {
+    await OtpModel.deleteMany({ email, purpose: "account_recovery" });
+    throw err;
+  }
 
   return {
     email,
@@ -402,8 +443,8 @@ export async function verifyOtpAndRecoverAccount(rawEmail: string, rawOtp: strin
   const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
   const otp = typeof rawOtp === "string" ? rawOtp.trim() : "";
 
-  if (!email || !otp) {
-    throw new BadRequestError("Email and 6-digit verification code are required.");
+  if (!email || !OTP_REGEX.test(otp)) {
+    throw new BadRequestError("Email and a valid 6-digit numeric verification code are required.");
   }
 
   const user = await UserModel.findOne({ email });
@@ -437,6 +478,21 @@ export async function verifyOtpAndRecoverAccount(rawEmail: string, rawOtp: strin
   });
 
   if (!validOtp) {
+    const activeOtpRecord = await OtpModel.findOne({
+      email,
+      purpose: "account_recovery",
+      expiresAt: { $gt: new Date() },
+    });
+    if (activeOtpRecord) {
+      activeOtpRecord.attempts = (Number(activeOtpRecord.attempts) || 0) + 1;
+      if (activeOtpRecord.attempts >= MAX_OTP_RECORD_ATTEMPTS) {
+        await OtpModel.deleteMany({ email, purpose: "account_recovery" });
+        throw new BadRequestError(
+          "Too many invalid verification attempts. Please request a new recovery code."
+        );
+      }
+      await activeOtpRecord.save();
+    }
     throw new BadRequestError("Invalid or expired recovery verification code.");
   }
 

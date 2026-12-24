@@ -61,6 +61,7 @@ export function AtsScannerModal({
   const [resume, setResume] = useState<File | null>(null)
   const [scannedFileName, setScannedFileName] = useState("")
   const [targetJobRole, setTargetJobRole] = useState(initialJobRole)
+  const [hasEditedRole, setHasEditedRole] = useState(false)
   const [analysis, setAnalysis] = useState<ATSAnalysisResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
@@ -78,6 +79,8 @@ export function AtsScannerModal({
   function resetScannerState() {
     clearSelectedResume()
     setScannedFileName("")
+    setTargetJobRole(initialJobRole)
+    setHasEditedRole(false)
     setAnalysis(null)
     setError("")
     setCopiedTips(false)
@@ -90,6 +93,13 @@ export function AtsScannerModal({
     }
     onOpenChange(nextOpen)
   }
+
+  useEffect(() => {
+    if (!open) return
+    if (!hasEditedRole) {
+      setTargetJobRole(initialJobRole)
+    }
+  }, [open, initialJobRole, hasEditedRole])
 
   useEffect(() => {
     if (!open) return
@@ -380,8 +390,11 @@ export function AtsScannerModal({
                 className="w-full rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-violet-400 focus:ring-2 focus:ring-violet-400/20"
                 id="ats-modal-job-role"
                 maxLength={100}
-                onChange={(event) => setTargetJobRole(event.target.value)}
-                placeholder="e.g. Senior Frontend Engineer"
+                onChange={(event) => {
+                  setHasEditedRole(true)
+                  setTargetJobRole(event.target.value)
+                }}
+                placeholder="e.g. Frontend Developer"
                 value={targetJobRole}
               />
             </div>

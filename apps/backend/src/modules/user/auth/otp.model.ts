@@ -6,6 +6,7 @@ export interface IOtpDocument extends Document {
   email: string;
   otp: string;
   purpose: OtpPurpose;
+  attempts: number;
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -30,6 +31,10 @@ const OtpSchema = new Schema(
       enum: ["password_reset", "account_deletion", "account_recovery"],
       default: "password_reset",
       index: true,
+    },
+    attempts: {
+      type: Number,
+      default: 0,
     },
     expiresAt: {
       type: Date,

@@ -59,6 +59,21 @@ function getNumber(value: unknown): number | undefined {
   return undefined
 }
 
+const MONTH_OPTIONS = [
+  { value: 1, label: "January" },
+  { value: 2, label: "February" },
+  { value: 3, label: "March" },
+  { value: 4, label: "April" },
+  { value: 5, label: "May" },
+  { value: 6, label: "June" },
+  { value: 7, label: "July" },
+  { value: 8, label: "August" },
+  { value: 9, label: "September" },
+  { value: 10, label: "October" },
+  { value: 11, label: "November" },
+  { value: 12, label: "December" },
+] as const
+
 function normalizeEducation(value: unknown): Education[] {
   if (!Array.isArray(value)) return []
 
@@ -66,7 +81,9 @@ function normalizeEducation(value: unknown): Education[] {
     degree: getString(item.degree),
     field_of_study: getString(item.field_of_study),
     institution: getString(item.institution),
+    start_month: getNumber(item.start_month) ?? "",
     start_year: getNumber(item.start_year) ?? "",
+    end_month: getNumber(item.end_month) ?? "",
     end_year: getNumber(item.end_year) ?? "",
   }))
 }
@@ -79,13 +96,21 @@ function toProfile(value: StoredUser): UserProfile {
 
   if (
     educationList.length === 0 &&
-    (degree || fieldOfStudy || institution || value.start_year || value.end_year)
+    (degree ||
+      fieldOfStudy ||
+      institution ||
+      value.start_month ||
+      value.start_year ||
+      value.end_month ||
+      value.end_year)
   ) {
     educationList.push({
       degree,
       field_of_study: fieldOfStudy,
       institution,
+      start_month: getNumber(value.start_month) ?? "",
       start_year: getNumber(value.start_year) ?? "",
+      end_month: getNumber(value.end_month) ?? "",
       end_year: getNumber(value.end_year) ?? "",
     })
   }
@@ -119,7 +144,9 @@ function toProfile(value: StoredUser): UserProfile {
     degree,
     field_of_study: fieldOfStudy,
     institution,
+    start_month: getNumber(value.start_month),
     start_year: getNumber(value.start_year),
+    end_month: getNumber(value.end_month),
     end_year: getNumber(value.end_year),
     updated_at: getString(value.updated_at || value.updatedAt),
   }
@@ -247,6 +274,20 @@ function ProfileSettings({
   }
 
   const saveProfile = async () => {
+    const trimmedFullName = (form.full_name || "").trim()
+    if (!trimmedFullName || trimmedFullName.length < 2 || trimmedFullName.length > 50) {
+      const msg = "Full name must be between 2 and 50 characters."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+    if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(trimmedFullName)) {
+      const msg = "Full name can only contain letters and spaces."
+      setSaveError(msg)
+      toast.error(msg)
+      return
+    }
+
     const trimmedPhone = (form.phone_no || "").trim()
     if (trimmedPhone) {
       const digits = trimmedPhone.replace(/\D/g, "")
@@ -279,15 +320,19 @@ function ProfileSettings({
 
     for (let i = 0; i < (form.educationList || []).length; i++) {
       const edu = form.educationList![i]
-      if (
-        edu.start_year !== "" &&
-        edu.end_year !== "" &&
-        Number(edu.end_year) < Number(edu.start_year)
-      ) {
-        const msg = `Education ${i + 1}: End year must be greater than or equal to start year.`
-        setSaveError(msg)
-        toast.error(msg)
-        return
+      const hasStartYear = edu.start_year !== ""
+      const hasEndYear = edu.end_year !== ""
+      if (hasStartYear && hasEndYear) {
+        const sYear = Number(edu.start_year)
+        const eYear = Number(edu.end_year)
+        const sMonth = Number(edu.start_month) || 1
+        const eMonth = Number(edu.end_month) || 12
+        if (eYear < sYear || (eYear === sYear && eMonth < sMonth)) {
+          const msg = `Education ${i + 1}: End date must be on or after start date.`
+          setSaveError(msg)
+          toast.error(msg)
+          return
+        }
       }
     }
 
@@ -295,12 +340,22 @@ function ProfileSettings({
       const firstEducation = form.educationList?.[0]
       const updatedProfile: UserProfile = {
         ...form,
+        full_name: trimmedFullName,
+        fullName: trimmedFullName,
         degree: firstEducation?.degree || "",
         field_of_study: firstEducation?.field_of_study || "",
         institution: firstEducation?.institution || "",
+        start_month:
+          typeof firstEducation?.start_month === "number"
+            ? firstEducation.start_month
+            : undefined,
         start_year:
           typeof firstEducation?.start_year === "number"
             ? firstEducation.start_year
+            : undefined,
+        end_month:
+          typeof firstEducation?.end_month === "number"
+            ? firstEducation.end_month
             : undefined,
         end_year:
           typeof firstEducation?.end_year === "number"
@@ -446,9 +501,13 @@ function ProfileSettings({
                     id="full-name"
                     className={inputClassName}
                     value={form.full_name || ""}
-                    disabled
+                    maxLength={50}
+                    onChange={(event) => {
+                      const sanitized = event.target.value.replace(/[^A-Za-z\s]/g, "")
+                      updateField("full_name", sanitized)
+                    }}
+                    placeholder="Enter your full name"
                   />
-
                 </div>
                 <div>
                   <label className={labelClassName} htmlFor="email">
@@ -629,7 +688,9 @@ function ProfileSettings({
                         degree: "",
                         field_of_study: "",
                         institution: "",
+                        start_month: "",
                         start_year: "",
+                        end_month: "",
                         end_year: "",
                       },
                     ])
@@ -728,62 +789,112 @@ function ProfileSettings({
                           placeholder="University name"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label
                             className={labelClassName}
-                            htmlFor={`start-year-${index}`}
+                            htmlFor={`start-month-${index}`}
                           >
-                            Start year
+                            Start Date (Month &amp; Year)
                           </label>
-                          <input
-                            id={`start-year-${index}`}
-                            type="number"
-                            min={1950}
-                            max={2100}
-                            step={1}
-                            style={{ colorScheme: "dark" }}
-                            className={inputClassName}
-                            value={education.start_year}
-                            onChange={(event) =>
-                              updateEducation(
-                                index,
-                                "start_year",
-                                event.target.value
-                                  ? Number(event.target.value)
-                                  : ""
-                              )
-                            }
-                            placeholder="2019"
-                          />
+                          <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+                            <select
+                              id={`start-month-${index}`}
+                              style={{ colorScheme: "dark" }}
+                              className={inputClassName}
+                              value={education.start_month ?? ""}
+                              onChange={(event) =>
+                                updateEducation(
+                                  index,
+                                  "start_month",
+                                  event.target.value
+                                    ? Number(event.target.value)
+                                    : ""
+                                )
+                              }
+                            >
+                              <option value="">Month</option>
+                              {MONTH_OPTIONS.map((m) => (
+                                <option key={m.value} value={m.value}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              id={`start-year-${index}`}
+                              aria-label="Start year value"
+                              type="number"
+                              min={1950}
+                              max={2100}
+                              step={1}
+                              style={{ colorScheme: "dark" }}
+                              className={inputClassName}
+                              value={education.start_year}
+                              onChange={(event) =>
+                                updateEducation(
+                                  index,
+                                  "start_year",
+                                  event.target.value
+                                    ? Number(event.target.value)
+                                    : ""
+                                )
+                              }
+                              placeholder="2019"
+                            />
+                          </div>
                         </div>
                         <div>
                           <label
                             className={labelClassName}
-                            htmlFor={`end-year-${index}`}
+                            htmlFor={`end-month-${index}`}
                           >
-                            End year
+                            End Date (Month &amp; Year)
                           </label>
-                          <input
-                            id={`end-year-${index}`}
-                            type="number"
-                            min={1950}
-                            max={2100}
-                            step={1}
-                            style={{ colorScheme: "dark" }}
-                            className={inputClassName}
-                            value={education.end_year}
-                            onChange={(event) =>
-                              updateEducation(
-                                index,
-                                "end_year",
-                                event.target.value
-                                  ? Number(event.target.value)
-                                  : ""
-                              )
-                            }
-                            placeholder="2023"
-                          />
+                          <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+                            <select
+                              id={`end-month-${index}`}
+                              style={{ colorScheme: "dark" }}
+                              className={inputClassName}
+                              value={education.end_month ?? ""}
+                              onChange={(event) =>
+                                updateEducation(
+                                  index,
+                                  "end_month",
+                                  event.target.value
+                                    ? Number(event.target.value)
+                                    : ""
+                                )
+                              }
+                            >
+                              <option value="">Month</option>
+                              {MONTH_OPTIONS.map((m) => (
+                                <option key={m.value} value={m.value}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              id={`end-year-${index}`}
+                              aria-label="End year value"
+                              type="number"
+                              min={1950}
+                              max={2100}
+                              step={1}
+                              style={{ colorScheme: "dark" }}
+                              className={inputClassName}
+                              value={education.end_year}
+                              onChange={(event) =>
+                                updateEducation(
+                                  index,
+                                  "end_year",
+                                  event.target.value
+                                    ? Number(event.target.value)
+                                    : ""
+                                )
+                              }
+                              placeholder="2023"
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
